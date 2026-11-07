@@ -264,7 +264,8 @@ export default function DigestsPage() {
       }
     } catch (error) {
       console.error('Save error:', error)
-      toast.error('Fehler beim Speichern')
+      // Meldung durchreichen: z. B. die 409 „gibt es bereits einen Digest" (Unique-Index ab 2026-11-07)
+      toast.error(error instanceof Error && error.message ? error.message : 'Fehler beim Speichern')
       setSaving(false)
     }
   }
