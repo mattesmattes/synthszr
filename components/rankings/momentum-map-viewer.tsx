@@ -1,12 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { Download, Printer, ZoomIn, ZoomOut } from 'lucide-react'
+import { Download, Loader2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { MomentumMapData } from '@/lib/rankings/momentum-map'
+import { svgElementToA2PdfBlob } from '@/lib/rankings/svg-to-a2-pdf'
 import { MomentumMapPoster } from '@/components/rankings/momentum-map-poster'
 
 export function MomentumMapViewer({ data, locale }: { data: MomentumMapData; locale: string }) {
   const [zoomed, setZoomed] = useState(false)
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
   const de = locale === 'de'
   const slug = data.monthLabel.toLowerCase().replace(/\s+/g, '-')
 
@@ -20,11 +22,24 @@ export function MomentumMapViewer({ data, locale }: { data: MomentumMapData; loc
     a.href = url
     a.download = `synthszr-momentum-map-${slug}.svg`
     a.click()
-    URL.revokeObjectURL(url)
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  function handlePrintPdf() {
-    window.print()
+  async function handleDownloadPdf() {
+    const svg = document.getElementById('synthszr-momentum-map-svg') as SVGSVGElement | null
+    if (!svg || downloadingPdf) return
+    setDownloadingPdf(true)
+    try {
+      const pdfBlob = await svgElementToA2PdfBlob(svg)
+      const url = URL.createObjectURL(pdfBlob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `synthszr-momentum-map-${slug}.pdf`
+      a.click()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } finally {
+      setDownloadingPdf(false)
+    }
   }
 
   return (
@@ -84,11 +99,18 @@ export function MomentumMapViewer({ data, locale }: { data: MomentumMapData; loc
           </button>
           <button
             type="button"
-            onClick={handlePrintPdf}
-            className="inline-flex items-center gap-1.5 rounded-md border border-foreground bg-[#CCFF00] px-3 py-1.5 font-mono text-xs font-semibold text-black hover:brightness-95"
+            onClick={handleDownloadPdf}
+            disabled={downloadingPdf}
+            className="inline-flex items-center gap-1.5 rounded-md border border-foreground bg-[#CCFF00] px-3 py-1.5 font-mono text-xs font-semibold text-black hover:brightness-95 disabled:opacity-60"
           >
-            <Printer className="h-3.5 w-3.5" />
-            {de ? 'A2 PDF drucken' : 'Print A2 PDF'}
+            {downloadingPdf ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {downloadingPdf
+              ? de ? 'Erstelle PDF…' : 'Creating PDF…'
+              : de ? 'PDF herunterladen' : 'Download PDF'}
           </button>
         </div>
       </div>
