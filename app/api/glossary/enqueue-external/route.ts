@@ -25,9 +25,18 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
+  const rateResult = await checkRateLimit(
+    `glossary-ext-enqueue:${getClientIP(request)}`,
+    rateLimiters.standard() ?? undefined,
+  )
+  if (!rateResult.success) {
+    return rateLimitResponse(rateResult)
+  }
+
   const rawParam = request.nextUrl.searchParams.get('terms') || ''
   const terms = rawParam
     .split(',')
+    .slice(0, 50)
     .map((s) => canonicalizeExternalTechTerm(s))
     .filter((s): s is string => Boolean(s))
     .slice(0, 20)

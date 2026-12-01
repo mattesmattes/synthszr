@@ -885,7 +885,7 @@ export async function enqueueExternalCandidates(
 ): Promise<EnqueueExternalResult> {
   const cleaned: string[] = []
   const seenNames = new Set<string>()
-  for (const raw of rawTerms) {
+  for (const raw of rawTerms.slice(0, 100)) {
     const canon = canonicalizeExternalTechTerm(raw)
     if (!canon) continue
     const key = canon.toLowerCase()
@@ -911,10 +911,13 @@ export async function enqueueExternalCandidates(
   const queued: Array<{ term: string; slug: string }> = []
   const alreadyExisting: Array<{ term: string; slug: string }> = []
   const excluded: string[] = []
-  const nextCandidates = { ...state.candidates }
+  const candidateMap = new Map<string, number>(Object.entries(state.candidates))
   const queuedNormKeys = new Set<string>()
 
   for (const term of cleaned) {
+    if (term === '__proto__' || term === 'constructor' || term === 'prototype') {
+      continue
+    }
     if (isExcludedGlossaryTerm(term) || excludedSet.has(term.toLowerCase())) {
       excluded.push(term)
       continue
@@ -936,12 +939,12 @@ export async function enqueueExternalCandidates(
     }
 
     queuedNormKeys.add(dedupKey)
-    nextCandidates[term] = Math.max(nextCandidates[term] ?? 0, priority)
+    candidateMap.set(term, Math.max(candidateMap.get(term) ?? 0, priority))
     queued.push({ term, slug })
   }
 
   if (queued.length > 0) {
-    await writeCrawlProgress(supabase, state, { candidates: nextCandidates })
+    await writeCrawlProgress(supabase, state, { candidates: Object.fromEntries(candidateMap) })
   }
 
   return { queued, alreadyExisting, excluded }

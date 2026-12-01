@@ -51,7 +51,28 @@ describe('External Glossary Enqueue API', () => {
     expect(canonicalizeExternalTechTerm('Versal')).toBe('Vercel')
     expect(canonicalizeExternalTechTerm('Redis (Upstash)')).toBe('Upstash Redis')
     expect(canonicalizeExternalTechTerm('<script>x</script>Vitest')).toBe('xVitest')
+    expect(canonicalizeExternalTechTerm('<scr<script>ipt>Vitest')).toBe('Vitest')
+    expect(canonicalizeExternalTechTerm('<'.repeat(500) + 'Vitest')).toBeNull()
+    expect(canonicalizeExternalTechTerm('__proto__')).toBeNull()
+    expect(canonicalizeExternalTechTerm('constructor')).toBeNull()
+    expect(canonicalizeExternalTechTerm('prototype')).toBeNull()
     expect(canonicalizeExternalTechTerm('https://example.com')).toBeNull()
+  })
+
+  it('rejects invalid JSON or empty terms with 400', async () => {
+    const invalidJsonReq = new NextRequest('https://www.synthszr.com/api/glossary/enqueue-external', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-sync-secret' },
+      body: '{',
+    })
+    expect((await POST(invalidJsonReq)).status).toBe(400)
+
+    const emptyTermsReq = new NextRequest('https://www.synthszr.com/api/glossary/enqueue-external', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-sync-secret' },
+      body: JSON.stringify({ terms: [] }),
+    })
+    expect((await POST(emptyTermsReq)).status).toBe(400)
   })
 
   it('rejects unauthenticated requests with 401', async () => {
