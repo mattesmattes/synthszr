@@ -108,15 +108,49 @@ test.describe('Admin auth guards and workbench smoke tests', () => {
         expect(res?.status(), `Unexpected status for ${route}`).toBe(200)
       }
 
-      // Wave 3 smoke checks: Settings KI-Modelle tab, Audio Voice Lab (Stimmtest), LLM Costs, Translations
+      // Wave 3 + Wave 5B smoke checks: Settings tabs, Audio tabs, LLM Costs, Translations
       await page.goto('/admin/settings', { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('tab', { name: /KI-Modelle/i })).toBeVisible()
+      await expect(page.getByText('API-Verbindungen', { exact: true })).toBeVisible()
+
+      await page.getByRole('tab', { name: /Zeitplan/i }).click()
+      await expect(page.getByText('Wann sollen Newsletter abgerufen, analysiert und Blogposts generiert werden?')).toBeVisible()
+
+      await page.getByRole('tab', { name: /Verbindungen/i }).click()
+      await expect(page.getByText('Gmail-Verbindung', { exact: true })).toBeVisible()
+      await expect(page.getByText('Benachrichtigungen', { exact: true })).toBeVisible()
+
+      await page.getByRole('tab', { name: /Export/i }).click()
+      await expect(page.getByText('Newsletter-Abonnenten', { exact: true })).toBeVisible()
+
+      await page.getByRole('tab', { name: /Cover Animation/i }).click()
+      await expect(page.getByRole('tab', { name: /Cover Animation/i })).toHaveAttribute('aria-selected', 'true')
+
+      await page.getByRole('tab', { name: /KI-Modelle/i }).click()
+      await expect(page.getByText('API-Verbindungen', { exact: true })).toBeVisible()
 
       await page.goto('/admin/audio', { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('tab', { name: /Episode/i })).toBeVisible()
+
+      await page.getByRole('tab', { name: /Recording/i }).click()
+      await expect(page.getByText('Audio Mixer', { exact: true })).toBeVisible()
+      await expect(page.getByText('Podcast-Einstellungen', { exact: true })).toBeVisible()
+
       const voiceLabTab = page.getByRole('tab', { name: /Stimmtest/i })
       await expect(voiceLabTab).toBeVisible()
       await voiceLabTab.click()
+      await expect(voiceLabTab).toHaveAttribute('aria-selected', 'true')
+
+      await page.getByRole('tab', { name: /Character/i }).click()
+      await expect(page.getByText('Podcast-Persönlichkeiten', { exact: true })).toBeVisible()
+      await expect(page.getByText('Personality-Pipeline', { exact: true })).toBeVisible()
+
+      const timeMachineTab = page.getByRole('tab', { name: /Time Machine/i })
+      await timeMachineTab.click()
+      await expect(timeMachineTab).toHaveAttribute('aria-selected', 'true')
+
+      await page.getByRole('tab', { name: /Podigee/i }).click()
+      await expect(page.getByText('Auf Podigee veröffentlichen', { exact: true }).first()).toBeVisible()
 
       await page.goto('/admin/llm-costs', { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('heading').first()).toBeVisible()
