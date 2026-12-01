@@ -18,17 +18,19 @@ import { AdminSidebar } from '@/components/admin/admin-sidebar'
 describe('AdminNav collapsed', () => {
   it('ausgeklappt: Gruppenüberschriften und Labels sichtbar', () => {
     const html = renderToStaticMarkup(h(AdminNav))
-    expect(html).toContain('Content')
+    expect(html).toContain('Redaktion')
     expect(html).toContain('>Blog Posts<')
-    expect(html).not.toContain('title="Blog Posts"')
+    expect(html).not.toContain('data-slot="tooltip-trigger"')
   })
 
-  it('eingeklappt: nur Icons mit title, keine Überschriften, keine Label-Texte', () => {
+  it('eingeklappt: nur Icons mit Tooltip, keine Überschriften, keine Label-Texte', () => {
     const html = renderToStaticMarkup(h(AdminNav, { collapsed: true } as any))
-    expect(html).toContain('title="Blog Posts"')
+    expect(html).toContain('href="/admin"')
+    expect(html).toContain('data-slot="tooltip-trigger"')
     expect(html).not.toContain('>Blog Posts<')
-    expect(html).not.toMatch(/<h3[^>]*>Content<\/h3>/)
-    expect(html).toContain('title="Einstellungen"')
+    expect(html).not.toMatch(/<h3[^>]*>Redaktion<\/h3>/)
+    expect(html).toContain('href="/admin/settings"')
+    expect(html).not.toContain('>Einstellungen<')
   })
 })
 
@@ -36,16 +38,17 @@ describe('AdminSidebar collapsed', () => {
   it('ausgeklappt: Logo, Fußzeile und Button „Navigation einklappen“', () => {
     const html = renderToStaticMarkup(h(AdminSidebar, { collapsed: false, onToggle: () => {} } as any))
     expect(html).toContain('aria-label="Navigation einklappen"')
-    expect(html).toContain('Zur Website')
+    expect(html).toContain('>Zur Website<')
     expect(html).toContain('md:w-64')
   })
 
-  it('eingeklappt: schmale Leiste, Button „Navigation ausklappen“, keine Fußzeile im Desktop-Teil', () => {
+  it('eingeklappt: schmale Leiste, Button „Navigation ausklappen“, Icon-Fußzeile im Desktop-Teil', () => {
     const html = renderToStaticMarkup(h(AdminSidebar, { collapsed: true, onToggle: () => {} } as any))
     expect(html).toContain('aria-label="Navigation ausklappen"')
     expect(html).toContain('md:w-16')
     // Der mobile Drawer bleibt immer ausgeklappt (eigener Baum), deshalb nur den Desktop-Block prüfen.
     const desktop = html.split('<header')[0]
-    expect(desktop).not.toContain('Zur Website')
+    expect(desktop).toContain('aria-label="Zur Website"')
+    expect(desktop).not.toContain('>Zur Website<')
   })
 })

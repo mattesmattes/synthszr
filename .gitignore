@@ -48,3 +48,7 @@ extensions/synthszr-glossary/dist/
 extensions/synthszr-glossary/*.zip
 extensions/synthszr-glossary/*.dmg
 extensions/synthszr-glossary/safari/
+
+# Playwright E2E artifacts
+playwright-report/
+test-results/

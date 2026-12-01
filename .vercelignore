@@ -1,0 +1,13 @@
+# Heavy local backups, extension bundles and generated artifacts not needed for Vercel build
+db-backups/
+backups/
+extensions/
+data/posters/
+2026-02-12/
+tests/
+playwright-report/
+test-results/
+.superpowers/
+.worktrees/
+.claude/
+.agents/

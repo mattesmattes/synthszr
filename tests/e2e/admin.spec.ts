@@ -1,0 +1,84 @@
+import { test, expect, type Page } from '@playwright/test'
+
+function attachErrorCollectors(page: Page) {
+  const pageErrors: string[] = []
+  const serverErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  page.on('response', (res) => {
+    if (res.status() >= 500) {
+      serverErrors.push(`${res.status()} ${res.url()}`)
+    }
+  })
+  return { pageErrors, serverErrors }
+}
+
+test.describe('Admin auth guards and workbench smoke tests', () => {
+  test('Unauthenticated /admin redirects to /login and admin APIs return 401', async ({ page, request }) => {
+    await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+    await expect(page).toHaveURL(/\/login/)
+    await expect(page.getByText('Synthszr Admin')).toBeVisible()
+
+    for (const apiPath of [
+      '/api/admin/generated-posts',
+      '/api/admin/settings',
+      '/api/admin/ad-promos',
+    ]) {
+      const res = await request.get(apiPath)
+      expect(res.status()).toBe(401)
+    }
+  })
+
+  test('Authenticated admin workbench pages load without runtime errors and sidebar collapses', async ({ browser }) => {
+    const adminPassword = process.env.ADMIN_PASSWORD
+    test.skip(!adminPassword, 'ADMIN_PASSWORD not configured in environment')
+
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const { pageErrors, serverErrors } = attachErrorCollectors(page)
+
+    try {
+      // Authenticate once per run to stay well below /api/auth/login rate limit
+      const loginRes = await context.request.post('/api/auth/login', {
+        data: { password: adminPassword },
+      })
+      expect(loginRes.status()).toBe(200)
+
+      await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+      await expect(page).toHaveURL(/\/admin$/)
+      await expect(page.getByText('Blog Posts').first()).toBeVisible()
+
+      // Sidebar collapse/expand toggle on desktop
+      const collapseBtn = page.getByRole('button', { name: 'Navigation einklappen' })
+      await expect(collapseBtn).toBeVisible()
+      await collapseBtn.click()
+      const expandBtn = page.getByRole('button', { name: 'Navigation ausklappen' })
+      await expect(expandBtn).toBeVisible()
+      await expandBtn.click()
+      await expect(page.getByRole('button', { name: 'Navigation einklappen' })).toBeVisible()
+
+      // Smoke-visit core admin workbench pages (read-only)
+      const adminRoutes = [
+        '/admin/news-queue',
+        '/admin/translations',
+        '/admin/audio',
+        '/admin/newsletter-send',
+        '/admin/settings',
+        '/admin/ad-promos',
+        '/admin/glossary',
+        '/admin/rankings',
+        '/admin/llm-costs',
+        '/admin/digests',
+      ]
+      for (const route of adminRoutes) {
+        const res = await page.goto(route, { waitUntil: 'domcontentloaded' })
+        expect(res?.status()).toBe(200)
+        await expect(page.locator('main')).toBeVisible()
+      }
+
+      expect(pageErrors).toEqual([])
+      expect(serverErrors).toEqual([])
+    } finally {
+      await context.close()
+    }
+  })
+})
