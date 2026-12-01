@@ -23,10 +23,10 @@ const mocks = vi.hoisted(() => ({
   maxGleichzeitig: 0,
 }))
 
-vi.mock('@google/generative-ai', () => ({
-  GoogleGenerativeAI: class {
-    getGenerativeModel() {
-      return { generateContent: mocks.generateContent }
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class {
+    models = {
+      generateContent: (params: { model: string; contents: string }) => mocks.generateContent(params.contents),
     }
   },
 }))
@@ -51,7 +51,7 @@ beforeEach(() => {
 
     // Meta-Aufruf (Titel/Excerpt) erkennt man am TITLE-Marker.
     if (prompt.includes('TITLE:')) {
-      return { response: { text: () => JSON.stringify({ title: 'T', slug: 't', excerpt: 'E' }) } }
+      return { text: JSON.stringify({ title: 'T', slug: 't', excerpt: 'E' }) }
     }
     // Chunk-Aufruf: die Blocknummern aus dem Prompt zurueckgeben, damit der
     // Test die REIHENFOLGE im Ergebnis pruefen kann.
@@ -60,7 +60,7 @@ beforeEach(() => {
       const t = ((b.content as Array<{ text: string }>)[0].text || '').trim().split(' ')[0]
       return { type: 'paragraph', content: [{ type: 'text', text: 'X' + t }] }
     })
-    return { response: { text: () => JSON.stringify(raus) } }
+    return { text: JSON.stringify(raus) }
   })
 })
 

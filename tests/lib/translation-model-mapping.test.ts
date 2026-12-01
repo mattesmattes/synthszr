@@ -6,23 +6,23 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // der API-Aufruf muss aber auf gemini-3.8-flash laufen.
 
 const mocks = vi.hoisted(() => ({
-  getGenerativeModel: vi.fn(),
+  generateContent: vi.fn(),
 }))
 
-vi.mock('@google/generative-ai', () => ({
-  GoogleGenerativeAI: class {
-    getGenerativeModel(args: unknown) {
-      mocks.getGenerativeModel(args)
-      return {
-        generateContent: async () => ({ response: { text: () => '{"greeting":"Hello"}' } }),
-      }
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class {
+    models = {
+      generateContent: async (args: unknown) => {
+        mocks.generateContent(args)
+        return { text: '{"greeting":"Hello"}' }
+      },
     }
   },
 }))
 vi.mock('@anthropic-ai/sdk', () => ({ default: class {} }))
 vi.mock('openai', () => ({ default: class {} }))
 
-beforeEach(() => mocks.getGenerativeModel.mockClear())
+beforeEach(() => mocks.generateContent.mockClear())
 
 describe('Übersetzung – Gemini-Modellwahl', () => {
   it.each(['gemini-2.5-pro', 'gemini-2.5-flash'] as const)(
@@ -32,8 +32,8 @@ describe('Übersetzung – Gemini-Modellwahl', () => {
       const res = await translateUIStrings({ greeting: 'Hallo' }, 'en' as never, choice)
 
       expect(res).toEqual({ success: true, translations: { greeting: 'Hello' } })
-      expect(mocks.getGenerativeModel).toHaveBeenCalledTimes(1)
-      expect(mocks.getGenerativeModel).toHaveBeenCalledWith(
+      expect(mocks.generateContent).toHaveBeenCalledTimes(1)
+      expect(mocks.generateContent).toHaveBeenCalledWith(
         expect.objectContaining({ model: 'gemini-3.8-flash' })
       )
     }

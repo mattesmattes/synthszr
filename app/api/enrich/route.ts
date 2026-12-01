@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
-import { GoogleGenerativeAI } from '@google/generative-ai'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
 import { resolveModel } from '@/lib/claude/model-resolver'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { scheduleGoogleUsage, scheduleOpenAIUsage } from '@/lib/ai/usage-log'
 import { getModelForUseCase } from '@/lib/ai/model-config'
 import { parseTiptapContent, convertTiptapToMarkdown } from '@/lib/utils/tiptap-to-markdown'
 import { markdownToTiptapServer } from '@/lib/utils/markdown-to-tiptap-server'
@@ -367,12 +368,15 @@ async function runSection(
       max_completion_tokens: 8000,
       messages: [{ role: 'user', content: userMessage }],
     })
+    scheduleOpenAIUsage('enrich', resolved.modelId, resp.usage)
     return stripMarkdownWrapper(resp.choices[0]?.message?.content || '')
   } else {
-    const genAI = new GoogleGenerativeAI(process.env.GOOGLE_GENERATIVE_AI_API_KEY || '')
-    const m = genAI.getGenerativeModel({ model: resolved.modelId })
-    const result = await m.generateContent(userMessage)
-    return stripMarkdownWrapper(result.response.text())
+    const result = await getGoogleGenAI().models.generateContent({
+      model: resolved.modelId,
+      contents: userMessage,
+    })
+    scheduleGoogleUsage('enrich', resolved.modelId, result.usageMetadata)
+    return stripMarkdownWrapper(result.text ?? '')
   }
 }
 

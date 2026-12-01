@@ -1,6 +1,6 @@
-import { streamText } from 'ai'
-import { google } from '@ai-sdk/google'
 import { escapeQuellmaterialTag, stripLoneSurrogates } from '@/lib/claude/sanitize'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { scheduleGoogleUsage } from '@/lib/ai/usage-log'
 
 export interface AnalysisResult {
   content: string
@@ -60,17 +60,27 @@ ${safeContent}
   console.log(`[Analyze] Starting Gemini stream, prompt length: ${fullPrompt.length} chars`)
 
   try {
-    const result = streamText({
-      // gemini-3.8-flash seit 2026-10-24: das neue Google-Projekt (Key-Wechsel)
-      // bekommt für gemini-2.5-flash nur noch 404 „no longer available to new users“.
-      model: google('gemini-3.8-flash'),
-      prompt: fullPrompt,
-      maxOutputTokens: 65536,  // ~50k Wörter max — kein künstlicher Deckel mehr
+    // gemini-3.8-flash seit 2026-10-24: das neue Google-Projekt (Key-Wechsel)
+    // bekommt für gemini-2.5-flash nur noch 404 „no longer available to new users“.
+    const modelId = 'gemini-3.8-flash'
+    const stream = await getGoogleGenAI().models.generateContentStream({
+      model: modelId,
+      contents: fullPrompt,
+      config: {
+        maxOutputTokens: 65536,  // ~50k Wörter max — kein künstlicher Deckel mehr
+      },
     })
 
-    for await (const chunk of result.textStream) {
-      yield chunk
+    let lastUsage: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined
+    for await (const chunk of stream) {
+      if (chunk.usageMetadata) {
+        lastUsage = chunk.usageMetadata
+      }
+      if (chunk.text) {
+        yield chunk.text
+      }
     }
+    scheduleGoogleUsage('daily_analysis', modelId, lastUsage)
   } catch (error) {
     console.error('[Analyze] Gemini error:', error)
     throw error

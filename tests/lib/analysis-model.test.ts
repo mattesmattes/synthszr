@@ -5,21 +5,24 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 // mit 404 „no longer available to new users“ ab — die Analyse muss
 // gemini-3.8-flash aufrufen.
 
-const googleMock = vi.fn((modelId: string) => ({ modelId }))
-const streamTextMock = vi.fn(() => ({
-  textStream: (async function* () {
-    yield 'Teil 1'
-    yield 'Teil 2'
-  })(),
-}))
+const generateContentStreamMock = vi.fn(async () =>
+  (async function* () {
+    yield { text: 'Teil 1' }
+    yield { text: 'Teil 2', usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }
+  })()
+)
 
-vi.mock('@ai-sdk/google', () => ({ google: googleMock }))
-vi.mock('ai', () => ({ streamText: streamTextMock }))
+vi.mock('@google/genai', () => ({
+  GoogleGenAI: class {
+    models = {
+      generateContentStream: generateContentStreamMock,
+    }
+  },
+}))
 
 describe('streamAnalysis – Modellwahl', () => {
   beforeEach(() => {
-    googleMock.mockClear()
-    streamTextMock.mockClear()
+    generateContentStreamMock.mockClear()
   })
 
   it('ruft gemini-3.8-flash auf und reicht den Stream durch', async () => {
@@ -28,10 +31,9 @@ describe('streamAnalysis – Modellwahl', () => {
     const chunks: string[] = []
     for await (const chunk of streamAnalysis('Inhalt', 'Prompt')) chunks.push(chunk)
 
-    expect(googleMock).toHaveBeenCalledTimes(1)
-    expect(googleMock).toHaveBeenCalledWith('gemini-3.8-flash')
-    expect(streamTextMock).toHaveBeenCalledWith(
-      expect.objectContaining({ model: { modelId: 'gemini-3.8-flash' } })
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1)
+    expect(generateContentStreamMock).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'gemini-3.8-flash' })
     )
     expect(chunks).toEqual(['Teil 1', 'Teil 2'])
   })

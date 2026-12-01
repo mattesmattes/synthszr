@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { getSession } from '@/lib/auth/session'
 import OpenAI from 'openai'
+import { scheduleOpenAIUsage } from '@/lib/ai/usage-log'
 
 export async function POST(request: NextRequest) {
   const session = await getSession()
@@ -53,6 +54,7 @@ Antworte NUR mit den 3 Bullets, nichts sonst.`
       max_completion_tokens: 200,
     })
 
+    scheduleOpenAIUsage('excerpt_generation', 'gpt-4o-mini', response.usage)
     const result = response.choices[0]?.message?.content?.trim() || ''
 
     return new Response(JSON.stringify({ excerpt: result }), {

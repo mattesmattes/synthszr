@@ -3,7 +3,8 @@ import { readFileSync } from 'fs'
 import { join } from 'path'
 import { put } from '@vercel/blob'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { scheduleGoogleUsage } from '@/lib/ai/usage-log'
 import { getModelForUseCase } from '@/lib/ai/model-config'
 
 // Use direct Google API instead of Vercel AI Gateway
@@ -116,28 +117,26 @@ async function generateImageDirectGoogle(prompt: string): Promise<GenerateImageR
     return { success: false, error: 'GOOGLE_GENERATIVE_AI_API_KEY not configured' }
   }
 
-  const genAI = new GoogleGenerativeAI(apiKey)
-
-  // Use gemini-2.5-flash-image for image generation (supports imagen)
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.5-flash-image',
-    generationConfig: {
-      // @ts-expect-error - responseModalities is valid for image generation
-      responseModalities: ['TEXT', 'IMAGE'],
-    },
-  })
+  const imageModel = 'gemini-2.5-flash-image'
 
   console.log('[Gemini Direct] Generating image with gemini-2.5-flash-image...')
 
   try {
-    const result = await model.generateContent(prompt)
-    const response = result.response
+    const response = await getGoogleGenAI().models.generateContent({
+      model: imageModel,
+      contents: prompt,
+      config: {
+        responseModalities: ['TEXT', 'IMAGE'],
+      },
+    })
+    scheduleGoogleUsage('image_generation', imageModel, response.usageMetadata)
 
     // Check for inline images in the response
     for (const candidate of response.candidates || []) {
       for (const part of candidate.content?.parts || []) {
-        if (part.inlineData) {
-          const { mimeType, data } = part.inlineData
+        if (part.inlineData?.data) {
+          const data = part.inlineData.data
+          const mimeType = part.inlineData.mimeType
           console.log(`[Gemini Direct] Image generated successfully (${mimeType})`)
 
           // Log dimensions
@@ -160,7 +159,7 @@ async function generateImageDirectGoogle(prompt: string): Promise<GenerateImageR
     }
 
     // No image found
-    const text = response.text()
+    const text = response.text ?? ''
     console.log('[Gemini Direct] No image in response. Text:', text?.slice(0, 200))
     return { success: false, error: 'No image generated in response' }
   } catch (error) {

@@ -1,11 +1,10 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import type { LanguageCode } from '@/lib/types'
 import { normalizeQuotesInTipTap, fixQuotes } from '@/lib/utils/typography'
-import { withUsageLogging } from '@/lib/ai/usage-log'
-
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_GENERATIVE_AI_API_KEY || '')
+import { withUsageLogging, scheduleGoogleUsage } from '@/lib/ai/usage-log'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { resolveModel } from '@/lib/claude/model-resolver'
 
 /** Available translation models */
 export type TranslationModel =
@@ -72,8 +71,11 @@ export async function testApiKeys(): Promise<{
   if (googleKey) {
     results.google.lastChars = googleKey.slice(-4)
     try {
-      const gemini = genAI.getGenerativeModel({ model: GEMINI_API_MODEL })
-      await gemini.generateContent('Say "ok"')
+      const result = await getGoogleGenAI().models.generateContent({
+        model: GEMINI_API_MODEL,
+        contents: 'Say "ok"',
+      })
+      scheduleGoogleUsage('translation_key_check', GEMINI_API_MODEL, result.usageMetadata)
       results.google.valid = true
     } catch (error) {
       results.google.error = error instanceof Error ? error.message : String(error)
@@ -437,13 +439,19 @@ async function callGeminiWithRetry(
   userPrompt: string,
   maxAttempts: number
 ): Promise<string> {
-  const gemini = genAI.getGenerativeModel({ model: modelId, systemInstruction: systemPrompt })
+  const resolvedModel = resolveModel(modelId)?.modelId ?? (modelId || GEMINI_API_MODEL)
+  const genAI = getGoogleGenAI()
   let lastError: unknown
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const result = await gemini.generateContent(userPrompt)
-      return result.response.text()
+      const result = await genAI.models.generateContent({
+        model: resolvedModel,
+        contents: userPrompt,
+        config: { systemInstruction: systemPrompt },
+      })
+      scheduleGoogleUsage('translation', resolvedModel, result.usageMetadata)
+      return result.text ?? ''
     } catch (error) {
       lastError = error
       if (!isOverloadError(error) || attempt === maxAttempts) throw error

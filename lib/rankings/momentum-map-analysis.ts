@@ -6,11 +6,11 @@
  * Cached in `settings` under `momentum_map_analysis:<YYYY-MM>` so page loads
  * are instant and never trigger LLM calls on normal traffic.
  */
-import { generateText } from 'ai'
-import { google } from '@ai-sdk/google'
 import Anthropic from '@anthropic-ai/sdk'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { escapeQuellmaterialTag, stripLoneSurrogates } from '@/lib/claude/sanitize'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { scheduleGoogleUsage, scheduleOpenAIUsage, withUsageLogging } from '@/lib/ai/usage-log'
 import type { MonthlyMomentumReport, MomentumMover } from '@/lib/rankings/momentum-map'
 
 export interface BilingualProse {
@@ -129,13 +129,17 @@ Return JSON with this exact shape:
   // Provider fallback chain: Gemini -> Anthropic -> OpenAI
   if (process.env.GOOGLE_GENERATIVE_AI_API_KEY && !text) {
     try {
-      const res = await generateText({
-        model: google('gemini-3.8-flash'),
-        system: systemPrompt,
-        prompt: userPrompt,
-        maxOutputTokens: 8192,
+      const modelId = 'gemini-3.8-flash'
+      const res = await getGoogleGenAI().models.generateContent({
+        model: modelId,
+        contents: userPrompt,
+        config: {
+          systemInstruction: systemPrompt,
+          maxOutputTokens: 8192,
+        },
       })
-      text = res.text
+      scheduleGoogleUsage('ranking_research', modelId, res.usageMetadata)
+      text = res.text ?? ''
     } catch (err) {
       errors.push(`gemini: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -143,7 +147,10 @@ Return JSON with this exact shape:
 
   if (process.env.ANTHROPIC_API_KEY && !text) {
     try {
-      const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+      const client = withUsageLogging(
+        new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }),
+        'ranking_research'
+      )
       const msg = await client.messages.create({
         model: 'claude-sonnet-4-5-20250929',
         max_tokens: 4096,
@@ -177,7 +184,11 @@ Return JSON with this exact shape:
         }),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> }
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>
+        usage?: { prompt_tokens?: number; completion_tokens?: number }
+      }
+      scheduleOpenAIUsage('ranking_research', 'gpt-4o-mini', json.usage)
       text = json.choices?.[0]?.message?.content ?? ''
     } catch (err) {
       errors.push(`openai: ${err instanceof Error ? err.message : String(err)}`)

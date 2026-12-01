@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { scheduleOpenAIUsage } from '@/lib/ai/usage-log'
 import type { StockSynthszrResult, FetchStockSynthszrOptions } from './types'
 
 const STOCK_SYNTHSZR_SCHEMA = {
@@ -144,6 +145,11 @@ export async function fetchStockSynthszr({
         temperature: 0.2,
       })
 
+      scheduleOpenAIUsage(
+        'stock_synthszr',
+        model,
+        (response as { usage?: { input_tokens?: number; output_tokens?: number } }).usage
+      )
       const jsonString = (response.output_text ?? '').trim()
       if (!jsonString) {
         throw new Error('Das Modell hat keine JSON-Antwort geliefert.')

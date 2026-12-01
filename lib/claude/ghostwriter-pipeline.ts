@@ -8,9 +8,9 @@
  * Vorteil vs. Single-Pass: Jeder Synthszr Take bekommt volle LLM-Attention statt 1/N.
  */
 
-import { GoogleGenerativeAI } from '@google/generative-ai'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
 import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies'
 import { getModelForUseCase } from '@/lib/ai/model-config'
 import { joinCompanyTagToSummary } from '@/lib/claude/section-format'
@@ -61,8 +61,6 @@ export class CreditBalanceExhaustedError extends Error {
   }
 }
 
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_GENERATIVE_AI_API_KEY || '')
-
 import { domainFromUrl, deriveSourceUrl } from '@/lib/news-queue/service'
 import { isTrackingRedirectUrl } from '@/lib/utils/url-sanitizer'
 
@@ -71,7 +69,7 @@ import { isTrackingRedirectUrl } from '@/lib/utils/url-sanitizer'
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { BUNDLE_TYPES, bundleLabel, isBundleType, type BundleType } from '@/lib/i18n/bundle-labels'
-import { withUsageLogging } from '@/lib/ai/usage-log'
+import { withUsageLogging, scheduleGoogleUsage, scheduleOpenAIUsage } from '@/lib/ai/usage-log'
 
 export interface PipelineItem {
   id: string
@@ -1403,30 +1401,21 @@ async function callModelNonStreaming(
   const resolved = resolveModel(model)
 
   if (resolved?.provider === 'google') {
-    // gemini-2.5-* aktivieren Thinking standardmäßig und ziehen die Thinking-Tokens
-    // aus demselben maxOutputTokens-Budget. Bei großen strukturierten Antworten
-    // (z.B. 40-Item-Artikelplan) wird die sichtbare Ausgabe dann mit
-    // finishReason=MAX_TOKENS mitten im JSON abgeschnitten — der Plan kommt als
-    // unvollständiger ```json-Block an, den JSON.parse mit "Unexpected token '`'"
-    // ablehnt. Diese Non-Streaming-Calls wollen deterministische Vollausgabe statt
-    // Chain-of-Thought, daher Thinking explizit deaktivieren (thinkingBudget: 0),
-    // damit das gesamte Budget der Antwort zur Verfügung steht.
-    const generationConfig: {
-      maxOutputTokens: number
-      temperature?: number
-      thinkingConfig?: { thinkingBudget: number }
-    } = { maxOutputTokens: tokenLimit, thinkingConfig: { thinkingBudget: 0 } }
-    if (options?.temperature !== undefined) generationConfig.temperature = options.temperature
-    const geminiModel = genAI.getGenerativeModel({
-      model: resolved.modelId,
-      systemInstruction: systemPrompt,
-      generationConfig,
-    })
     const fullPrompt = options?.cacheableUserPrefix
       ? `${options.cacheableUserPrefix}\n\n${prompt}`
       : prompt
-    const result = await geminiModel.generateContent(fullPrompt)
-    return result.response.text()
+    const res = await getGoogleGenAI().models.generateContent({
+      model: resolved.modelId,
+      contents: fullPrompt,
+      config: {
+        systemInstruction: systemPrompt,
+        maxOutputTokens: tokenLimit,
+        thinkingConfig: { thinkingBudget: 0 },
+        ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
+      },
+    })
+    scheduleGoogleUsage(options?.useCase ?? 'ghostwriter', resolved.modelId, res.usageMetadata)
+    return res.text ?? ''
   }
 
   if (resolved?.provider === 'anthropic') {
@@ -1567,20 +1556,21 @@ async function callModelNonStreaming(
         { role: 'user', content: fullPrompt },
       ],
     })
+    scheduleOpenAIUsage(options?.useCase ?? 'ghostwriter', resolved.modelId, response.usage)
     return response.choices[0]?.message?.content || ''
   }
 
-  // Fallback: Gemini Flash. 2.0-flash hat Google zurückgezogen, 2.5-flash ist
-  // seit dem Key-Wechsel 2026-10-24 (neues Projekt) ebenfalls 404.
-  const fallback = genAI.getGenerativeModel({
-    model: 'gemini-3.8-flash',
-    systemInstruction: systemPrompt,
-  })
+  // Fallback: Gemini Flash
   const fullPrompt = options?.cacheableUserPrefix
     ? `${options.cacheableUserPrefix}\n\n${prompt}`
     : prompt
-  const result = await fallback.generateContent(fullPrompt)
-  return result.response.text()
+  const res = await getGoogleGenAI().models.generateContent({
+    model: 'gemini-3.8-flash',
+    contents: fullPrompt,
+    config: { systemInstruction: systemPrompt },
+  })
+  scheduleGoogleUsage(options?.useCase ?? 'ghostwriter', 'gemini-3.8-flash', res.usageMetadata)
+  return res.text ?? ''
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -32,12 +32,10 @@
     "ext:release:safari": "node extensions/synthszr-glossary/release-safari.mjs"
   },
   "dependencies": {
-    "@ai-sdk/google": "^2.0.46",
     "@anthropic-ai/sdk": "^0.71.2",
     "@breezystack/lamejs": "^1.2.7",
     "@chenglou/pretext": "^0.0.5",
     "@google/genai": "^1.38.0",
-    "@google/generative-ai": "^0.24.1",
     "@mozilla/readability": "^0.6.0",
     "@radix-ui/react-alert-dialog": "1.1.4",
     "@radix-ui/react-checkbox": "1.1.3",

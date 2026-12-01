@@ -3,20 +3,15 @@
  * Generates 768-dimensional embeddings for semantic similarity search
  */
 
-import { GoogleGenAI } from '@google/genai'
-
-// Lazy initialization to avoid errors when API key is not set
-let genAI: GoogleGenAI | null = null
+import type { GoogleGenAI } from '@google/genai'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
 
 function getGenAI(): GoogleGenAI {
-  if (!genAI) {
-    const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY
-    if (!apiKey) {
-      throw new Error('GOOGLE_GENERATIVE_AI_API_KEY environment variable is not set')
-    }
-    genAI = new GoogleGenAI({ apiKey })
+  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY
+  if (!apiKey) {
+    throw new Error('GOOGLE_GENERATIVE_AI_API_KEY environment variable is not set')
   }
-  return genAI
+  return getGoogleGenAI()
 }
 
 // Model name and dimensions

@@ -20,10 +20,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
 import { put } from '@vercel/blob'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
-import {
-  generatePodcastDialogue,
-  parseScriptText,
-} from '@/lib/tts/elevenlabs-tts'
+import { parseScriptText } from '@/lib/tts/script-parser'
+import { generatePodcastDialogue } from '@/lib/tts/dialogue'
 import { concatenateWithCrossfade, mixingSettingsToCrossfadeOptions, type AudioSegment } from '@/lib/audio/crossfade'
 import { getPersonalityState, buildPersonalityBrief, advanceState } from '@/lib/podcast/personality'
 import { retrieveMemory, buildMemoryBrief, shouldAnnounceMemoryAwakening } from '@/lib/podcast/memory'

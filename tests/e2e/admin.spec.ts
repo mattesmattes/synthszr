@@ -101,6 +101,22 @@ test.describe('Admin auth guards and workbench smoke tests', () => {
         expect(res?.status(), `Unexpected status for ${route}`).toBe(200)
       }
 
+      // Wave 3 smoke checks: Settings KI-Modelle tab, Audio Voice Lab (Stimmtest), LLM Costs, Translations
+      await page.goto('/admin/settings', { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('tab', { name: /KI-Modelle/i })).toBeVisible()
+
+      await page.goto('/admin/audio', { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('tab', { name: /Episode/i })).toBeVisible()
+      const voiceLabTab = page.getByRole('tab', { name: /Stimmtest/i })
+      await expect(voiceLabTab).toBeVisible()
+      await voiceLabTab.click()
+
+      await page.goto('/admin/llm-costs', { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('heading').first()).toBeVisible()
+
+      await page.goto('/admin/translations', { waitUntil: 'domcontentloaded' })
+      await expect(page.getByRole('heading').first()).toBeVisible()
+
       expect(pageErrors).toEqual([])
       expect(serverErrors).toEqual([])
     } finally {

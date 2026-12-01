@@ -1,10 +1,8 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
-import { withUsageLogging } from '@/lib/ai/usage-log'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { withUsageLogging, scheduleGoogleUsage, scheduleOpenAIUsage } from '@/lib/ai/usage-log'
 import type { AIModel } from './model-resolver'
-
-const genAI = new GoogleGenerativeAI(process.env.GOOGLE_GENERATIVE_AI_API_KEY || '')
 
 const UNIQUE_METAPHORS = [
   'cargo kult', 'cargo-kult',
@@ -148,26 +146,29 @@ ${originalText}`
         { role: 'user', content: deduplicationPrompt },
       ],
       stream: true,
+      stream_options: { include_usage: true },
     })
 
+    let lastUsage: { prompt_tokens?: number; completion_tokens?: number } | undefined
     for await (const chunk of stream) {
+      if (chunk.usage) lastUsage = chunk.usage
       const text = chunk.choices[0]?.delta?.content
       if (text) yield text
     }
+    scheduleOpenAIUsage('ghostwriter', model, lastUsage)
   } else if (model === 'gemini-2.5-pro' || model === 'gemini-2.0-flash') {
-    const geminiModel = genAI.getGenerativeModel({
+    const result = await getGoogleGenAI().models.generateContentStream({
       model: 'gemini-3.8-flash',
-      systemInstruction: deduplicationSystem,
+      contents: deduplicationPrompt,
+      config: { systemInstruction: deduplicationSystem },
     })
 
-    const result = await geminiModel.generateContentStream(deduplicationPrompt)
-
-    for await (const chunk of result.stream) {
-      const text = chunk.text()
-      if (text) {
-        yield text
-      }
+    let lastUsage: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | undefined
+    for await (const chunk of result) {
+      if (chunk.usageMetadata) lastUsage = chunk.usageMetadata
+      if (chunk.text) yield chunk.text
     }
+    scheduleGoogleUsage('ghostwriter', 'gemini-3.8-flash', lastUsage)
   } else {
     const anthropic = withUsageLogging(new Anthropic({
       apiKey: process.env.ANTHROPIC_API_KEY,

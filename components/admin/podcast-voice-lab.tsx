@@ -17,7 +17,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { parseScriptText, type PodcastLine } from '@/lib/tts/elevenlabs-tts'
+import { parseScriptText, type PodcastLine } from '@/lib/tts/script-parser'
 import {
   DEFAULT_GEMINI_TTS_MODEL,
   GEMINI_TTS_MODELS,

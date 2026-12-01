@@ -27,14 +27,14 @@ export const maxDuration = 300
 import { requireAdmin } from '@/lib/auth/session'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import {
-  generatePodcastDialogue,
   parseScriptText,
   estimatePodcastDuration,
   validateScriptEmotions,
   type PodcastLine,
   type OpenAIModel,
   type PodcastProgressEvent,
-} from '@/lib/tts/elevenlabs-tts'
+} from '@/lib/tts/script-parser'
+import { generatePodcastDialogue } from '@/lib/tts/dialogue'
 
 interface GeneratePodcastRequest {
   script: string | PodcastLine[]

@@ -24,7 +24,7 @@ import {
   extractEmotionTag,
   stripDirectiveTags,
   stripEmotionTags,
-} from '@/lib/tts/elevenlabs-tts'
+} from '@/lib/tts/script-parser'
 
 export type TTSProviderId = 'openai' | 'gemini'
 

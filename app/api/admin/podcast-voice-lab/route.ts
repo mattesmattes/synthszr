@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { parseScriptText } from '@/lib/tts/elevenlabs-tts'
+import { parseScriptText } from '@/lib/tts/script-parser'
 import { detectLanguage } from '@/lib/agents/language'
 import { isGeminiTTSModel, isGeminiVoiceId, type GeminiLibraryVoice } from '@/lib/tts/gemini-voices'
 import { listGeminiVoices } from '@/lib/tts/gemini-tts'

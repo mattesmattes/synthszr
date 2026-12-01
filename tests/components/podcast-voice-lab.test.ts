@@ -11,7 +11,7 @@ import { act } from 'react'
 import { PodcastVoiceLab, buildPresets, longestLines, resultKey, scriptLangOf, type VoiceLabSettings } from '@/components/admin/podcast-voice-lab'
 import { VOICE_LAB_SAMPLE_SCRIPTS } from '@/lib/tts/voice-lab-samples'
 import { DEFAULT_GEMINI_VOICES } from '@/lib/tts/gemini-voices'
-import { parseScriptText } from '@/lib/tts/elevenlabs-tts'
+import { parseScriptText } from '@/lib/tts/script-parser'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

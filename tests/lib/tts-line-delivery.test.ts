@@ -15,7 +15,7 @@ import {
   spokenText,
   toGeminiInlineTags,
 } from '@/lib/tts/line-delivery'
-import { emotionToInstruction, extractEmotionTag, stripDirectiveTags, stripEmotionTags } from '@/lib/tts/elevenlabs-tts'
+import { emotionToInstruction, extractEmotionTag, stripDirectiveTags, stripEmotionTags } from '@/lib/tts/script-parser'
 
 /** Die Logik, die bis 2026-11-16 im Audio-Job stand (generateSegmentOpenAI). */
 function legacyOpenAI(lineText: string, model: string) {

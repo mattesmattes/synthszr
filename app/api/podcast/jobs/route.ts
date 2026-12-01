@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
-import { parseScriptText, type PodcastLine } from '@/lib/tts/elevenlabs-tts'
+import { parseScriptText, type PodcastLine } from '@/lib/tts/script-parser'
 import { isGeminiTTSModel, isGeminiVoiceId } from '@/lib/tts/gemini-voices'
 
 interface CreateJobRequest {
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
         script: scriptText,
         host_voice_id: body.hostVoiceId,
         guest_voice_id: body.guestVoiceId,
-        provider: body.provider || 'elevenlabs',
+        provider: body.provider || 'openai',
         model: body.model,
         title: body.title,
         total_lines: lines.length,

@@ -72,6 +72,47 @@ function scheduleUsageLog(useCase: string, model: string, rawUsage: unknown, met
   }
 }
 
+/**
+ * Normalizes and schedules non-Anthropic token usage (e.g. Google GenAI or OpenAI)
+ * through the same fail-open after() pipeline into `llm_usage`.
+ */
+export function scheduleProviderUsage(
+  useCase: string,
+  model: string,
+  tokens: { inputTokens?: number | null; outputTokens?: number | null } | null | undefined,
+  meta?: Record<string, unknown>,
+): void {
+  if (!tokens) return
+  const inputTokens = typeof tokens.inputTokens === 'number' && Number.isFinite(tokens.inputTokens) ? tokens.inputTokens : 0
+  const outputTokens = typeof tokens.outputTokens === 'number' && Number.isFinite(tokens.outputTokens) ? tokens.outputTokens : 0
+  if (inputTokens === 0 && outputTokens === 0) return
+  scheduleUsageLog(useCase, model, { input_tokens: inputTokens, output_tokens: outputTokens }, meta)
+}
+
+export function scheduleGoogleUsage(
+  useCase: string,
+  model: string,
+  usageMetadata: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number } | null | undefined,
+  meta?: Record<string, unknown>,
+): void {
+  if (!usageMetadata) return
+  const inputTokens = usageMetadata.promptTokenCount ?? 0
+  const outputTokens = (usageMetadata.candidatesTokenCount ?? 0) + (usageMetadata.thoughtsTokenCount ?? 0)
+  scheduleProviderUsage(useCase, model, { inputTokens, outputTokens }, meta)
+}
+
+export function scheduleOpenAIUsage(
+  useCase: string,
+  model: string,
+  usage: { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number } | null | undefined,
+  meta?: Record<string, unknown>,
+): void {
+  if (!usage) return
+  const inputTokens = usage.prompt_tokens ?? usage.input_tokens ?? 0
+  const outputTokens = usage.completion_tokens ?? usage.output_tokens ?? 0
+  scheduleProviderUsage(useCase, model, { inputTokens, outputTokens }, meta)
+}
+
 /** Minimalform des Anthropic-Clients, die hier gebraucht wird. */
 interface MessagesClient {
   messages: {
