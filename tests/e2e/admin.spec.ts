@@ -20,12 +20,19 @@ test.describe('Admin auth guards and workbench smoke tests', () => {
 
     for (const apiPath of [
       '/api/admin/generated-posts',
-      '/api/admin/settings',
       '/api/admin/ad-promos',
+      '/api/admin/newsletter-settings',
+      '/api/admin/newsletter-sources',
+      '/api/admin/tts-settings',
+      '/api/cron/scheduled-tasks',
     ]) {
       const res = await request.get(apiPath)
-      expect(res.status()).toBe(401)
+      expect(res.status(), `Expected 401 on GET ${apiPath}`).toBe(401)
     }
+
+    expect((await request.post('/api/admin/ad-promos', { data: {} })).status()).toBe(401)
+    expect((await request.patch('/api/admin/ad-promos/test-id', { data: {} })).status()).toBe(401)
+    expect((await request.post('/api/admin/newsletter-sources', { data: {} })).status()).toBe(401)
   })
 
   test('Authenticated admin workbench pages load without runtime errors and sidebar collapses', async ({ browser }) => {
@@ -116,6 +123,26 @@ test.describe('Admin auth guards and workbench smoke tests', () => {
 
       await page.goto('/admin/translations', { waitUntil: 'domcontentloaded' })
       await expect(page.getByRole('heading').first()).toBeVisible()
+
+      // Wave 4 API validation contracts: malformed JSON / invalid payloads must return 400 (never 500)
+      const malformedRes = await context.request.post('/api/admin/ad-promos', {
+        data: '{',
+        headers: { 'content-type': 'application/json' },
+      })
+      expect(malformedRes.status()).toBe(400)
+
+      expect(
+        (await context.request.patch('/api/admin/ad-promos/nonexistent', { data: {} })).status()
+      ).toBe(400)
+      expect(
+        (await context.request.put('/api/admin/ad-promos/config', { data: { mode: 'invalid' } })).status()
+      ).toBe(400)
+      expect(
+        (await context.request.post('/api/admin/newsletter-settings', { data: {} })).status()
+      ).toBe(400)
+      expect(
+        (await context.request.patch('/api/admin/newsletter-sources', { data: { id: '' } })).status()
+      ).toBe(400)
 
       expect(pageErrors).toEqual([])
       expect(serverErrors).toEqual([])

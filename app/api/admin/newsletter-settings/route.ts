@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin } from '@/lib/auth/session'
+import { parseJsonBody } from '@/lib/validation/request'
+
+const PostNewsletterSettingSchema = z
+  .object({
+    key: z.string().min(1),
+    value: z.unknown(),
+  })
+  .refine((d) => d.value !== undefined, { message: 'value required', path: ['value'] })
 
 // GET: Get newsletter settings
 export async function GET(request: NextRequest) {
-  const session = await getSession()
-  if (!session) {
-    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  }
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   const { searchParams } = new URL(request.url)
   const key = searchParams.get('key')
@@ -49,19 +56,15 @@ export async function GET(request: NextRequest) {
 
 // POST: Update or create a setting
 export async function POST(request: NextRequest) {
-  const session = await getSession()
-  if (!session) {
-    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  }
+  const authError = await requireAdmin(request)
+  if (authError) return authError
+
+  const parsed = await parseJsonBody(request, PostNewsletterSettingSchema)
+  if (!parsed.ok) return parsed.response
 
   try {
     const supabase = createAdminClient()
-    const body = await request.json()
-    const { key, value } = body
-
-    if (!key || value === undefined) {
-      return NextResponse.json({ error: 'Key and value required' }, { status: 400 })
-    }
+    const { key, value } = parsed.data
 
     // Upsert the setting
     const { data, error } = await supabase

@@ -103,6 +103,8 @@
     "@types/sanitize-html": "^2.16.1",
     "@vitejs/plugin-react": "^5.1.2",
     "dotenv": "^17.2.3",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.4.3",
     "postcss": "^8.5.25",
     "tailwindcss": "^4.1.9",
     "tsx": "4.23.1",

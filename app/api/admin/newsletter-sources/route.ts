@@ -1,13 +1,33 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin } from '@/lib/auth/session'
+import { parseJsonBody } from '@/lib/validation/request'
 
 // Serverseitige, authentifizierte CRUD für newsletter_sources — ersetzt den
 // direkten Browser-anon-Zugriff (Security-Stufe 2: Tabelle ist RLS-gesperrt).
 
-export async function GET() {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+const SourceItemSchema = z
+  .object({
+    email: z.string().min(1),
+    name: z.string().nullable().optional(),
+    enabled: z.boolean().optional(),
+  })
+  .passthrough()
+
+const PostNewsletterSourcesSchema = z.union([
+  z.object({ sources: z.array(SourceItemSchema).min(1) }),
+  SourceItemSchema,
+])
+
+const PatchNewsletterSourceSchema = z.object({
+  id: z.string().min(1),
+  enabled: z.boolean(),
+})
+
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('newsletter_sources')
@@ -17,14 +37,17 @@ export async function GET() {
   return NextResponse.json({ sources: data ?? [] })
 }
 
-export async function POST(request: Request) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  const body = await request.json()
+export async function POST(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
+
+  const parsed = await parseJsonBody(request, PostNewsletterSourcesSchema)
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
   const supabase = createAdminClient()
 
   // Batch-Import (Gmail-Scan): { sources: [...] }
-  if (Array.isArray(body.sources)) {
+  if ('sources' in body && Array.isArray(body.sources)) {
     const { error } = await supabase.from('newsletter_sources').insert(body.sources)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
@@ -36,11 +59,14 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true })
 }
 
-export async function PATCH(request: Request) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  const { id, enabled } = await request.json()
-  if (!id) return NextResponse.json({ error: 'id erforderlich' }, { status: 400 })
+export async function PATCH(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
+
+  const parsed = await parseJsonBody(request, PatchNewsletterSourceSchema)
+  if (!parsed.ok) return parsed.response
+  const { id, enabled } = parsed.data
+
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('newsletter_sources')
@@ -50,9 +76,9 @@ export async function PATCH(request: Request) {
   return NextResponse.json({ ok: true })
 }
 
-export async function DELETE(request: Request) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+export async function DELETE(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'id erforderlich' }, { status: 400 })

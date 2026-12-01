@@ -1,12 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin } from '@/lib/auth/session'
+import { parseJsonBody } from '@/lib/validation/request'
 
 export const runtime = 'nodejs'
 
-export async function GET() {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+const CreateAdPromoSchema = z.object({
+  name: z.string().optional(),
+  layout: z.enum(['grid', 'single']).optional(),
+  title: z.string().optional(),
+  body: z.string().optional(),
+  cta_label: z.string().optional(),
+  link_url: z.string().optional(),
+  eyebrow: z.string().nullable().optional(),
+  image_left_url: z.string().nullable().optional(),
+  image_left_bg: z.string().optional(),
+  image_left_blend: z.string().optional(),
+  image_right_url: z.string().nullable().optional(),
+  image_right_bg: z.string().optional(),
+  image_right_blend: z.string().optional(),
+  text_bg: z.string().optional(),
+  text_color: z.string().optional(),
+  active: z.boolean().optional(),
+  sort_order: z.number().int().optional(),
+})
+
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   const supabase = createAdminClient()
   const { data, error } = await supabase
@@ -20,10 +42,13 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
-  const body = await request.json()
+  const parsed = await parseJsonBody(request, CreateAdPromoSchema)
+  if (!parsed.ok) return parsed.response
+  const body = parsed.data
+
   const supabase = createAdminClient()
 
   const { data, error } = await supabase

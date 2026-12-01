@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin } from '@/lib/auth/session'
+import { parseJsonBody } from '@/lib/validation/request'
 import type { AdPromoConfig } from '@/lib/ad-promos/types'
 
 export const runtime = 'nodejs'
 
 const DEFAULT: AdPromoConfig = { mode: 'rotate', constantId: null }
 
-export async function GET() {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+const PutAdPromoConfigSchema = z.object({
+  mode: z.enum(['rotate', 'constant', 'off']),
+  constantId: z.string().nullable().optional(),
+})
+
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   const supabase = createAdminClient()
   const { data } = await supabase.from('settings').select('value').eq('key', 'ad_promo_config').maybeSingle()
@@ -17,15 +24,16 @@ export async function GET() {
 }
 
 export async function PUT(request: NextRequest) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
-  const body = await request.json()
-  const mode: AdPromoConfig['mode'] =
-    body.mode === 'constant' ? 'constant' : body.mode === 'off' ? 'off' : 'rotate'
+  const parsed = await parseJsonBody(request, PutAdPromoConfigSchema)
+  if (!parsed.ok) return parsed.response
+
+  const { mode, constantId } = parsed.data
   const config: AdPromoConfig = {
     mode,
-    constantId: mode === 'constant' ? (body.constantId ?? null) : null,
+    constantId: mode === 'constant' ? (constantId ?? null) : null,
   }
 
   const supabase = createAdminClient()

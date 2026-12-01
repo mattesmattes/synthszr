@@ -1,7 +1,6 @@
-import { verifyBearerToken } from '@/lib/security/cron-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin, requireCronOrAdmin } from '@/lib/auth/session'
 import { getResend, FROM_EMAIL, BASE_URL } from '@/lib/resend/client'
 import { NewsletterEmail } from '@/lib/resend/templates/newsletter'
 import { render } from '@react-email/components'
@@ -15,27 +14,10 @@ import { fetchAllActiveSubscribers } from '@/lib/newsletter/active-subscribers'
 // Allow up to 2 minutes for large subscriber lists
 export const maxDuration = 120
 
-// Check admin auth (via session or cron secret header for Vercel cron jobs)
-async function isAuthenticated(request?: NextRequest): Promise<boolean> {
-  // Check for cron secret in header (for scheduled tasks on Vercel)
-  if (request) {
-    const authHeader = request.headers.get('authorization')
-    if (verifyBearerToken(authHeader, process.env.CRON_SECRET)) {
-      return true
-    }
-  }
-
-  // Check for session
-  const session = await getSession()
-  return !!session
-}
-
 // GET: List newsletter sends
-export async function GET() {
-  const session = await getSession()
-  if (!session) {
-    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  }
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   try {
     const supabase = createAdminClient()
@@ -60,9 +42,8 @@ export async function GET() {
 
 // POST: Send newsletter
 export async function POST(request: NextRequest) {
-  if (!(await isAuthenticated(request))) {
-    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  }
+  const authError = await requireCronOrAdmin(request)
+  if (authError) return authError
 
   try {
     const supabase = createAdminClient()

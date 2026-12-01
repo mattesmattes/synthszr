@@ -206,18 +206,35 @@ function PromoEditor({
 }) {
   const [uploading, setUploading] = useState<'left' | 'right' | null>(null)
   const [draft, setDraft] = useState(promo)
-  const [dirty, setDirty] = useState(false)
+  const [pendingPatch, setPendingPatch] = useState<Partial<AdPromo>>({})
+  const dirty = Object.keys(pendingPatch).length > 0
 
-  useEffect(() => { setDraft(promo); setDirty(false) }, [promo.id, promo.updated_at])
+  useEffect(() => {
+    setDraft(promo)
+    setPendingPatch({})
+  }, [promo.id, promo.updated_at])
 
   const update = (patch: Partial<AdPromo>) => {
     setDraft(prev => ({ ...prev, ...patch }))
-    setDirty(true)
+    setPendingPatch(prev => ({ ...prev, ...patch }))
+  }
+
+  const persistImmediately = (patch: Partial<AdPromo>) => {
+    setDraft(prev => ({ ...prev, ...patch }))
+    setPendingPatch(prev => {
+      const next = { ...prev }
+      for (const key of Object.keys(patch) as Array<keyof AdPromo>) {
+        delete next[key]
+      }
+      return next
+    })
+    onChange(patch)
   }
 
   const save = () => {
-    onChange(draft)
-    setDirty(false)
+    if (Object.keys(pendingPatch).length === 0) return
+    onChange(pendingPatch)
+    setPendingPatch({})
   }
 
   const handleImageUpload = async (slot: 'left' | 'right', file: File) => {
@@ -228,8 +245,7 @@ function PromoEditor({
         handleUploadUrl: '/api/admin/ad-promos/upload',
       })
       const patch = slot === 'left' ? { image_left_url: blob.url } : { image_right_url: blob.url }
-      setDraft(prev => ({ ...prev, ...patch }))
-      onChange(patch) // persist immediately for images
+      persistImmediately(patch)
     } finally {
       setUploading(null)
     }
@@ -246,7 +262,7 @@ function PromoEditor({
         />
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-sm">
-            <Switch checked={draft.active} onCheckedChange={(v) => { update({ active: v }); onChange({ active: v }) }} />
+            <Switch checked={draft.active} onCheckedChange={(v) => persistImmediately({ active: v })} />
             {draft.active ? 'Aktiv' : 'Deaktiviert'}
           </label>
           {dirty && (
@@ -279,7 +295,7 @@ function PromoEditor({
           uploading={uploading === 'left'}
           onUpload={(file) => handleImageUpload('left', file)}
           onBgChange={(c) => update({ image_left_bg: c })}
-          onClear={() => { update({ image_left_url: null }); onChange({ image_left_url: null }) }}
+          onClear={() => persistImmediately({ image_left_url: null })}
         />
         {draft.layout === 'grid' && (
           <ImageSlot
@@ -289,7 +305,7 @@ function PromoEditor({
             uploading={uploading === 'right'}
             onUpload={(file) => handleImageUpload('right', file)}
             onBgChange={(c) => update({ image_right_bg: c })}
-            onClear={() => { update({ image_right_url: null }); onChange({ image_right_url: null }) }}
+            onClear={() => persistImmediately({ image_right_url: null })}
           />
         )}
       </div>

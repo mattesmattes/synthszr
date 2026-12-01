@@ -1,27 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getSession } from '@/lib/auth/session'
+import { requireAdmin } from '@/lib/auth/session'
+import { parseJsonBody } from '@/lib/validation/request'
 
 export const runtime = 'nodejs'
 
-const ALLOWED_FIELDS = [
-  'name', 'layout',
-  'image_left_url', 'image_left_bg', 'image_left_blend',
-  'image_right_url', 'image_right_bg', 'image_right_blend',
-  'text_bg', 'text_color',
-  'eyebrow', 'title', 'body', 'cta_label', 'link_url',
-  'active', 'translations', 'sort_order',
-] as const
+const PatchAdPromoSchema = z.object({
+  name: z.string().optional(),
+  layout: z.enum(['grid', 'single']).optional(),
+  image_left_url: z.string().nullable().optional(),
+  image_left_bg: z.string().optional(),
+  image_left_blend: z.string().optional(),
+  image_right_url: z.string().nullable().optional(),
+  image_right_bg: z.string().optional(),
+  image_right_blend: z.string().optional(),
+  text_bg: z.string().optional(),
+  text_color: z.string().optional(),
+  eyebrow: z.string().nullable().optional(),
+  title: z.string().optional(),
+  body: z.string().optional(),
+  cta_label: z.string().optional(),
+  link_url: z.string().optional(),
+  active: z.boolean().optional(),
+  translations: z.record(z.string(), z.unknown()).optional(),
+  sort_order: z.number().int().optional(),
+})
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   const { id } = await params
-  const body = await request.json()
-  const update: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  for (const key of ALLOWED_FIELDS) {
-    if (key in body) update[key] = body[key]
+  const parsed = await parseJsonBody(request, PatchAdPromoSchema)
+  if (!parsed.ok) return parsed.response
+
+  if (Object.keys(parsed.data).length === 0) {
+    return NextResponse.json({ error: 'Keine Felder zum Aktualisieren' }, { status: 400 })
+  }
+
+  const update: Record<string, unknown> = {
+    ...parsed.data,
+    updated_at: new Date().toISOString(),
   }
 
   const supabase = createAdminClient()
@@ -36,9 +56,9 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   return NextResponse.json({ promo: data })
 }
 
-export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
 
   const { id } = await params
   const supabase = createAdminClient()

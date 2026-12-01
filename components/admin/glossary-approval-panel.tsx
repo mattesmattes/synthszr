@@ -98,11 +98,6 @@ export function GlossaryApprovalPanel({ candidates, value, onChange, postId, run
   const job = pendingJob.job
   const jobOpen = isJobOpen(job)
 
-  // Erst pruefen, wenn NICHTS mehr zu zeigen ist — nicht schon bei leerer
-  // Kandidatenliste: sind alle Begriffe bereits veroeffentlicht, gibt es keine
-  // Freigabe mehr, und ein Panel mit null Eintraegen waere nur Rauschen.
-  if (visibleCandidates.length === 0) return null
-
   function toggle(slug: string, checked: boolean) {
     onChange(checked ? [...value, slug] : value.filter((s) => s !== slug))
   }
@@ -158,6 +153,11 @@ export function GlossaryApprovalPanel({ candidates, value, onChange, postId, run
     void startJob()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [runAfterSave])
+
+  // Erst pruefen, wenn NICHTS mehr zu zeigen ist — nicht schon bei leerer
+  // Kandidatenliste: sind alle Begriffe bereits veroeffentlicht, gibt es keine
+  // Freigabe mehr, und ein Panel mit null Eintraegen waere nur Rauschen.
+  if (visibleCandidates.length === 0) return null
 
   return (
     <div className="border rounded-lg p-4 space-y-3">
