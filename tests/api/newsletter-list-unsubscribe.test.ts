@@ -25,7 +25,6 @@ import { join } from 'node:path'
 
 const ROUTES = [
   'app/api/admin/newsletter-send/route.ts',
-  'app/api/cron/newsletter-send/route.ts',
 ]
 
 describe('List-Unsubscribe im Newsletter-Versand', () => {

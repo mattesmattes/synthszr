@@ -1,89 +1,16 @@
-'use client'
+import { redirect } from 'next/navigation'
 
-import { useSearchParams } from 'next/navigation'
-import Link from 'next/link'
-import { CheckCircle2, XCircle, AlertCircle } from 'lucide-react'
-import { Suspense } from 'react'
-
-function ConfirmContent() {
-  const searchParams = useSearchParams()
-  const status = searchParams.get('status')
-  const error = searchParams.get('error')
-
-  const getContent = () => {
-    if (status === 'success') {
-      return {
-        icon: <CheckCircle2 className="h-16 w-16 text-green-500" />,
-        title: 'Email confirmed!',
-        message: 'Thank you! You will now receive our newsletter.',
-        type: 'success' as const,
-      }
-    }
-
-    if (status === 'already_confirmed') {
-      return {
-        icon: <AlertCircle className="h-16 w-16 text-yellow-500" />,
-        title: 'Already confirmed',
-        message: 'Your email address has already been confirmed. You are subscribed to our newsletter.',
-        type: 'warning' as const,
-      }
-    }
-
-    if (error === 'invalid_token') {
-      return {
-        icon: <XCircle className="h-16 w-16 text-red-500" />,
-        title: 'Invalid link',
-        message: 'This confirmation link is invalid or expired. Please sign up again.',
-        type: 'error' as const,
-      }
-    }
-
-    if (error === 'missing_token') {
-      return {
-        icon: <XCircle className="h-16 w-16 text-red-500" />,
-        title: 'Missing link',
-        message: 'The confirmation link is incomplete. Please use the link from the email.',
-        type: 'error' as const,
-      }
-    }
-
-    return {
-      icon: <XCircle className="h-16 w-16 text-red-500" />,
-      title: 'Error',
-      message: 'An error occurred during confirmation. Please try again later.',
-      type: 'error' as const,
-    }
-  }
-
-  const content = getContent()
-
-  return (
-    <main className="min-h-screen flex items-center justify-center p-4">
-      <div className="max-w-md w-full text-center space-y-6">
-        <div className="flex justify-center">
-          {content.icon}
-        </div>
-        <h1 className="text-2xl font-bold">{content.title}</h1>
-        <p className="text-muted-foreground">{content.message}</p>
-        <Link
-          href="/"
-          className="inline-block mt-6 px-6 py-3 bg-primary text-primary-foreground rounded-sm font-medium hover:bg-primary/90 transition-colors"
-        >
-          Go to homepage
-        </Link>
-      </div>
-    </main>
-  )
+interface PageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
 }
 
-export default function ConfirmPage() {
-  return (
-    <Suspense fallback={
-      <main className="min-h-screen flex items-center justify-center p-4">
-        <div className="animate-pulse">Loading...</div>
-      </main>
-    }>
-      <ConfirmContent />
-    </Suspense>
-  )
+export default async function NewsletterConfirmRedirectPage({ searchParams }: PageProps) {
+  const params = await searchParams
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) {
+    if (typeof v === 'string') qs.set(k, v)
+    else if (Array.isArray(v) && v[0]) qs.set(k, v[0])
+  }
+  const suffix = qs.toString()
+  redirect(`/de/newsletter/confirm${suffix ? `?${suffix}` : ''}`)
 }

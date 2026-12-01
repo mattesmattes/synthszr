@@ -83,27 +83,6 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
-  const session = await getSession()
-  if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-
-  const { title, slug, excerpt, content, category, published } = await request.json()
-  if (!title || !slug) return NextResponse.json({ error: 'title und slug erforderlich' }, { status: 400 })
-
-  const supabase = createAdminClient()
-  const { error } = await supabase.from('posts').insert({
-    title,
-    slug,
-    excerpt: excerpt || null,
-    content,
-    category,
-    published,
-    updated_at: new Date().toISOString(),
-  })
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json({ ok: true })
-}
-
 export async function PATCH(request: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })

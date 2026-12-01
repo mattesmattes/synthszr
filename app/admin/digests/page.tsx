@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
-import { Play, Calendar, Loader2, Copy, Check, Save, PenTool, FileText, Gauge, Mail, Link2, Hash, ChevronDown, BookOpen, ExternalLink, Trash2, Clock, AlertCircle, ImageIcon, Lightbulb } from 'lucide-react'
+import { Play, Calendar, Loader2, Copy, Check, Save, FileText, Mail, Link2, Hash, ChevronDown, BookOpen, ExternalLink, Trash2, Clock, AlertCircle, Lightbulb } from 'lucide-react'
 import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -15,8 +15,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Slider } from '@/components/ui/slider'
-import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import {
   Collapsible,
@@ -24,7 +22,6 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import ReactMarkdown from 'react-markdown'
-import { markdownToTiptap } from '@/lib/utils/markdown-to-tiptap'
 import {
   useMultiSelect,
   MultiSelectBar,
@@ -108,13 +105,6 @@ export default function DigestsPage() {
     itemTitle: '',
   })
 
-  const [ghostwriterOpen, setGhostwriterOpen] = useState(false)
-  const [ghostwriterDigest, setGhostwriterDigest] = useState<Digest | null>(null)
-  const [ghostwriting, setGhostwriting] = useState(false)
-  const [blogContent, setBlogContent] = useState('')
-  const [blogCopied, setBlogCopied] = useState(false)
-  const [vocabularyIntensity, setVocabularyIntensity] = useState(10)
-  const [savingBlog, setSavingBlog] = useState(false)
   const [deletingDigestId, setDeletingDigestId] = useState<string | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
 
@@ -124,7 +114,7 @@ export default function DigestsPage() {
 
   const visibleIds = useMemo(() => digests.map((d) => d.id), [digests])
   const selection = useMultiSelect(visibleIds, {
-    disableEscape: Boolean(viewingDigest) || ghostwriterOpen || synthesisProgressOpen,
+    disableEscape: Boolean(viewingDigest) || synthesisProgressOpen,
   })
 
   useEffect(() => {
@@ -388,18 +378,6 @@ export default function DigestsPage() {
     startSynthesisWithProgress(digest.id)
   }
 
-  function openGhostwriter(digest: Digest) {
-    setGhostwriterDigest(digest)
-    setBlogContent('')
-    setGhostwriterOpen(true)
-  }
-
-  function copyBlogToClipboard() {
-    navigator.clipboard.writeText(blogContent)
-    setBlogCopied(true)
-    setTimeout(() => setBlogCopied(false), 2000)
-  }
-
   async function deleteDigest(digestId: string) {
     if (!(await confirmDialog({ title: 'Digest wirklich löschen?', confirmLabel: 'Löschen', destructive: true }))) return
     setDeletingDigestId(digestId)
@@ -447,185 +425,6 @@ export default function DigestsPage() {
       setBulkDeleting(false)
     }
   }
-
-  // Core save logic - reused by both auto-save and manual save
-  const savePostAsDraft = useCallback(async (content: string, digest: Digest, showAlert: boolean = true): Promise<boolean> => {
-    try {
-      const titleMatch = content.match(/^#\s+(.+)$/m)
-      const title = titleMatch
-        ? titleMatch[1]
-        : `Artikel vom ${new Date(digest.digest_date).toLocaleDateString('de-DE')}`
-
-      const tiptapContent = markdownToTiptap(content)
-      const res = await fetch('/api/admin/generated-posts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          digest_id: digest.id,
-          title,
-          content: JSON.stringify(tiptapContent),
-          word_count: content.split(/\s+/).length,
-          status: 'draft',
-        }),
-      })
-      const newPost = await res.json()
-
-      if (!res.ok) throw new Error(newPost.error || 'Fehler beim Speichern')
-
-      // Trigger background image generation from blog content sections
-      if (newPost && content) {
-        // Split blog content into sections by # or ## headings
-        const sections: Array<{ title: string; content: string }> = []
-
-        // Match all headings (# or ##) and their content
-        const headingRegex = /^(#{1,2})\s+(.+)$/gm
-        const matches = [...content.matchAll(headingRegex)]
-
-        for (let i = 0; i < matches.length; i++) {
-          const match = matches[i]
-          const sectionTitle = match[2].trim()
-          const startIndex = match.index! + match[0].length
-          const endIndex = matches[i + 1]?.index ?? content.length
-          const sectionContent = content.slice(startIndex, endIndex).trim()
-
-          // Skip very short sections but be more lenient (> 50 chars)
-          if (sectionContent.length > 50) {
-            sections.push({ title: sectionTitle, content: sectionContent })
-          }
-        }
-
-        // Take up to 3 sections for image generation
-        const sectionsToProcess = sections.slice(0, 3)
-
-        console.log(`[ImageGen] Found ${sections.length} sections, processing ${sectionsToProcess.length}`)
-
-        if (sectionsToProcess.length > 0) {
-          console.log(`[ImageGen] Triggering image generation for post ${newPost.id}`)
-          fetch('/api/generate-image', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              postId: newPost.id,
-              newsItems: sectionsToProcess.map(s => ({
-                text: `${s.title}\n\n${s.content.slice(0, 2000)}`,
-              })),
-            }),
-          })
-            .then(res => {
-              if (!res.ok) {
-                console.error('[ImageGen] API returned error:', res.status)
-              } else {
-                console.log('[ImageGen] Image generation request sent successfully')
-              }
-            })
-            .catch(err => console.error('[ImageGen] Fetch error:', err))
-        } else {
-          console.log('[ImageGen] No sections found to process')
-        }
-      }
-
-      if (showAlert) {
-        toast.success('Artikel als Entwurf gespeichert! Bilder werden im Hintergrund generiert.')
-      }
-      return true
-    } catch (error) {
-      console.error('Save error:', error)
-      if (showAlert) {
-        toast.error('Fehler beim Speichern')
-      }
-      return false
-    }
-  }, [])
-
-  // Manual save button handler
-  async function saveBlogAsDraft() {
-    if (!blogContent || !ghostwriterDigest) return
-    setSavingBlog(true)
-    const success = await savePostAsDraft(blogContent, ghostwriterDigest, true)
-    if (success) {
-      setGhostwriterOpen(false)
-    }
-    setSavingBlog(false)
-  }
-
-  const startGhostwriting = useCallback(async () => {
-    if (!ghostwriterDigest) return
-    setGhostwriting(true)
-    setBlogContent('')
-
-    let finalContent = ''
-
-    try {
-      const response = await fetch('/api/ghostwriter', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ digestId: ghostwriterDigest.id, vocabularyIntensity }),
-        credentials: 'include',
-      })
-
-      if (!response.ok) {
-        const error = await response.json()
-        throw new Error(error.error || 'Ghostwriter fehlgeschlagen')
-      }
-
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No reader')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(line.slice(6))
-              if (data.clear) {
-                // Clear content for new version (deduplication phase)
-                finalContent = ''
-                setBlogContent('')
-              }
-              if (data.phase === 'deduplication') {
-                console.log('[Ghostwriter] Deduplication:', data.message)
-              }
-              if (data.text) {
-                finalContent += data.text
-                setBlogContent(prev => prev + data.text)
-              }
-              if (data.done && data.deduplicationApplied) {
-                console.log('[Ghostwriter] Deduplication applied:', data.duplicatesFound)
-              }
-              if (data.error) throw new Error(data.error)
-            } catch (e) {
-              if (e instanceof SyntaxError) continue
-              throw e
-            }
-          }
-        }
-      }
-
-      // Auto-save as draft after successful generation
-      if (finalContent && !finalContent.includes('**Fehler:**')) {
-        console.log('[AutoSave] Saving draft automatically...')
-        const success = await savePostAsDraft(finalContent, ghostwriterDigest, false)
-        if (success) {
-          console.log('[AutoSave] Draft saved successfully')
-          setGhostwriterOpen(false)
-        }
-      }
-    } catch (error) {
-      console.error('Ghostwriter error:', error)
-      setBlogContent(prev => prev + `\n\n**Fehler:** ${error instanceof Error ? error.message : 'Unbekannter Fehler'}`)
-    } finally {
-      setGhostwriting(false)
-    }
-  }, [ghostwriterDigest, vocabularyIntensity, savePostAsDraft])
 
   return (
     <div className="p-4 md:p-6 lg:p-8 max-w-full overflow-x-hidden">
@@ -878,107 +677,6 @@ export default function DigestsPage() {
         </div>
       )}
 
-      {/* Ghostwriter Dialog */}
-      <Dialog open={ghostwriterOpen} onOpenChange={setGhostwriterOpen}>
-        <DialogContent className="w-[95vw] max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-sm">
-              <PenTool className="h-4 w-4" />
-              Ghostwriter
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              {ghostwriterDigest && `Blogpost aus Digest vom ${new Date(ghostwriterDigest.digest_date).toLocaleDateString('de-DE')}`}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="flex-1 overflow-y-auto min-h-0">
-            {!blogContent && !ghostwriting ? (
-              <div className="space-y-4">
-                <div className="p-3 border rounded bg-muted/30">
-                  <div className="flex items-center gap-2 mb-2">
-                    <Gauge className="h-3 w-3" />
-                    <Label className="text-xs font-medium">Vokabular-Intensität</Label>
-                  </div>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-muted-foreground">
-                        {vocabularyIntensity === 0 ? 'Aus' : vocabularyIntensity <= 25 ? 'Minimal' : vocabularyIntensity <= 50 ? 'Moderat' : vocabularyIntensity <= 75 ? 'Aktiv' : 'Intensiv'}
-                      </span>
-                      <span className="font-medium">{vocabularyIntensity}%</span>
-                    </div>
-                    <Slider value={[vocabularyIntensity]} onValueChange={(v) => setVocabularyIntensity(v[0])} max={100} step={5} />
-                  </div>
-                </div>
-
-                <div className="p-3 border rounded bg-muted/30">
-                  <div className="flex items-center gap-2 mb-1">
-                    <ImageIcon className="h-3 w-3" />
-                    <Label className="text-xs font-medium">Bildverarbeitung</Label>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Dithering-Einstellungen werden aus dem aktiven Bild-Prompt geladen.
-                  </p>
-                </div>
-                <div className="flex flex-col items-center justify-center py-6 text-center">
-                  <FileText className="h-8 w-8 text-muted-foreground/50 mb-2" />
-                  <p className="text-xs text-muted-foreground">Klicke auf &quot;Blogpost generieren&quot;</p>
-                </div>
-              </div>
-            ) : (
-              <div className="prose prose-sm max-w-none rounded border bg-muted/30 p-3 text-xs">
-                {ghostwriting && !blogContent && (
-                  <div className="flex items-center gap-2 text-muted-foreground">
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    Ghostwriter schreibt...
-                  </div>
-                )}
-                <ReactMarkdown>{blogContent}</ReactMarkdown>
-                {ghostwriting && blogContent && (
-                  <span className="inline-block w-1.5 h-3 bg-primary animate-pulse ml-0.5" />
-                )}
-              </div>
-            )}
-          </div>
-
-          <DialogFooter className="border-t pt-3">
-            {!blogContent && !ghostwriting ? (
-              <>
-                <Button variant="outline" size="sm" onClick={() => setGhostwriterOpen(false)} className="text-xs h-7">
-                  Abbrechen
-                </Button>
-                <Button size="sm" onClick={startGhostwriting} className="gap-1.5 text-xs h-7">
-                  <PenTool className="h-3 w-3" />
-                  Blogpost generieren
-                </Button>
-              </>
-            ) : ghostwriting ? (
-              <Button disabled size="sm" className="text-xs h-7">
-                <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                Generiere...
-              </Button>
-            ) : (
-              <>
-                <Button variant="outline" size="sm" onClick={() => setGhostwriterOpen(false)} className="text-xs h-7">
-                  Schließen
-                </Button>
-                <Button variant="outline" size="sm" onClick={copyBlogToClipboard} className="text-xs h-7">
-                  {blogCopied ? <Check className="h-3 w-3 mr-1" /> : <Copy className="h-3 w-3 mr-1" />}
-                  {blogCopied ? 'Kopiert!' : 'Kopieren'}
-                </Button>
-                <Button variant="outline" size="sm" onClick={startGhostwriting} className="text-xs h-7">
-                  <PenTool className="h-3 w-3 mr-1" />
-                  Neu
-                </Button>
-                <Button size="sm" onClick={saveBlogAsDraft} disabled={savingBlog} className="text-xs h-7">
-                  {savingBlog ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : <Save className="h-3 w-3 mr-1" />}
-                  Speichern
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Digest Detail Dialog */}
       <Dialog open={!!viewingDigest} onOpenChange={() => setViewingDigest(null)}>
         <DialogContent className="w-[95vw] max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
@@ -1057,13 +755,6 @@ export default function DigestsPage() {
             >
               <Lightbulb className="h-3 w-3" />
               Scoring starten
-            </Button>
-            <Button size="sm" onClick={() => {
-              setViewingDigest(null)
-              if (viewingDigest) openGhostwriter(viewingDigest)
-            }} className="gap-1.5 text-xs h-7">
-              <PenTool className="h-3 w-3" />
-              Blogpost erstellen
             </Button>
           </DialogFooter>
         </DialogContent>

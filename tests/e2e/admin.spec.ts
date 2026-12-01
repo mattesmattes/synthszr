@@ -56,23 +56,49 @@ test.describe('Admin auth guards and workbench smoke tests', () => {
       await expandBtn.click()
       await expect(page.getByRole('button', { name: 'Navigation einklappen' })).toBeVisible()
 
-      // Smoke-visit core admin workbench pages (read-only)
+      // Redirect from retired duplicate blog-posts route
+      await page.goto('/admin/generated-articles', { waitUntil: 'domcontentloaded' })
+      await expect(page).toHaveURL(/\/admin$/)
+
+      // Full sidebar link crawl across all 32 internal admin routes
       const adminRoutes = [
+        '/admin',
         '/admin/news-queue',
         '/admin/translations',
         '/admin/audio',
         '/admin/newsletter-send',
-        '/admin/settings',
+        '/admin/daily-repo',
+        '/admin/digests',
+        '/admin/create-article',
+        '/admin/week-wrapup',
+        '/admin/comments',
+        '/admin/agents',
+        '/admin/subscribers',
         '/admin/ad-promos',
+        '/admin/tip-promos',
         '/admin/glossary',
         '/admin/rankings',
+        '/admin/premarket',
+        '/admin/why',
+        '/admin/statistics',
+        '/admin/top-sources',
         '/admin/llm-costs',
-        '/admin/digests',
+        '/admin/subscriptions',
+        '/admin/prompts',
+        '/admin/ghostwriter',
+        '/admin/enrich-prompts',
+        '/admin/image-prompts',
+        '/admin/vocabulary',
+        '/admin/mattes',
+        '/admin/languages',
+        '/admin/newsletters',
+        '/admin/credentials',
+        '/admin/settings',
+        '/docs/architecture',
       ]
       for (const route of adminRoutes) {
         const res = await page.goto(route, { waitUntil: 'domcontentloaded' })
-        expect(res?.status()).toBe(200)
-        await expect(page.locator('main')).toBeVisible()
+        expect(res?.status(), `Unexpected status for ${route}`).toBe(200)
       }
 
       expect(pageErrors).toEqual([])

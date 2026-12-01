@@ -889,9 +889,9 @@ export default function AdminPage() {
             <ExternalLink className="h-3 w-3 opacity-60" />
           </a>
           <Button asChild>
-            <Link href="/admin/new" className="gap-2">
+            <Link href="/admin/create-article" className="gap-2">
               <Plus className="h-4 w-4" />
-              Neuer Post
+              AI Artikel erstellen
             </Link>
           </Button>
         </div>
@@ -907,7 +907,7 @@ export default function AdminPage() {
             <FileText className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
             <p className="text-muted-foreground mb-4">Noch keine Posts vorhanden.</p>
             <Button asChild>
-              <Link href="/admin/new">Ersten Post erstellen</Link>
+              <Link href="/admin/create-article">Ersten AI Artikel erstellen</Link>
             </Button>
           </CardContent>
         </Card>

@@ -28,7 +28,8 @@
  * context (route, with session) and the cron context (no session).
  */
 import { createAdminClient } from '@/lib/supabase/admin'
-import { findDuplicateMetaphors, streamMetaphorDeduplication, type AIModel } from '@/lib/claude/ghostwriter'
+import { type AIModel } from '@/lib/claude/model-resolver'
+import { findDuplicateMetaphors, streamMetaphorDeduplication } from '@/lib/claude/metaphors'
 import { runGhostwriterPipeline, STORY_SCOPED_BUNDLE_TYPES, type PipelineItem } from '@/lib/claude/ghostwriter-pipeline'
 import { isLikelyTruncated } from '@/lib/claude/rewrite-truncation'
 import { getBalancedSelection, getSelectedItems, selectItemsForArticle, deriveSourceUrl } from '@/lib/news-queue/service'

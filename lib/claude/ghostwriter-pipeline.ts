@@ -49,7 +49,8 @@ import {
   trackPatternUsage,
   type LearnedPattern,
 } from '@/lib/edit-learning/retrieval'
-import { type AIModel, resolveModel, findDuplicateMetaphors, streamMetaphorDeduplication } from './ghostwriter'
+import { type AIModel, resolveModel } from './model-resolver'
+import { findDuplicateMetaphors, streamMetaphorDeduplication } from './metaphors'
 import { isCreditBalanceError, recordCreditAlertIfApplicable } from '@/lib/alerts/system-alert'
 import { normalizeArticlePlan } from './normalize-plan'
 

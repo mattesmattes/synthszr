@@ -122,4 +122,19 @@ test.describe('Public frontend smoke & critical user journeys', () => {
     expect(homeRes.headers()['x-frame-options']).toBe('DENY')
     expect(homeRes.headers()['content-security-policy']).toBeTruthy()
   })
+
+  test('Newsletter confirm redirect and unsubscribe confirmation render cleanly', async ({ page }) => {
+    const { pageErrors, serverErrors } = attachErrorCollectors(page)
+
+    await page.goto('/newsletter/confirm?error=missing_token', { waitUntil: 'domcontentloaded' })
+    await expect(page).toHaveURL(/\/de\/newsletter\/confirm\?error=missing_token/)
+    await expect(page.locator('main')).toBeVisible()
+
+    const unsubRes = await page.goto('/newsletter/unsubscribe?confirm=1&token=test-preview', { waitUntil: 'domcontentloaded' })
+    expect(unsubRes?.status()).toBe(200)
+    await expect(page.getByRole('button', { name: /Yes, unsubscribe me/i })).toBeVisible()
+
+    expect(pageErrors).toEqual([])
+    expect(serverErrors).toEqual([])
+  })
 })

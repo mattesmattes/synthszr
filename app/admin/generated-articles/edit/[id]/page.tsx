@@ -898,7 +898,7 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
     }
 
     setSaving(false)
-    router.push('/admin/generated-articles')
+    router.push('/admin')
     router.refresh()
   }
 
@@ -977,7 +977,7 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => router.push('/admin/generated-articles')}
+                onClick={() => router.push('/admin')}
                 className="gap-1"
               >
                 <ArrowLeft className="h-4 w-4" />

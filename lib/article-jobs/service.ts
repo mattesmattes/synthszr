@@ -24,7 +24,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { generateCoverImagesForPost } from '@/lib/images/cover-image'
 import { ensureStockSynthszr } from '@/lib/stock-synthszr/warm'
 import { collectTiptapText, extractCompanyTags } from '@/lib/synthszr/company-tags'
-import { type AIModel } from '@/lib/claude/ghostwriter'
+import { type AIModel } from '@/lib/claude/model-resolver'
 import {
   planArticle,
   buildSectionContext,

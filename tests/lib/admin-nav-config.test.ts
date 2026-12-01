@@ -3,7 +3,6 @@ import { ADMIN_NAV_GROUPS } from '@/lib/admin/nav-config'
 
 const EXPECTED_HREFS = [
   '/admin',
-  '/admin/new',
   '/admin/create-article',
   '/admin/week-wrapup',
   '/admin/ghostwriter',
@@ -21,7 +20,6 @@ const EXPECTED_HREFS = [
   '/admin/tip-promos',
   '/admin/mattes',
   '/admin/digests',
-  '/admin/curation',
   '/admin/news-queue',
   '/admin/top-sources',
   '/admin/prompts',
@@ -40,7 +38,7 @@ const EXPECTED_HREFS = [
 ]
 
 describe('ADMIN_NAV_GROUPS', () => {
-  it('preserves all 35 navigation routes without duplicates', () => {
+  it('preserves all 33 navigation routes without duplicates', () => {
     const items = ADMIN_NAV_GROUPS.flatMap((g) => g.items)
     const hrefs = items.map((i) => i.href)
 
