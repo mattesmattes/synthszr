@@ -126,8 +126,11 @@ export function processNewsHeadings(
     }
 
     if (sourceUrl) {
+      const safeSourceUrl = sanitizeUrl(sourceUrl)
+      if (!safeSourceUrl) return
+
       try {
-        const url = new URL(sourceUrl)
+        const url = new URL(safeSourceUrl)
         let faviconDomain = url.hostname
 
         // Special handling for Substack
@@ -142,13 +145,13 @@ export function processNewsHeadings(
         // Create wrapper link for heading content
         const headingContent = h2.innerHTML
         const faviconImg = document.createElement('img')
-        faviconImg.src = `https://www.google.com/s2/favicons?domain=${faviconDomain}&sz=32`
+        faviconImg.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(faviconDomain)}&sz=32`
         faviconImg.alt = faviconDomain
         faviconImg.className = 'inline-block w-5 h-5 mr-2 align-middle opacity-70'
         faviconImg.style.marginTop = '-2px'
 
         const linkWrapper = document.createElement('a')
-        linkWrapper.href = sanitizeUrl(sourceUrl) || sourceUrl
+        linkWrapper.href = safeSourceUrl
         linkWrapper.target = '_blank'
         linkWrapper.rel = 'noopener noreferrer'
         linkWrapper.className = 'no-underline hover:opacity-80 transition-opacity'

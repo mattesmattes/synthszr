@@ -2,8 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { StockSynthszrResult } from '@/lib/stock-synthszr/types'
 import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
+import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 import { getCompanyTicker } from '@/lib/data/company-tickers'
 import { MAX_BATCH_SIZE } from '@/lib/constants/thresholds'
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
 
 // Standard rate limiter for read operations (30 requests per minute per IP)
 const standardLimiter = rateLimiters.standard()
@@ -90,8 +95,14 @@ export async function POST(request: NextRequest) {
 
     let payload: Record<string, unknown>
     try {
-      payload = await request.json()
-    } catch {
+      payload = (await readJsonBody(request, 16 * 1024)) as Record<string, unknown>
+    } catch (err) {
+      if (err instanceof BoundedBodyError && err.code === 'BODY_TOO_LARGE') {
+        return NextResponse.json(
+          { ok: false, error: 'Request Body zu groß' },
+          { status: 413 }
+        )
+      }
       return NextResponse.json(
         { ok: false, error: 'Ungültiges JSON im Request Body' },
         { status: 400 }
@@ -119,17 +130,19 @@ export async function POST(request: NextRequest) {
     const results = await Promise.all(
       companies.map(async (company: unknown): Promise<BatchQuoteResult | null> => {
         try {
-          if (typeof company !== 'string' || !company.trim()) return null
+          if (typeof company !== 'string') return null
+          const trimmedCompany = company.trim().slice(0, 100)
+          if (!trimmedCompany) return null
 
           // Look up ticker info using centralized helper
-          const tickerInfo = getCompanyTicker(company.trim())
+          const tickerInfo = getCompanyTicker(trimmedCompany)
 
           // Fetch rating from cache — return most recent entry regardless of expiry.
           // Stale ratings are better than none; cron refreshes them in the background.
           const { data: cached } = await supabase
             .from('stock_synthszr_cache')
             .select('company, data, created_at')
-            .ilike('company', company.trim())
+            .ilike('company', escapeLike(trimmedCompany))
             .in('currency', ['EUR', 'USD', 'GBP', 'CHF'])
             .order('created_at', { ascending: false })
             .limit(1)
@@ -140,8 +153,8 @@ export async function POST(request: NextRequest) {
           // If no ticker mapping, return rating only
           if (!tickerInfo) {
             return {
-              company: company.trim(),
-              displayName: company.trim(),
+              company: trimmedCompany,
+              displayName: trimmedCompany,
               ticker: null,
               changePercent: null,
               direction: null,
@@ -156,10 +169,10 @@ export async function POST(request: NextRequest) {
           }
 
           // Format display name (capitalize first letter)
-          const displayName = company.trim().charAt(0).toUpperCase() + company.trim().slice(1)
+          const displayName = trimmedCompany.charAt(0).toUpperCase() + trimmedCompany.slice(1)
 
           return {
-            company: company.trim(),
+            company: trimmedCompany,
             displayName,
             ticker: tickerInfo.symbol,
             changePercent: quoteData?.changePercent ?? null,
@@ -180,9 +193,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, quotes: validResults })
   } catch (error) {
     console.error('[stock-synthszr/batch-quotes] failed', error)
-    const message = error instanceof Error ? error.message : 'Unbekannter Fehler'
     return NextResponse.json(
-      { ok: false, error: message },
+      { ok: false, error: 'Batch-Abfrage fehlgeschlagen' },
       { status: 500 }
     )
   }

@@ -197,7 +197,10 @@ export async function POST(request: NextRequest) {
  * GET /api/podcast/generate
  * Get information about the podcast generation endpoint
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
+
   return NextResponse.json({
     deployedAt: '2025-02-05T15:00:00Z',
     endpoint: '/api/podcast/generate',

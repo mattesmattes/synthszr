@@ -15,6 +15,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { withUsageLogging } from '@/lib/ai/usage-log'
+import { escapeXmlDelimiter } from '@/lib/claude/sanitize'
 import { revalidatePostPaths, type PostSource } from '@/lib/comments/service'
 
 type AdminClient = ReturnType<typeof createAdminClient>
@@ -55,7 +56,7 @@ const defaultTranslate: TranslateFn = async (text, from, to) => {
     model,
     max_tokens: 2048,
     system: translationPrompt(from, to),
-    messages: [{ role: 'user', content: `<comment>\n${text}\n</comment>` }],
+    messages: [{ role: 'user', content: `<comment>\n${escapeXmlDelimiter(text, 'comment')}\n</comment>` }],
   })
   const block = message.content.find((b) => b.type === 'text')
   return cleanTranslation(block && block.type === 'text' ? block.text : '')

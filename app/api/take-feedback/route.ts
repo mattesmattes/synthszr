@@ -142,7 +142,11 @@ export async function GET(request: NextRequest) {
   if ((source !== 'posts' && source !== 'generated_posts') || !postId || !z.guid().safeParse(postId).success) {
     return NextResponse.json({ error: 'Ungültige Parameter' }, { status: 400 })
   }
-  const counts = await aggregate(createAdminClient(), source, postId)
+  const supabase = createAdminClient()
+  if (!(await postExists(supabase, source, postId))) {
+    return NextResponse.json({ error: 'Artikel nicht gefunden' }, { status: 404 })
+  }
+  const counts = await aggregate(supabase, source, postId)
   return NextResponse.json(counts, {
     headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' },
   })

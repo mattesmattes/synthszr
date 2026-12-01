@@ -10,6 +10,7 @@ import { verifyCronAuth } from '@/lib/security/cron-auth'
 import { getModelForUseCase } from '@/lib/ai/model-config'
 import { isStepComplete, dependencyGate } from '@/lib/scheduler/gating'
 import { DEFAULT_SCHEDULE_TIMEZONE, dayKeys, isValidTimeZone, localClock, localDay } from '@/lib/scheduler/clock'
+import { SITE_URL } from '@/lib/seo/site'
 
 export const runtime = 'nodejs'
 export const maxDuration = 800 // 13 minutes max (Vercel Pro limit)
@@ -97,10 +98,9 @@ export async function GET(request: NextRequest) {
   const now = new Date()
   const schedulerStartedAt = Date.now()
 
-  // Extract base URL from the incoming request itself — avoids cross-origin redirects
-  // that strip Authorization headers when using VERCEL_URL or NEXT_PUBLIC_APP_URL
   const requestUrl = new URL(request.url)
-  const baseUrl = `${requestUrl.protocol}//${requestUrl.host}`
+  // Use canonical server origin instead of trusting the incoming Host header when attaching CRON_SECRET
+  const baseUrl = process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : SITE_URL
 
   const { searchParams } = requestUrl
   // mode=newsletter: only newsletter fetch (04:00 MEZ cron)
@@ -327,7 +327,7 @@ export async function GET(request: NextRequest) {
           const controller = new AbortController()
           const timeoutId = setTimeout(() => controller.abort(), 60000) // 60s timeout
           try {
-            await fetch(`${baseUrl}/api/admin/newsletter-send`, {
+            const sendRes = await fetch(`${baseUrl}/api/admin/newsletter-send`, {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
@@ -337,6 +337,9 @@ export async function GET(request: NextRequest) {
               signal: controller.signal,
             })
             clearTimeout(timeoutId)
+            if (!sendRes.ok) {
+              throw new Error(`Newsletter send returned HTTP ${sendRes.status}`)
+            }
           } catch (error) {
             clearTimeout(timeoutId)
             if (error instanceof Error && error.name === 'AbortError') {

@@ -254,6 +254,19 @@ export async function withdrawAgentComment(supabase: AdminClient, account: Agent
   if (!row || row.agent_id !== account.id) return false
   const { error } = await supabase.from('post_comments').delete().eq('id', id)
   if (error) throw new Error(`Take nicht löschbar: ${error.message}`)
-  if (row.status === 'published') await revalidatePostPaths(supabase, 'generated_posts', row.post_id)
+  if (row.status === 'published') {
+    try {
+      const { data: acc } = await supabase
+        .from('agent_accounts')
+        .select('comments_published')
+        .eq('id', account.id)
+        .maybeSingle()
+      const cur = (acc as { comments_published?: number } | null)?.comments_published
+      if (typeof cur === 'number' && cur > 0) {
+        await supabase.from('agent_accounts').update({ comments_published: Math.max(0, cur - 1) }).eq('id', account.id)
+      }
+    } catch { /* best-effort decrement */ }
+    await revalidatePostPaths(supabase, 'generated_posts', row.post_id)
+  }
   return true
 }

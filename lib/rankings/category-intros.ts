@@ -13,9 +13,11 @@ const intros = introsRaw as Record<string, Record<string, CategoryIntro>>
 /** Intro-Text einer Kategorie in der gewünschten Sprache (Fallback: Deutsch,
  *  dann null wenn die Kategorie keinen Text hat). */
 export function getCategoryIntro(slug: string, locale: string): CategoryIntro | null {
+  if (!Object.hasOwn(intros, slug)) return null
   const entry = intros[slug]
   if (!entry) return null
-  return entry[locale] ?? entry.de ?? null
+  if (Object.hasOwn(entry, locale)) return entry[locale]
+  return Object.hasOwn(entry, 'de') ? entry.de : null
 }
 
 /** Alle Kategorie-Slugs mit gepflegtem Intro-Text — für die Sitemap

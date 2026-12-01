@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createHash } from 'crypto'
+import { createHmac } from 'crypto'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
+import { verifyOrigin } from '@/lib/security/origin-check'
+
+function hashTelemetrySession(ip: string, userAgent: string): string {
+  const secret = process.env.ANALYTICS_HASH_SECRET || process.env.AGENT_IP_SALT || process.env.SUPABASE_SERVICE_ROLE_KEY || 'synthszr'
+  return createHmac('sha256', secret).update(`analytics-session-v1:${ip}:${userAgent}`).digest('hex')
+}
 
 const MAX_BODY_BYTES = 8 * 1024
 
@@ -19,6 +25,15 @@ const eventSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    if (request.headers.get('origin') && !verifyOrigin(request).valid) {
+      return NextResponse.json({ tracked: false, error: 'Invalid origin' }, { status: 403 })
+    }
+
+    const contentType = (request.headers.get('content-type') || '').toLowerCase()
+    if (!contentType.startsWith('application/json')) {
+      return NextResponse.json({ tracked: false, error: 'Unsupported content type' }, { status: 415 })
+    }
+
     // Rate limit first — a blocked request never parses the body or touches the DB.
     const ip = getClientIP(request)
     const rateLimit = await checkRateLimit(`track-event:${ip}`, relaxedLimiter ?? undefined)
@@ -43,9 +58,9 @@ export async function POST(request: NextRequest) {
 
     const { eventType, path, company, locale } = parsed.data
 
-    // Build anonymous session hash from IP + User-Agent
+    // Build anonymous keyed session hash from IP + User-Agent
     const userAgent = request.headers.get('user-agent') || ''
-    const sessionHash = createHash('sha256').update(`${ip}:${userAgent}`).digest('hex')
+    const sessionHash = hashTelemetrySession(ip, userAgent)
 
     const supabase = createAdminClient()
 

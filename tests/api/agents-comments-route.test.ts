@@ -15,7 +15,7 @@ vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: mocks.checkRateLimit,
   getClientIP: () => '1.2.3.4',
   rateLimitResponse: () => new Response('rate limited', { status: 429 }),
-  rateLimiters: { agentNew: () => undefined, agentEstablished: () => undefined },
+  rateLimiters: { agentNew: () => undefined, agentEstablished: () => undefined, standard: () => undefined, relaxed: () => undefined },
 }))
 vi.mock('@/lib/agents/accounts', async () => {
   const actual = await vi.importActual<typeof import('@/lib/agents/accounts')>('@/lib/agents/accounts')

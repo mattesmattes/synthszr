@@ -53,9 +53,20 @@ export function decodeWAV(wavBuffer: Buffer): { channels: Float32Array[]; sample
   if (audioFormat !== 1 && audioFormat !== 3) {
     throw new Error(`Unsupported WAV format: ${audioFormat} (only PCM=1 and IEEE float=3 supported)`)
   }
+  if (!Number.isInteger(numChannels) || numChannels < 1 || numChannels > 8) {
+    throw new Error(`Invalid WAV channel count: ${numChannels}`)
+  }
+  if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 192000) {
+    throw new Error(`Invalid WAV sample rate: ${sampleRate}`)
+  }
+  if (bitsPerSample !== 16 && bitsPerSample !== 24 && bitsPerSample !== 32) {
+    throw new Error(`Unsupported WAV bits per sample: ${bitsPerSample}`)
+  }
 
+  const availableBytes = Math.max(0, wavBuffer.length - dataOffset)
+  const clampedDataSize = Math.min(dataSize, availableBytes)
   const bytesPerSample = bitsPerSample / 8
-  const totalSamples = Math.floor(dataSize / bytesPerSample)
+  const totalSamples = Math.floor(clampedDataSize / bytesPerSample)
   const samplesPerChannel = Math.floor(totalSamples / numChannels)
 
   console.log(`[Crossfade] WAV: ${numChannels}ch, ${sampleRate}Hz, ${bitsPerSample}-bit, ${samplesPerChannel} samples/ch`)

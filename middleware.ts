@@ -280,7 +280,11 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
       const redirectUrl = new URL(`/${DEFAULT_LOCALE}${pathWithoutLocale}`, request.url)
       // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
       redirectUrl.search = request.nextUrl.search
-      return NextResponse.redirect(redirectUrl, 301)
+      const redirectRes = NextResponse.redirect(redirectUrl, 301)
+      if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {
+        redirectRes.headers.set('Cache-Control', 'private, no-store')
+      }
+      return redirectRes
     }
 
     // Content-Negotiation für Agenten (is-agentic-Scan 2026-09-16): ein

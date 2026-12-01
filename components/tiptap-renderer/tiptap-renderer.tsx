@@ -335,10 +335,15 @@ export function TiptapRenderer({ content, postId, queueItemIds, originalContent,
 
       // 6. Scroll to anchor if URL has hash
       const hash = window.location.hash
-      if (hash) {
-        const element = document.querySelector(hash)
-        if (element) {
-          element.scrollIntoView({ behavior: 'smooth' })
+      if (hash && hash.length > 1) {
+        try {
+          const targetId = decodeURIComponent(hash.slice(1))
+          const element = targetId ? document.getElementById(targetId) : null
+          if (element) {
+            element.scrollIntoView({ behavior: 'smooth' })
+          }
+        } catch {
+          // Ignore malformed URI components in hash
         }
       }
     }

@@ -112,23 +112,45 @@ export async function POST(request: NextRequest) {
   // prefix so "repo.md/Code Crash Q2.md" and "Code Crash Q2.md" both end
   // up with the same source_file value.
   const TEXT_EXTENSIONS = ['.md', '.markdown', '.txt']
+  const MAX_ZIP_ENTRIES = 500
+  const MAX_ENTRY_UNCOMPRESSED_BYTES = 5 * 1024 * 1024
+  const MAX_TOTAL_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
+
+  const candidateEntries = Object.values(zip.files).filter((entry) => {
+    if (entry.dir) return false
+    if (entry.name.includes('__MACOSX') || entry.name.split('/').pop()?.startsWith('._')) return false
+    const lower = entry.name.toLowerCase()
+    return TEXT_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  })
+  if (candidateEntries.length > MAX_ZIP_ENTRIES) {
+    return NextResponse.json(
+      { error: `Zu viele Dateien im Archiv (${candidateEntries.length} > ${MAX_ZIP_ENTRIES})` },
+      { status: 400 }
+    )
+  }
+
   const mdEntries: Array<{ filename: string; text: string }> = []
-  await Promise.all(
-    Object.values(zip.files)
-      .filter((entry) => {
-        if (entry.dir) return false
-        const lower = entry.name.toLowerCase()
-        return TEXT_EXTENSIONS.some((ext) => lower.endsWith(ext))
-      })
-      .map(async (entry) => {
-        // Skip macOS metadata
-        if (entry.name.includes('__MACOSX') || entry.name.split('/').pop()?.startsWith('._')) return
-        const text = await entry.async('string')
-        if (text.trim().length === 0) return
-        const filename = entry.name.split('/').pop() || entry.name
-        mdEntries.push({ filename, text })
-      })
-  )
+  let totalUncompressedBytes = 0
+  for (const entry of candidateEntries) {
+    const buf = await entry.async('nodebuffer')
+    if (buf.length > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+      return NextResponse.json(
+        { error: `Entpackte Datei zu groß (${entry.name})` },
+        { status: 400 }
+      )
+    }
+    totalUncompressedBytes += buf.length
+    if (totalUncompressedBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+      return NextResponse.json(
+        { error: 'Entpacktes Archiv überschreitet das Größenlimit (64 MB)' },
+        { status: 400 }
+      )
+    }
+    const text = buf.toString('utf8')
+    if (text.trim().length === 0) continue
+    const filename = entry.name.split('/').pop() || entry.name
+    mdEntries.push({ filename, text })
+  }
 
   if (mdEntries.length === 0) {
     return NextResponse.json(

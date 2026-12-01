@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
-import { checkRateLimit, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
+import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
 import { bearerFrom } from '@/lib/agents/keys'
 import { authenticateAgent, isNewAgent } from '@/lib/agents/accounts'
 import { loadAgentCommentSettings } from '@/lib/agents/settings'
@@ -17,6 +17,10 @@ import { logAgentApiEvent } from '@/lib/agents/telemetry'
 const MAX_BODY_BYTES = 16 * 1024
 
 export async function POST(request: NextRequest) {
+  const ip = getClientIP(request)
+  const ipRl = await checkRateLimit(`agents-comments-ip:${ip}`, rateLimiters.standard() ?? undefined)
+  if (!ipRl.success) return rateLimitResponse(ipRl)
+
   const supabase = createAdminClient()
   const ua = request.headers.get('user-agent')
   const account = await authenticateAgent(supabase, bearerFrom(request))

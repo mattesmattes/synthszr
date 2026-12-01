@@ -376,7 +376,14 @@ async function updateQueueFailed(
  * GET /api/admin/translations/process-queue
  * Returns queue statistics
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const session = await getSession()
+  const authHeader = request.headers.get('authorization')
+  const cronSecretValid = verifyBearerToken(authHeader, process.env.CRON_SECRET)
+  if (!session && !cronSecretValid) {
+    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  }
+
   try {
     const supabase = createAdminClient()
 
@@ -401,8 +408,9 @@ export async function GET() {
 
     return NextResponse.json({ stats: counts, total: stats?.length || 0 })
   } catch (error) {
+    console.error('[process-queue GET] Error:', error)
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to load translation queue stats' },
       { status: 500 }
     )
   }

@@ -173,7 +173,9 @@ Falls du das nicht warst, ignoriere diese Mail — ohne Bestätigung erscheint n
         console.error('[Comments] Hintergrund-Verifizierung fehlgeschlagen:', err)
       }
     })
-    return NextResponse.json({ status: 'verify_sent' })
+    const res = NextResponse.json({ status: 'verify_sent' })
+    if (clearStaleCookie) res.cookies.delete(READER_COOKIE_NAME)
+    return res
   } catch (err) {
     console.error('[Comments] POST fehlgeschlagen:', err)
     return NextResponse.json({ error: 'Kommentar konnte nicht gespeichert werden' }, { status: 500 })

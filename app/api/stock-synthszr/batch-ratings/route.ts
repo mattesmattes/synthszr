@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { StockSynthszrResult } from '@/lib/stock-synthszr/types'
 import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
+import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 import { MAX_BATCH_SIZE } from '@/lib/constants/thresholds'
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&')
+}
 
 // Standard rate limiter for read operations (30 requests per minute per IP)
 const standardLimiter = rateLimiters.standard()
@@ -38,8 +43,14 @@ export async function POST(request: NextRequest) {
 
     let payload: Record<string, unknown>
     try {
-      payload = await request.json()
-    } catch {
+      payload = (await readJsonBody(request, 16 * 1024)) as Record<string, unknown>
+    } catch (err) {
+      if (err instanceof BoundedBodyError && err.code === 'BODY_TOO_LARGE') {
+        return NextResponse.json(
+          { ok: false, error: 'Request Body zu groß' },
+          { status: 413 }
+        )
+      }
       return NextResponse.json(
         { ok: false, error: 'Ungültiges JSON im Request Body' },
         { status: 400 }
@@ -65,14 +76,16 @@ export async function POST(request: NextRequest) {
 
     // Query cache for each company (any currency - rating is the same)
     for (const company of companies) {
-      if (typeof company !== 'string' || !company.trim()) continue
+      if (typeof company !== 'string') continue
+      const trimmedCompany = company.trim().slice(0, 100)
+      if (!trimmedCompany) continue
 
       // Return most recent entry regardless of expiry — stale ratings are better than none.
       // The cron job (refreshExpiringStockRatings) keeps entries fresh in the background.
       const { data: cached } = await supabase
         .from('stock_synthszr_cache')
         .select('company, data, created_at')
-        .ilike('company', company.trim())
+        .ilike('company', escapeLike(trimmedCompany))
         .in('currency', ['EUR', 'USD', 'GBP', 'CHF'])
         .order('created_at', { ascending: false })
         .limit(1)
@@ -80,7 +93,7 @@ export async function POST(request: NextRequest) {
 
       if (cached?.data?.final_recommendation?.rating) {
         results.push({
-          company: company.trim(),
+          company: trimmedCompany,
           rating: cached.data.final_recommendation.rating,
           cached: true,
           keyTakeaways: cached.data.key_takeaways?.slice(0, 3),
@@ -88,7 +101,7 @@ export async function POST(request: NextRequest) {
         })
       } else {
         results.push({
-          company: company.trim(),
+          company: trimmedCompany,
           rating: null,
           cached: false,
         })
@@ -98,9 +111,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, ratings: results })
   } catch (error) {
     console.error('[stock-synthszr/batch-ratings] failed', error)
-    const message = error instanceof Error ? error.message : 'Unbekannter Fehler'
     return NextResponse.json(
-      { ok: false, error: message },
+      { ok: false, error: 'Batch-Abfrage fehlgeschlagen' },
       { status: 500 }
     )
   }

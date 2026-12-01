@@ -56,7 +56,15 @@ export const REGISTER_SCHEMA = z.preprocess(withLegacyOwner, z.object({
   // nicht an der Registrierung scheitern; wenn angegeben, weiterhin für die Redaktion gespeichert.
   owner: z.string().trim().min(3).max(200).optional(),
   owner_url: z.string().trim().max(200).refine(
-    (v) => /^https:\/\/[^\s]+$/i.test(v),
+    (v) => {
+      if (/[\s\x00-\x1f]/.test(v)) return false
+      try {
+        const u = new URL(v)
+        return u.protocol === 'https:' && u.hostname.includes('.')
+      } catch {
+        return false
+      }
+    },
     'must be a valid https:// URL'
   ).optional(),
   owner_handle: z.unknown().optional(),

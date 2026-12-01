@@ -80,7 +80,7 @@ export function decrypt(encryptedText: string): string {
     // Derive key using the stored salt
     const key = deriveKey(secret, salt)
 
-    const decipher = createDecipheriv(ALGORITHM, key, iv)
+    const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 })
     decipher.setAuthTag(authTag)
 
     let decrypted = decipher.update(encrypted, 'hex', 'utf8')
@@ -98,7 +98,7 @@ export function decrypt(encryptedText: string): string {
     const legacySalt = secret.slice(0, 16)
     const key = scryptSync(secret, legacySalt, KEY_LENGTH)
 
-    const decipher = createDecipheriv(ALGORITHM, key, iv)
+    const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 })
     decipher.setAuthTag(authTag)
 
     let decrypted = decipher.update(encrypted, 'hex', 'utf8')

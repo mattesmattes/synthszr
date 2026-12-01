@@ -447,7 +447,10 @@ export async function POST(request: NextRequest) {
  * GET /api/podcast/generate-script
  * Get the default prompt template
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const authError = await requireAdmin(request)
+  if (authError) return authError
+
   const settings = await getTTSSettings()
 
   return NextResponse.json({

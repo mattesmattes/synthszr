@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
 import { bearerFrom } from '@/lib/agents/keys'
 import { authenticateAgent, isNewAgent } from '@/lib/agents/accounts'
 import { loadAgentCommentSettings } from '@/lib/agents/settings'
@@ -7,6 +8,10 @@ import { countPublishedAgentTakesToday, NEW_AGENT_DAILY, ESTABLISHED_DAILY } fro
 
 /** Konto, Limits und das heutige Tageskontingent der Plattform. */
 export async function GET(request: NextRequest) {
+  const ip = getClientIP(request)
+  const ipRl = await checkRateLimit(`agents-me-ip:${ip}`, rateLimiters.relaxed() ?? undefined)
+  if (!ipRl.success) return rateLimitResponse(ipRl)
+
   const supabase = createAdminClient()
   const account = await authenticateAgent(supabase, bearerFrom(request))
   if (!account) return NextResponse.json({ error: 'unauthorized' }, { status: 401 })

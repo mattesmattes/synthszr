@@ -239,6 +239,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (error) {
     console.error('[Cover Image] Error:', error)
-    return errorResponse({ error: error instanceof Error ? error.message : 'Unknown error' }, 500)
+    return errorResponse({ error: 'Failed to generate cover image' }, 500)
   }
 }
