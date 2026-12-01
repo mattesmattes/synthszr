@@ -11,6 +11,34 @@
  */
 
 import { NextRequest, NextResponse } from 'next/server'
+import { SITE_URL } from '@/lib/seo/site'
+
+function addOriginWithWwwVariants(origins: string[], rawUrl: string | undefined) {
+  if (!rawUrl) return
+  try {
+    const baseOrigin = new URL(rawUrl).origin
+    if (!origins.includes(baseOrigin)) origins.push(baseOrigin)
+    if (baseOrigin.startsWith('https://') && !baseOrigin.includes('www.')) {
+      const wwwVariant = baseOrigin.replace('https://', 'https://www.')
+      if (!origins.includes(wwwVariant)) origins.push(wwwVariant)
+    }
+    if (baseOrigin.startsWith('https://www.')) {
+      const apexVariant = baseOrigin.replace('https://www.', 'https://')
+      if (!origins.includes(apexVariant)) origins.push(apexVariant)
+    }
+  } catch {
+    // Ignore malformed env URL
+  }
+}
+
+function safeOriginFromUrl(raw: string | null): string | null {
+  if (!raw) return null
+  try {
+    return new URL(raw).origin
+  } catch {
+    return null
+  }
+}
 
 /**
  * Get allowed origins from environment
@@ -18,15 +46,12 @@ import { NextRequest, NextResponse } from 'next/server'
 function getAllowedOrigins(): string[] {
   const origins: string[] = []
 
+  // Canonical site URL (plus apex/www variant)
+  addOriginWithWwwVariants(origins, SITE_URL)
+
   // Production domain (from env)
-  if (process.env.NEXT_PUBLIC_BASE_URL) {
-    const baseOrigin = new URL(process.env.NEXT_PUBLIC_BASE_URL).origin
-    origins.push(baseOrigin)
-    // Also allow www variant
-    if (baseOrigin.startsWith('https://') && !baseOrigin.includes('www.')) {
-      origins.push(baseOrigin.replace('https://', 'https://www.'))
-    }
-  }
+  addOriginWithWwwVariants(origins, process.env.NEXT_PUBLIC_BASE_URL)
+  addOriginWithWwwVariants(origins, process.env.NEXT_PUBLIC_APP_URL)
 
   // Vercel preview deployments
   if (process.env.VERCEL_URL) {
@@ -35,7 +60,7 @@ function getAllowedOrigins(): string[] {
 
   // Vercel production URL
   if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
-    origins.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
+    addOriginWithWwwVariants(origins, `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
   }
 
   // Explicit Vercel app domain
@@ -54,12 +79,12 @@ function getAllowedOrigins(): string[] {
  * Check if request origin is allowed
  */
 export function verifyOrigin(request: NextRequest): { valid: boolean; origin: string | null } {
-  const origin = request.headers.get('origin')
+  const origin = safeOriginFromUrl(request.headers.get('origin'))
   const referer = request.headers.get('referer')
 
   // For same-origin requests, Origin might be null
-  // In that case, check Referer
-  const requestOrigin = origin || (referer ? new URL(referer).origin : null)
+  // In that case, check Referer safely without throwing on malformed URLs
+  const requestOrigin = origin || safeOriginFromUrl(referer)
 
   if (!requestOrigin) {
     // No origin info - could be same-origin or curl/Postman

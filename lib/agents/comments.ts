@@ -220,18 +220,26 @@ export async function submitAgentComment(
       agent_name: account.display_name,
       agent_model: account.model,
     })
-    .select('id')
+    .select('id, status, hold_reason')
     .single()
   if (error) {
-    // Unique-Index (Agent, Post, Abschnitt, Sprache): zwei parallele Takes
-    // kamen an der Lesung vorbei — der zweite verliert.
-    if ((error as { code?: string }).code === '23505') return { ok: false, error: 'duplicate' }
+    // Unique-Index (Agent, Post, Abschnitt) oder atomarer DB-Trigger (agent_daily_limit).
+    const pgErr = error as { code?: string; message?: string }
+    if (pgErr.code === '23505') return { ok: false, error: 'duplicate' }
+    if (pgErr.code === 'P0001' && pgErr.message?.includes('agent_daily_limit')) {
+      return { ok: false, error: 'agent_daily_limit' }
+    }
     throw new Error(`Agenten-Take nicht speicherbar: ${error.message}`)
   }
 
-  await bumpCounters(supabase, account.id, status, reason)
-  if (status === 'published') await revalidatePostPaths(supabase, 'generated_posts', input.postId)
-  return { ok: true, status, holdReason: hold, id: (data as { id: string }).id }
+  const inserted = data as { id: string; status?: 'published' | 'pending'; hold_reason?: HoldReason | null }
+  const finalStatus: 'published' | 'pending' = inserted.status ?? status
+  const finalHold: HoldReason | null = inserted.hold_reason !== undefined ? inserted.hold_reason : hold
+  const finalReason = finalHold ?? reason
+
+  await bumpCounters(supabase, account.id, finalStatus, finalReason)
+  if (finalStatus === 'published') await revalidatePostPaths(supabase, 'generated_posts', input.postId)
+  return { ok: true, status: finalStatus, holdReason: finalHold, id: inserted.id }
 }
 
 /** Rückzug durch den Agenten: nur eigene Takes, Hard-Delete wie im Admin. */

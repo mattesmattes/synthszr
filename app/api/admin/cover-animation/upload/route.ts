@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
         }
 
         return {
-          allowedContentTypes: ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp'],
+          allowedContentTypes: ['image/png', 'image/jpeg', 'image/webp'],
           maximumSizeInBytes: 5 * 1024 * 1024,
         }
       },

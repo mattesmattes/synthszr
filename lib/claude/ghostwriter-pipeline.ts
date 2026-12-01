@@ -489,8 +489,11 @@ export async function writeSection(
 
   // Dynamic per-item prompt only — format template + checkliste are in SECTION_SYSTEM_PROMPT,
   // vocabulary + edit learning + thesis are in cacheableUserPrefix
-  const angleBlock = context.takeAngle
-    ? `\n\nBLICKWINKEL FÜR DEN TAKE (nur den Take, nicht die Zusammenfassung; der Typ vor dem Doppelpunkt ist die analytische Linse): ${context.takeAngle}`
+  const safeAngle = context.takeAngle
+    ? escapeQuellmaterialTag(stripLoneSurrogates(context.takeAngle))
+    : ''
+  const angleBlock = safeAngle
+    ? `\n\nBLICKWINKEL FÜR DEN TAKE (nur den Take, nicht die Zusammenfassung; der Typ vor dem Doppelpunkt ist die analytische Linse): ${safeAngle}`
     : ''
   const safeItemTitle = escapeQuellmaterialTag(stripLoneSurrogates(item.title || ''))
   const safeSourceName = sourceName ? escapeQuellmaterialTag(stripLoneSurrogates(sourceName)) : ''
@@ -797,17 +800,21 @@ export async function writeBundleSection(
   const recentBlock = formatRecentCoverageForPrompt(recentMatches)
   const recentTakesBlock = formatRecentTakesForPrompt(recentMatches)
 
-  const angleBlock = context.takeAngle
-    ? `\n\nBLICKWINKEL FÜR DEN TAKE (nur den Take, nicht die Zusammenfassung; der Typ vor dem Doppelpunkt ist die analytische Linse): ${context.takeAngle}`
+  const safeAngle = context.takeAngle
+    ? escapeQuellmaterialTag(stripLoneSurrogates(context.takeAngle))
+    : ''
+  const angleBlock = safeAngle
+    ? `\n\nBLICKWINKEL FÜR DEN TAKE (nur den Take, nicht die Zusammenfassung; der Typ vor dem Doppelpunkt ist die analytische Linse): ${safeAngle}`
     : ''
   // Aus der zentralen Label-Tabelle, nicht als Zweiweg-Abfrage: Mit „Deep Dive"
   // als drittem Typ hätte ein `=== 'topic' ? … : 'Nachlese'` dort still
   // „Nachlese" in den Prompt geschrieben.
   const bundleLabelText = bundleLabel(bundleType, 'de')
 
+  const safeBundleHeading = escapeQuellmaterialTag(stripLoneSurrogates(heading))
   const userPrompt = `BÜNDEL-LEITARTIKEL — ${bundleLabelText}: Führe die folgenden ${items.length} Quellen zu EINEM zusammenhängenden Abschnitt zusammen (redundanzfrei, alle unterschiedlichen Aspekte abdecken, Redundantes NICHT wiederholen).
 
-THEMEN-HINWEIS (übergreifende Klammer für alle Quellen — schreibe deine EIGENE journalistisch präzise Überschrift nach den ÜBERSCHRIFT-Regeln, die den gemeinsamen Nachrichtenkern benennt; NICHT wörtlich übernehmen und NICHT ins Kryptische zuspitzen): ${heading}${angleBlock}
+THEMEN-HINWEIS (übergreifende Klammer für alle Quellen — schreibe deine EIGENE journalistisch präzise Überschrift nach den ÜBERSCHRIFT-Regeln, die den gemeinsamen Nachrichtenkern benennt; NICHT wörtlich übernehmen und NICHT ins Kryptische zuspitzen): <newsletter_quellmaterial>${safeBundleHeading}</newsletter_quellmaterial>${angleBlock}
 
 QUELLEN:
 <newsletter_quellmaterial>

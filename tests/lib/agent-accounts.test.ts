@@ -60,6 +60,11 @@ describe('registerAgent', () => {
     expect(await registerAgent(client, INPUT, 'iphash')).toEqual({ ok: false, error: 'ip_daily_limit' })
     expect(calls.insert).toBeUndefined()
   })
+
+  it('meldet ip_daily_limit bei P0001 aus atomarem DB-Trigger', async () => {
+    const { client } = fakeClient({ insertError: { code: 'P0001', message: 'ip_daily_limit' } })
+    expect(await registerAgent(client, INPUT, 'iphash')).toEqual({ ok: false, error: 'ip_daily_limit' })
+  })
 })
 
 describe('authenticateAgent', () => {

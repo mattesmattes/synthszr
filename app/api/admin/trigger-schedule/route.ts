@@ -1,19 +1,18 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth/session'
+import { SITE_URL } from '@/lib/seo/site'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300 // 5 minutes max
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   const session = await getSession()
   if (!session) {
     return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
   }
 
-  // Use the request's origin to construct the URL (works for both local and production)
-  const host = request.headers.get('host') || 'localhost:3000'
-  const protocol = host.includes('localhost') ? 'http' : 'https'
-  const baseUrl = `${protocol}://${host}`
+  // Use canonical server origin instead of trusting the request Host header
+  const baseUrl = process.env.NODE_ENV === 'development' ? 'http://localhost:3000' : SITE_URL
 
   try {
     const response = await fetch(`${baseUrl}/api/cron/scheduled-tasks?runAll=true&force=true`, {

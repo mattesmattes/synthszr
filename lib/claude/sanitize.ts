@@ -18,14 +18,24 @@ export function stripLoneSurrogates(text: string): string {
 }
 
 /**
- * Prompt-Injection-Härtung: Untrusted Newsletter-Content wird in Ghostwriter-
- * Prompts in <newsletter_quellmaterial>-Delimiter gesetzt (siehe ghostwriter.ts
- * / ghostwriter-pipeline.ts). Damit gecrawlter Text nicht durch einen
- * eingebetteten schließenden (oder öffnenden) Tag aus dem Block ausbrechen
- * kann, werden spitze Klammern eines solchen Tags im Content selbst entfernt.
+ * Prompt-Injection-Härtung: Untrusted Content wird in XML-ähnliche Delimiter
+ * gesetzt (z. B. <newsletter_quellmaterial>, <kommentar>, <untrusted_news>).
+ * Eine Fixpunkt-Schleife entfernt alle spitzen Klammern aus verschachtelten
+ * oder konstruierten Tags (wie <</kommentar>>), bis kein Delimiter mehr
+ * rekonstruierbar ist.
  */
-const QUELLMATERIAL_TAG = /<\/?newsletter_quellmaterial\b[^>]*>/gi
+export function escapeXmlDelimiter(text: string, tagName: string): string {
+  const escapedTag = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const tagRegex = new RegExp(`</?${escapedTag}\\b[^>]*>`, 'gi')
+  let prev: string
+  let out = text
+  do {
+    prev = out
+    out = out.replace(tagRegex, (match) => match.replace(/[<>]/g, ''))
+  } while (out !== prev)
+  return out
+}
 
 export function escapeQuellmaterialTag(text: string): string {
-  return text.replace(QUELLMATERIAL_TAG, (match) => match.replace(/[<>]/g, ''))
+  return escapeXmlDelimiter(text, 'newsletter_quellmaterial')
 }

@@ -2,6 +2,7 @@ import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies
 import { isExcludedCompanyName } from '@/lib/data/company-exclusions'
 import { getCategoryCappedProducts } from '@/lib/rankings/leaderboard'
 import { isAutolinkStopword } from '@/lib/rankings/product-exclusions'
+import { escapeAttr, escapeHtml } from './tiptap-html-renderer'
 
 export const RATING_STYLES = {
   BUY: 'background-color: #00FF00; color: #000; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; text-decoration: none;',
@@ -240,9 +241,9 @@ export function generateChartsBadgesHtml(products: ChartProductEntry[], baseUrl:
   const items = products.map((p, idx) => {
     const prefix = idx === 0 ? '<span style="font-weight: bold; text-transform: uppercase; font-size: 13px;">Synthszr Charts:</span> ' : ', '
     const tr = EMAIL_TREND[p.trend ?? 'flat']
-    const href = `${baseUrl}${localePath}/rankings/${p.slug}`
+    const href = escapeAttr(`${baseUrl}${localePath}/rankings/${encodeURIComponent(p.slug)}`)
     const pos = p.rank ? `#${p.rank}` : ''
-    return `${prefix}<a href="${href}" style="color: inherit; text-decoration: none;">${p.name}</a> <a href="${href}" style="color: ${tr.color}; font-weight: bold; font-size: 12px; text-decoration: none;">${tr.arrow}${pos}</a>`
+    return `${prefix}<a href="${href}" style="color: inherit; text-decoration: none;">${escapeHtml(p.name)}</a> <a href="${href}" style="color: ${tr.color}; font-weight: bold; font-size: 12px; text-decoration: none;">${tr.arrow}${pos}</a>`
   }).join('')
   return `<br/><span style="display: inline-block; margin-top: 8px;">${items}</span>`
 }
@@ -279,7 +280,7 @@ export function injectProductLinksIntoHtml(paraHtml: string, products: ChartProd
       if (mt.start < last) continue
       linked.add(mt.slug)
       out += text.slice(last, mt.start)
-      out += `<a href="${baseUrl}${localePath}/rankings/${mt.slug}" style="color: inherit; text-decoration: underline;">${text.slice(mt.start, mt.end)}</a>`
+      out += `<a href="${escapeAttr(`${baseUrl}${localePath}/rankings/${encodeURIComponent(mt.slug)}`)}" style="color: inherit; text-decoration: underline;">${text.slice(mt.start, mt.end)}</a>`
       last = mt.end
     }
     out += text.slice(last)

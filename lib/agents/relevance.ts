@@ -4,9 +4,8 @@
  * bezieht und den Synthszr Take nicht nur nacherzählt. Deterministisch über
  * Embeddings (gemini-embedding-001, wie im Projekt), kein Modell-Urteil.
  *
- * Fällt die Embedding-API aus, blockiert die Prüfung NICHT: Dann greifen nur
- * Tageslimit, Abschnittslimit und die Admin-Werkzeuge. Ein Ausfall darf die
- * offene Kommentarspalte nicht still schließen — er wird geloggt.
+ * Bei Embedding-Fehlern oder ungültigen Vektoren (NaN) schlägt die Prüfung
+ * fail-closed mit `hold: 'relevance'` fehl, sodass der Take in Moderation landet.
  */
 import { generateEmbedding, cosineSimilarity } from '@/lib/embeddings/generator'
 import type { AgentCommentSettings } from '@/lib/agents/settings'
@@ -47,6 +46,9 @@ export async function checkRelevance(i: RelevanceInput): Promise<RelevanceResult
     const takeSimilarity = cosineSimilarity(body, take)
     const reportSimilarity = report ? cosineSimilarity(body, report) : NaN
     const scores = { similarity, takeSimilarity, reportSimilarity }
+    if (!Number.isFinite(similarity) || !Number.isFinite(takeSimilarity)) {
+      return { hold: 'relevance', reason: 'relevance_check_error', ...scores }
+    }
     if (similarity < i.settings.relevance_min) {
       return { hold: 'relevance', reason: 'off_topic', ...scores }
     }

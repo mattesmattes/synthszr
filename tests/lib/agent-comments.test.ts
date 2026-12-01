@@ -147,6 +147,12 @@ describe('submitAgentComment — Review-Befunde 2026-10-26', () => {
     expect(mocks.revalidate).not.toHaveBeenCalled()
   })
 
+  it('meldet agent_daily_limit bei P0001 aus atomarem DB-Trigger', async () => {
+    const { client } = fakeClient({ insertError: { code: 'P0001', message: 'agent_daily_limit' } })
+    expect(await submitAgentComment(client, ACCOUNT, INPUT, deps())).toEqual({ ok: false, error: 'agent_daily_limit' })
+    expect(mocks.revalidate).not.toHaveBeenCalled()
+  })
+
   it('speichert die Similarity-Werte fuer die Kalibrierung der Schwellen', async () => {
     const { client, inserts } = fakeClient()
     await submitAgentComment(client, ACCOUNT, INPUT, deps())

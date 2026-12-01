@@ -101,6 +101,9 @@ export function validateSecurityConfig(): SecurityCheckResult {
   if (isProduction && !process.env.READER_SESSION_SECRET) {
     warnings.push('READER_SESSION_SECRET not set - reader sessions derive key from SUPABASE_SERVICE_ROLE_KEY')
   }
+  if (isProduction && !process.env.ALLOWED_INGESTION_SENDERS) {
+    warnings.push('ALLOWED_INGESTION_SENDERS not set - email ingestion falls back to ADMIN_EMAILS')
+  }
 
   return {
     valid: errors.length === 0,

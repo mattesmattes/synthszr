@@ -1,5 +1,6 @@
 import { applyTypographicQuotes } from '@/lib/typography/quotes'
 import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
+import { sanitizeAdminHtml } from '@/lib/security/sanitize-html'
 import { SITE_URL } from '@/lib/seo/site'
 import { stripLexTags } from '@/lib/glossary/mentions'
 import { bundleLabel, isBundleType } from '@/lib/i18n/bundle-labels'
@@ -39,10 +40,7 @@ export function escapeAttr(s: string): string {
 }
 
 export function sanitizeHtmlForEmail(s: string): string {
-  const allowed = /^(b|strong|i|em|u|br|a|span|small)$/i
-  return s.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (full, tag: string) => {
-    return allowed.test(tag) ? full : ''
-  })
+  return sanitizeAdminHtml(s)
 }
 
 export function stripExplicitCompanyTags(text: string): string {
@@ -179,7 +177,7 @@ function applyMarks(
         case 'link': {
           const rawHref = mark.attrs?.href || '#'
           const cleanHref =
-            rawHref.startsWith('#') || rawHref.startsWith('/')
+            rawHref.startsWith('#') || (rawHref.startsWith('/') && !rawHref.startsWith('//'))
               ? rawHref
               : sanitizeUrl(rawHref) || '#'
           result = `<a href="${escapeAttr(absolutizeHref(cleanHref, lang))}">${result}</a>`
@@ -188,7 +186,7 @@ function applyMarks(
         case 'glossaryLink': {
           const slug = mark.attrs?.slug
           if (!slug) break
-          result = `<a href="${SITE_URL}/${glossaryLangFor(lang)}/glossary/${slug}" style="${GLOSSARY_LINK_STYLE}">${result}</a>`
+          result = `<a href="${SITE_URL}/${glossaryLangFor(lang)}/glossary/${escapeAttr(encodeURIComponent(slug))}" style="${GLOSSARY_LINK_STYLE}">${result}</a>`
           break
         }
       }
@@ -337,7 +335,8 @@ export function convertNodeToHtml(node: TiptapNode, locale: string = 'de'): stri
       return `<p>${renderContent(node.content, locale)}</p>`
     }
     case 'heading': {
-      const level = node.attrs?.level || 2
+      const rawLevel = Number(node.attrs?.level)
+      const level = Number.isInteger(rawLevel) && rawLevel >= 1 && rawLevel <= 6 ? rawLevel : 2
       const headingSizes: Record<number, string> = {
         1: '34px',
         2: '28px',
@@ -346,7 +345,7 @@ export function convertNodeToHtml(node: TiptapNode, locale: string = 'de'): stri
         5: '18px',
         6: '16px',
       }
-      const fontSize = headingSizes[Number(level)] || '22px'
+      const fontSize = headingSizes[level] || '22px'
       let headingHtml = renderContent(node.content, locale)
 
       const rawSrcUrl = node.attrs?.sourceUrl as string | undefined
@@ -420,7 +419,7 @@ export function renderContent(content?: TiptapNode[], lang: string = 'de'): stri
             case 'link': {
               const rawHref = mark.attrs?.href || '#'
               const cleanHref =
-                rawHref.startsWith('#') || rawHref.startsWith('/')
+                rawHref.startsWith('#') || (rawHref.startsWith('/') && !rawHref.startsWith('//'))
                   ? rawHref
                   : sanitizeUrl(rawHref) || '#'
               text = `<a href="${escapeAttr(absolutizeHref(cleanHref, lang))}">${text}</a>`
@@ -429,7 +428,7 @@ export function renderContent(content?: TiptapNode[], lang: string = 'de'): stri
             case 'glossaryLink': {
               const slug = mark.attrs?.slug
               if (!slug) break
-              text = `<a href="${SITE_URL}/${glossaryLangFor(lang)}/glossary/${slug}" style="${GLOSSARY_LINK_STYLE}">${text}</a>`
+              text = `<a href="${SITE_URL}/${glossaryLangFor(lang)}/glossary/${escapeAttr(encodeURIComponent(slug))}" style="${GLOSSARY_LINK_STYLE}">${text}</a>`
               break
             }
           }

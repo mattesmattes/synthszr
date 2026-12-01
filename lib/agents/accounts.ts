@@ -100,7 +100,11 @@ export async function registerAgent(
     .select(ACCOUNT_COLUMNS)
     .single()
   if (error) {
-    if ((error as { code?: string }).code === '23505') return { ok: false, error: 'handle_taken' }
+    const pgErr = error as { code?: string; message?: string }
+    if (pgErr.code === '23505') return { ok: false, error: 'handle_taken' }
+    if (pgErr.code === 'P0001' && pgErr.message?.includes('ip_daily_limit')) {
+      return { ok: false, error: 'ip_daily_limit' }
+    }
     throw new Error(`Agent nicht speicherbar: ${error.message}`)
   }
   return { ok: true, apiKey: key.raw, account: data as unknown as AgentAccount }

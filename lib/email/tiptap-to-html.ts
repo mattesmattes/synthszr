@@ -53,18 +53,18 @@ export function generateEmailContent(post: { content?: unknown; excerpt?: string
         return convertTiptapToHtml(parsed as TiptapDoc)
       }
     } catch (error) {
-      console.warn('[tiptap-to-html] JSON parse failed, using raw:',
+      console.warn('[tiptap-to-html] JSON parse failed, using escaped raw:',
         error instanceof Error ? error.message : 'unknown')
-      return rawContent
+      return escapeHtml(rawContent)
     }
-    return rawContent
+    return escapeHtml(rawContent)
   }
 
   if (rawContent && typeof rawContent === 'object') {
     return convertTiptapToHtml(rawContent as TiptapDoc)
   }
 
-  return post.excerpt || ''
+  return escapeHtml(post.excerpt || '')
 }
 
 /**
@@ -123,7 +123,8 @@ function processSourceLinksIntoHeadings(doc: TiptapDoc): void {
       } catch {
         break
       }
-      const cleanUrl = sanitizeUrl(sourceUrl) || sourceUrl
+      const cleanUrl = sanitizeUrl(sourceUrl)
+      if (!cleanUrl) break
 
       // Mark heading with source info for convertNodeToHtml to render favicon + link
       node.attrs = {
@@ -206,12 +207,12 @@ export async function generateEmailContentWithVotes(
       if (parsed && typeof parsed === 'object' && parsed.type === 'doc') {
         doc = parsed as TiptapDoc
       } else {
-        return rawContent
+        return escapeHtml(rawContent)
       }
     } catch (error) {
       console.warn('[tiptap-to-html] JSON parse failed in generateEmailContentWithVotes:',
         error instanceof Error ? error.message : 'unknown')
-      return rawContent
+      return escapeHtml(rawContent)
     }
   } else if (rawContent && typeof rawContent === 'object') {
     doc = rawContent as TiptapDoc
@@ -225,7 +226,7 @@ export async function generateEmailContentWithVotes(
   if (doc) doc = stripLexFragments(doc)
 
   if (!doc || !doc.content) {
-    return post.excerpt || ''
+    return escapeHtml(post.excerpt || '')
   }
 
   // For company detection, prefer original content (German) if provided
@@ -495,7 +496,17 @@ export async function generateEmailContentWithVotes(
   // The paragraph is emitted with a recognizable class/wrapper by the
   // Synthszr-Take styling pass; we match on the leading label case-insensitively.
   if (tipPromo) {
-    const gradient = `linear-gradient(${tipPromo.gradient_direction}, ${tipPromo.gradient_from}, ${tipPromo.gradient_to})`
+    const safeCssToken = (val: string, fallback: string): string => {
+      const t = (val || '').trim()
+      if (!t || !/^[#a-zA-Z0-9\s(),.%-]+$/.test(t)) return fallback
+      if (/url\s*\(|expression\s*\(|;|<|>|['"]/i.test(t)) return fallback
+      return t
+    }
+    const safeGradDir = safeCssToken(tipPromo.gradient_direction, '135deg')
+    const safeGradFrom = safeCssToken(tipPromo.gradient_from, '#f4f4f5')
+    const safeGradTo = safeCssToken(tipPromo.gradient_to, '#e4e4e7')
+    const safeTextColor = safeCssToken(tipPromo.text_color, '#111111')
+    const gradient = `linear-gradient(${safeGradDir}, ${safeGradFrom}, ${safeGradTo})`
     const isPodcast = tipPromo.type === 'podcast' && !!tipPromo.podcast
     const headlineText = isPodcast
       ? applyDateToHeadline(tipPromo.headline)
@@ -508,7 +519,7 @@ export async function generateEmailContentWithVotes(
       // CSS backgrounds but not image pixels, so a CSS white bg turned dark and
       // hid the black "Apple Podcast" text. A baked-in white button stays white.
       const badgeBtn = (url: string, buttonImg: string, name: string) =>
-        `<a href="${escapeAttr(url)}" style="display:block;text-decoration:none;"><img src="${baseUrl}${buttonImg}" alt="${escapeAttr(name)}" width="150" style="width:150px;height:auto;border:0;display:block;" /></a>`
+        `<a href="${escapeAttr(sanitizeUrl(url) || '#')}" style="display:block;text-decoration:none;"><img src="${escapeAttr(baseUrl + buttonImg)}" alt="${escapeAttr(name)}" width="150" style="width:150px;height:auto;border:0;display:block;" /></a>`
       const appleUrl = tipPromo.podcast!.appleUrl || PODCAST_APPLE.url
       // Headline + title + subtitle as a transparent PNG (black text). Gmail iOS
       // dark mode inverts CSS text (black→white) but not image pixels, so HTML
@@ -526,13 +537,14 @@ export async function generateEmailContentWithVotes(
       // empfängerbezogenen Platzhalter, den der Versand pro Empfänger durch
       // einen `referral`-Token ersetzt (SEC-001) — die Subscriber-UUID wird
       // nirgends mehr angehängt.
-      const rawHref = tipPromo.link_url
-      const isReferralLink = rawHref.startsWith('/') && rawHref.includes('/referral')
-      const promoHref = rawHref.startsWith('/')
+      const rawHref = (tipPromo.link_url || '').trim()
+      const isSingleSlashRelative = rawHref.startsWith('/') && !rawHref.startsWith('//')
+      const isReferralLink = isSingleSlashRelative && rawHref.includes('/referral')
+      const promoHref = isSingleSlashRelative
         ? `${baseUrl}${rawHref}${isReferralLink && referralTokenPlaceholder ? `${rawHref.includes('?') ? '&' : '?'}token=${referralTokenPlaceholder}` : ''}`
-        : rawHref
-      const ctaHtml = tipPromo.link_url && tipPromo.cta_label
-        ? `<div style="margin-top:8px;"><a href="${escapeAttr(promoHref)}" style="color:${escapeAttr(tipPromo.text_color)};font-weight:600;text-decoration:underline;">${escapeHtml(tipPromo.cta_label)}</a></div>`
+        : sanitizeUrl(rawHref)
+      const ctaHtml = promoHref && tipPromo.cta_label
+        ? `<div style="margin-top:8px;"><a href="${escapeAttr(promoHref)}" style="color:${escapeAttr(safeTextColor)};font-weight:600;text-decoration:underline;">${escapeHtml(tipPromo.cta_label)}</a></div>`
         : ''
       promoInner = `<div style="line-height:1.45;">${bodyHtml}</div>
       ${ctaHtml}`
@@ -545,7 +557,7 @@ export async function generateEmailContentWithVotes(
     const box = `
 <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:20px 0;">
   <tr><td>
-    <div style="background:${gradient};color:${tipPromo.text_color};border-radius:12px;padding:14px 18px;text-align:center;font-family:inherit;">
+    <div style="background:${escapeAttr(gradient)};color:${escapeAttr(safeTextColor)};border-radius:12px;padding:14px 18px;text-align:center;font-family:inherit;">
       ${headlineDiv}
       ${promoInner}
     </div>
