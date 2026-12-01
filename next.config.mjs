@@ -4,6 +4,9 @@ import { buildContentSecurityPolicy } from './lib/security/csp.mjs'
 const nextConfig = {
   // X-Powered-By: Next.js nicht verraten (Info-Disclosure)
   poweredByHeader: false,
+  experimental: {
+    agentUpgrade: 'security',
+  },
   transpilePackages: ['@chenglou/pretext'],
   images: {
     // Next Image Optimization aktiv (AVIF/WebP on-the-fly statt 1408px-PNG).
