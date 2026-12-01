@@ -33,6 +33,7 @@ import { relinkTranslationsBatch, type TranslationBackfillResult } from '@/lib/g
 import { getMatcherTerms, buildReservedNames, getChartProductNames } from '@/lib/glossary/terms'
 import { isExcludedGlossaryTerm } from '@/lib/data/glossary-exclusions'
 import { filterCandidates } from '@/lib/glossary/candidate-filter'
+import { canonicalizeExternalTechTerm } from '@/lib/glossary/external-tech-normalize'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -863,4 +864,85 @@ export async function relinkTranslationsNextBatch(
   const result = await relinkTranslationsBatch(supabase, state.translationsCursor ?? null)
   await writeTranslationsCursor(supabase, result.remaining === 0 ? null : result.cursor)
   return result
+}
+
+export interface EnqueueExternalResult {
+  queued: Array<{ term: string; slug: string }>
+  alreadyExisting: Array<{ term: string; slug: string }>
+  excluded: string[]
+}
+
+/**
+ * Queues missing technology / glossary terms submitted by external trusted
+ * apps (e.g. CODE CRASH Club) into `glossary_crawl_state.candidates` so the
+ * existing minute cron (`glossary-jobs`, kind `'generate'`) creates, illustrates,
+ * publishes, and translates them without schema changes or duplicate entries.
+ */
+export async function enqueueExternalCandidates(
+  supabase: AdminClient,
+  rawTerms: unknown[],
+  priority = 10,
+): Promise<EnqueueExternalResult> {
+  const cleaned: string[] = []
+  const seenNames = new Set<string>()
+  for (const raw of rawTerms) {
+    const canon = canonicalizeExternalTechTerm(raw)
+    if (!canon) continue
+    const key = canon.toLowerCase()
+    if (seenNames.has(key)) continue
+    seenNames.add(key)
+    cleaned.push(canon)
+    if (cleaned.length >= 12) break
+  }
+
+  if (cleaned.length === 0) {
+    return { queued: [], alreadyExisting: [], excluded: [] }
+  }
+
+  const [state, existingSlugs] = await Promise.all([
+    readCrawlState(supabase),
+    loadExistingSlugs(supabase),
+  ])
+
+  const existingNormalized = new Set([...existingSlugs].map(normalizeSlugForDedup))
+  const excludedSet = new Set(state.excluded.map((s) => s.toLowerCase()))
+  const generatedSet = new Set(state.generated)
+
+  const queued: Array<{ term: string; slug: string }> = []
+  const alreadyExisting: Array<{ term: string; slug: string }> = []
+  const excluded: string[] = []
+  const nextCandidates = { ...state.candidates }
+  const queuedNormKeys = new Set<string>()
+
+  for (const term of cleaned) {
+    if (isExcludedGlossaryTerm(term) || excludedSet.has(term.toLowerCase())) {
+      excluded.push(term)
+      continue
+    }
+
+    const slug = slugify(term)
+    if (!slug) continue
+    const dedupKey = normalizeSlugForDedup(slug)
+
+    if (existingNormalized.has(dedupKey) || queuedNormKeys.has(dedupKey)) {
+      alreadyExisting.push({ term, slug })
+      continue
+    }
+
+    if (generatedSet.has(slug)) {
+      // Previously processed/skipped in crawl state without an active row
+      alreadyExisting.push({ term, slug })
+      continue
+    }
+
+    queuedNormKeys.add(dedupKey)
+    nextCandidates[term] = Math.max(nextCandidates[term] ?? 0, priority)
+    queued.push({ term, slug })
+  }
+
+  if (queued.length > 0) {
+    await writeCrawlProgress(supabase, state, { candidates: nextCandidates })
+  }
+
+  return { queued, alreadyExisting, excluded }
 }
