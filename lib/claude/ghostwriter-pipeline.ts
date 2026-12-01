@@ -8,18 +8,13 @@
  * Vorteil vs. Single-Pass: Jeder Synthszr Take bekommt volle LLM-Attention statt 1/N.
  */
 
-import Anthropic from '@anthropic-ai/sdk'
-import OpenAI from 'openai'
-import { getGoogleGenAI } from '@/lib/ai/google-client'
-import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies'
 import { getModelForUseCase } from '@/lib/ai/model-config'
 import { joinCompanyTagToSummary } from '@/lib/claude/section-format'
 import { capTake } from '@/lib/claude/take-cap'
 import { replaceTake, summaryForTakePass, writeTake } from '@/lib/claude/take-pass'
 import { sanitizeLexTags } from '@/lib/glossary/lex-tags'
-import { enforceHeadingLength, sanitizeHeading } from '@/lib/claude/heading-length'
-import { createAdminClient } from '@/lib/supabase/admin'
-import { enforceTakeEnding, TAKE_MARKER_RE } from '@/lib/claude/take-ending'
+import { enforceHeadingLength } from '@/lib/claude/heading-length'
+import { enforceTakeEnding } from '@/lib/claude/take-ending'
 import {
   NEGATION_REFRAME_PATTERNS,
   EM_DASH_REPLACEMENT,
@@ -28,10 +23,9 @@ import {
   DEAD_AI_PHRASES,
   BUSINESS_FLUFF,
 } from '@/lib/claude/anti-llm-patterns'
-import { capSummarySentences, capSummaryChars, shortenBySentences, BUNDLE_TAG_LINE_RE } from '@/lib/claude/bundle-length'
+import { shortenBySentences } from '@/lib/claude/bundle-length'
 import { stripLoneSurrogates, escapeQuellmaterialTag } from '@/lib/claude/sanitize'
 import { repoRetrievalParams } from '@/lib/mattes/repo-intensity'
-import { getModelCapabilities } from '@/lib/claude/model-capabilities'
 import { prepareTextForEmbedding } from '@/lib/embeddings/generator'
 import {
   loadRecentPublishedSections,
@@ -49,253 +43,87 @@ import {
   trackPatternUsage,
   type LearnedPattern,
 } from '@/lib/edit-learning/retrieval'
-import { type AIModel, resolveModel } from './model-resolver'
+import { type AIModel } from './model-resolver'
 import { findDuplicateMetaphors, streamMetaphorDeduplication } from './metaphors'
 import { isCreditBalanceError, recordCreditAlertIfApplicable } from '@/lib/alerts/system-alert'
 import { normalizeArticlePlan } from './normalize-plan'
-
-export class CreditBalanceExhaustedError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'CreditBalanceExhaustedError'
-  }
-}
-
 import { domainFromUrl, deriveSourceUrl } from '@/lib/news-queue/service'
 import { isTrackingRedirectUrl } from '@/lib/utils/url-sanitizer'
+import { bundleLabel, type BundleType } from '@/lib/i18n/bundle-labels'
+import {
+  CreditBalanceExhaustedError,
+  type PipelineItem,
+  type ArticlePlan,
+  type BundleUnitIndices,
+  type BundleLengthRule,
+  type PipelineEvent,
+  type MarkerUnit,
+  type SectionContext,
+  type BundleWriteUnit,
+  type WriteBatchResult,
+} from './pipeline/types'
+import {
+  STORY_SCOPED_BUNDLE_TYPES,
+  BUNDLE_MAX_SENTENCES,
+  BUNDLE_MAX_CHARS,
+  BUNDLE_LENGTH_RULES,
+  formatDeNumber,
+  capBundleSummary,
+  formatPlanBundleTag,
+  computeBundleUnits,
+  computeBundleGroups,
+  enforceBundleOrdering,
+  hasBundles,
+  buildBundleSystemAddendum,
+  pickPrimaryAndSecondarySources,
+  sourceShortName,
+  extractBundleTagLine,
+  buildBundleSourceBlock,
+  insertBeforeTake,
+  ensureBundleMarker,
+  ensureQueueIdMarker,
+  ensureUnitMarkers,
+  reinjectBundleMarkers,
+  buildBundleWriteUnits,
+} from './pipeline/bundle-rules'
+import {
+  extractRelevantCompanies,
+  unionRelevantCompanies,
+  assertNonEmptyModelOutput,
+  callModelNonStreaming,
+} from './pipeline/model-caller'
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Types
-// ─────────────────────────────────────────────────────────────────────────────
-
-import { BUNDLE_TYPES, bundleLabel, isBundleType, type BundleType } from '@/lib/i18n/bundle-labels'
-import { withUsageLogging, scheduleGoogleUsage, scheduleOpenAIUsage } from '@/lib/ai/usage-log'
-
-export interface PipelineItem {
-  id: string
-  title: string
-  content: string | null
-  source_display_name: string | null
-  source_url: string | null
-  source_identifier: string
-  bundle_type?: BundleType | null
-  /**
-   * Gruppierungsschlüssel innerhalb eines Bündel-Typs.
-   *
-   * Ohne ihn bilden alle Items EINES Typs ein einziges Bündel — so war es bis
-   * 2026-08-13, und so bleibt es für händisch markierte News. Techmeme-Items
-   * tragen hier ihre Story, damit aus fünf Stories fünf Abschnitte werden
-   * statt eines.
-   */
-  bundle_key?: string | null
-}
-
-export interface ArticlePlan {
-  thesis: string          // Leitfaden-Satz für den Ghostwriter
-  ordering: number[]      // 1-basierte Item-Indizes in optimaler Reihenfolge
-  headings: Record<string, string>  // item index → deutsche Überschrift
-  takeAngles: Record<string, string>  // item index → Blickwinkel-Satz für den Take
-  retrievalHints: Record<string, string>  // item index → konzeptuelle Retrieval-Suchphrase
-  articleTitle: string
-  excerptBullets: string[]  // genau 3 Einträge
-  category: string
-  introParagraph: string
-  bundleGroups?: { topic: number[]; recap: number[] }  // 1-basierte Item-Indizes je Bündel-Typ
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Bundle grouping: items tagged with bundle_type ('topic'/'recap') form a
-// group that must be planned/ordered together. computeBundleGroups derives
-// the groups deterministically from the items (not the model); enforceBundleOrdering
-// forces the ordering array so topic-group items come first, then recap-group
-// items, then everything else in its existing relative order.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Eine zusammengehörige Gruppe von Quellen, die EINEN Abschnitt ergibt. */
-export interface BundleUnitIndices {
-  bundleType: BundleType
-  /** Was die Gruppe zusammenhält — Story-Schlüssel oder ersatzweise der Typ. */
-  key: string
-  /** 1-basierte Item-Indizes, in Eingabereihenfolge. */
-  indices: number[]
-}
-
-/**
- * Reihenfolge der Bündel-Typen im Artikel: Die Cover Story führt (die
- * gewichtigste Meldung des Tages), Themen, Deep Dives und Long Reads folgen,
- * die Nachlese steht hinten.
- */
-const BUNDLE_TYPE_ORDER: readonly BundleType[] = BUNDLE_TYPES
-
-/**
- * Nur diese Bündel-Typen teilen sich anhand von `bundle_key` (Techmeme-Story)
- * in mehrere Abschnitte desselben Labels auf. Alle anderen Labels
- * (`cover_story`, `deep_dive`, `long_read`, `recap`) sind reine Betreiber-
- * Bündel und ergeben je Label genau EINEN Abschnitt über alle markierten Quellen.
- */
-export const STORY_SCOPED_BUNDLE_TYPES: ReadonlySet<BundleType> = new Set(['topic'])
-
-export type BundleLengthRule =
-  | { kind: 'sentences'; max: number }
-  | { kind: 'chars'; max: number }
-
-/**
- * Obergrenze der Bündel-Zusammenfassung je Bündel-Typ.
- *
- * Betreiber-Vorgabe 2026-09-13: die Cover Story darf doppelt so lang werden
- * wie „Thema des Tages" (50 statt 25 Sätze).
- * Betreiber-Vorgabe 2026-11-23: „Long Read" begrenzt die Zusammenfassung auf
- * 5.000 Zeichen (am Satzende gekappt). Der Synthszr Take bleibt für ALLE Typen
- * gleich kurz (s. buildBundleSystemAddendum unten, die Take-Regel ist dort
- * fix und hängt nicht von diesem Wert ab).
- */
-export const BUNDLE_MAX_SENTENCES = {
-  topic: 25,
-  deep_dive: 25,
-  recap: 25,
-  cover_story: 50,
-} as const
-
-export const BUNDLE_MAX_CHARS = {
-  long_read: 5000,
-} as const
-
-export const BUNDLE_LENGTH_RULES: Record<BundleType, BundleLengthRule> = {
-  topic: { kind: 'sentences', max: BUNDLE_MAX_SENTENCES.topic },
-  deep_dive: { kind: 'sentences', max: BUNDLE_MAX_SENTENCES.deep_dive },
-  recap: { kind: 'sentences', max: BUNDLE_MAX_SENTENCES.recap },
-  cover_story: { kind: 'sentences', max: BUNDLE_MAX_SENTENCES.cover_story },
-  long_read: { kind: 'chars', max: BUNDLE_MAX_CHARS.long_read },
-}
-
-/** Deckelt die Zusammenfassung eines Bündel-Abschnitts auf das typspezifische Limit (Take bleibt unangetastet). */
-export function capBundleSummary(section: string, bundleType: BundleType): string {
-  const rule = BUNDLE_LENGTH_RULES[bundleType]
-  return rule.kind === 'chars'
-    ? capSummaryChars(section, rule.max)
-    : capSummarySentences(section, rule.max)
-}
-
-/** Bündel-Hinweiszeile für ein Item im Planungs-Prompt (`planArticle`), für alle Bundle-Typen. */
-export function formatPlanBundleTag(bundleType: BundleType | null | undefined): string {
-  if (!bundleType || !BUNDLE_TYPE_ORDER.includes(bundleType)) return ''
-  const label = bundleLabel(bundleType, 'de')
-  return `\n   BÜNDEL: ${label} (gehört mit anderen "BÜNDEL: ${label}"-Items zusammen)`
-}
-
-/**
- * Bündel-Einheiten aus den Items — die zentrale Gruppierung.
- *
- * Gruppiert nach (Typ, Schlüssel). Ohne Schlüssel greift der Typ selbst, dann
- * entsteht wie bisher genau ein Bündel je Typ. Mit Schlüssel — Techmeme setzt
- * dort seine Story — wird aus jeder Story ein eigener Abschnitt.
- *
- * Die REIHENFOLGE folgt dem ersten Vorkommen, nicht dem Alphabet: Bei Techmeme
- * ist die Reihenfolge die redaktionelle Aussage, und die soll den Aufbau des
- * Artikels bestimmen.
- */
-export function computeBundleUnits(items: PipelineItem[]): BundleUnitIndices[] {
-  const units = new Map<string, BundleUnitIndices>()
-
-  items.forEach((item, i) => {
-    const typ = item.bundle_type
-    if (!typ || !BUNDLE_TYPE_ORDER.includes(typ)) return
-    const key = STORY_SCOPED_BUNDLE_TYPES.has(typ) && item.bundle_key ? item.bundle_key : typ
-    const id = `${typ}::${key}`
-    const vorhanden = units.get(id)
-    if (vorhanden) vorhanden.indices.push(i + 1)
-    else units.set(id, { bundleType: typ, key, indices: [i + 1] })
-  })
-
-  // Nach Typ sortieren, innerhalb eines Typs die Fundreihenfolge behalten.
-  return [...units.values()].sort(
-    (a, b) => BUNDLE_TYPE_ORDER.indexOf(a.bundleType) - BUNDLE_TYPE_ORDER.indexOf(b.bundleType),
-  )
-}
-
-/**
- * Die zwei Listen, die der PLAN kennt.
- *
- * Bewusst unverändert: `plan.bundleGroups` ist eine gewachsene Struktur, die
- * normalize-plan.ts prüft und der Planungs-Prompt dem Modell zeigt. Für die
- * Frage „welche Items gehören überhaupt in ein Bündel" reicht sie; die feinere
- * Aufteilung in einzelne Abschnitte macht computeBundleUnits.
- */
-export function computeBundleGroups(items: PipelineItem[]): { topic: number[]; recap: number[] } {
-  const topic: number[] = []
-  const recap: number[] = []
-  items.forEach((item, i) => {
-    // Cover Stories, Deep Dives und Long Reads zaehlen fuer den Plan wie Themen —
-    // alle vier fuehren den Artikel an. Die feinere Unterscheidung (Reihenfolge,
-    // Laenge) macht computeBundleUnits/BUNDLE_LENGTH_RULES.
-    if (item.bundle_type === 'recap') recap.push(i + 1)
-    else if (isBundleType(item.bundle_type)) topic.push(i + 1)
-  })
-  return { topic, recap }
-}
-
-/**
- * Zwingt die Bündel in der Reihenfolge nach vorn — Bündel für Bündel.
- *
- * Entscheidend ist, dass die Items EINES Bündels ZUSAMMENHÄNGEND stehen: Die
- * Schreibphase gruppiert später nach denselben Einheiten, und eine Reihenfolge,
- * die zwei Stories verschränkt, ergäbe Abschnitte, deren Überschriften nicht
- * mehr zu ihrem Inhalt passen.
- */
-export function enforceBundleOrdering(
-  ordering: number[],
-  units: BundleUnitIndices[],
-): number[] {
-  const gebuendelt = new Set(units.flatMap((u) => u.indices))
-  const normal = ordering.filter((idx) => !gebuendelt.has(idx))
-  return [...units.flatMap((u) => u.indices), ...normal]
-}
-
-/**
- * True wenn mindestens ein Bündel-Item existiert (topic oder recap). Steuert die
- * Kompensation: bei aktiven Bündeln wird jeder NORMALE Abschnitt (nicht die
- * Bündel-Section) um genau einen Satz gekürzt (Zusammenfassung + Take), damit der
- * Artikel durch die zusätzliche Bündel-Section nicht insgesamt länger wird — siehe
- * writeSectionsBatch / runGhostwriterPipeline.
- */
-export function hasBundles(groups: { topic: number[]; recap: number[] } | BundleUnitIndices[]): boolean {
-  if (Array.isArray(groups)) return groups.length > 0
-  return groups.topic.length + groups.recap.length > 0
-}
-
-export type PipelineEvent =
-  | { type: 'planning'; message: string }
-  | { type: 'planned'; itemCount: number }
-  | { type: 'writing'; current: number; total: number; title: string }
-  | { type: 'written'; current: number; total: number }
-  | { type: 'assembling' }
-  | { type: 'proofreading'; message: string }
-  | { type: 'proofread'; text: string }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Company extraction: find mentioned companies in item text (avoids sending all 492 names per call)
-// ─────────────────────────────────────────────────────────────────────────────
-
-function extractRelevantCompanies(text: string): { public: string[]; premarket: string[] } {
-  const textLower = (text || '').toLowerCase()
-  const pub: string[] = []
-  const pre: string[] = []
-
-  for (const name of Object.keys(KNOWN_COMPANIES)) {
-    if (name.length < 3) continue
-    if (textLower.includes(name.toLowerCase())) {
-      pub.push(name)
-    }
-  }
-
-  for (const name of Object.keys(KNOWN_PREMARKET_COMPANIES)) {
-    if (name.length < 3) continue
-    if (textLower.includes(name.toLowerCase())) {
-      pre.push(name)
-    }
-  }
-
-  return { public: pub, premarket: pre }
+export {
+  CreditBalanceExhaustedError,
+  type PipelineItem,
+  type ArticlePlan,
+  type BundleUnitIndices,
+  type BundleLengthRule,
+  type PipelineEvent,
+  type MarkerUnit,
+  type SectionContext,
+  type BundleWriteUnit,
+  type WriteBatchResult,
+  STORY_SCOPED_BUNDLE_TYPES,
+  BUNDLE_MAX_SENTENCES,
+  BUNDLE_MAX_CHARS,
+  BUNDLE_LENGTH_RULES,
+  capBundleSummary,
+  formatPlanBundleTag,
+  computeBundleUnits,
+  computeBundleGroups,
+  enforceBundleOrdering,
+  hasBundles,
+  buildBundleSystemAddendum,
+  pickPrimaryAndSecondarySources,
+  sourceShortName,
+  extractBundleTagLine,
+  buildBundleSourceBlock,
+  ensureBundleMarker,
+  ensureQueueIdMarker,
+  reinjectBundleMarkers,
+  buildBundleWriteUnits,
+  assertNonEmptyModelOutput,
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -857,295 +685,8 @@ async function shortenHeadingViaModel(heading: string, model: AIModel): Promise<
 // „Long Read", 2026-11-23): die Obergrenze der Zusammenfassung haengt vom
 // Bündel-Typ ab (Sätze oder Zeichen), die Take-Regel darunter bleibt für ALLE
 // Typen wörtlich identisch — sie ist bewusst NICHT von der Länge abgeleitet,
-// damit ein längeres Bündel den Take nie mitzieht.
-const formatDeNumber = (n: number): string =>
-  String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
-
-export function buildBundleSystemAddendum(bundleType: BundleType): string {
-  const rule = BUNDLE_LENGTH_RULES[bundleType]
-  const summaryRule = rule.kind === 'chars'
-    ? `Die Zusammenfassung ist ein ausführlicher Long-Read-Bericht mit einer Ziellänge von ca. ${formatDeNumber(rule.max)} Zeichen (Richtwert ${formatDeNumber(Math.round(rule.max * 0.9))}–${formatDeNumber(rule.max)} Zeichen, harte Obergrenze ${formatDeNumber(rule.max)} Zeichen — Text darüber wird am Satzende abgeschnitten). Bleibe ein NÜCHTERNER, faktenreicher Bericht ohne Wertung: schöpfe Hintergründe, Zusammenhänge, Akteure, Zahlen und Details aus den Quellen in voller Tiefe aus, ohne mit Füllsätzen zu strecken. Jede Wertung gehört in den Synthszr Take.`
-    : `Die Zusammenfassung darf ausführlicher sein (bis zu ~${rule.max} Sätze), bleibt aber ein NÜCHTERNER Bericht ohne Wertung. Jede Wertung gehört in den Synthszr Take.`
-  const lengthPhrase = rule.kind === 'chars'
-    ? `bis zu ${formatDeNumber(rule.max)} Zeichen lang ist`
-    : `bis zu ${rule.max} Sätze hat`
-
-  return `
-
-BÜNDEL-MODUS (überschreibt die EIN-Thema-Regel oben):
-- Dieser Abschnitt ist ein ausführlicher Leitartikel, der MEHRERE Quellen zusammenfasst. Anders als bei einer Einzelmeldung führst du hier ALLE Quellen redundanzfrei zusammen: decke JEDEN unterschiedlichen Aspekt ab, wiederhole Redundantes NICHT.
-- ${summaryRule}
-- Gliedere diese längere Zusammenfassung in MEHRERE Absätze, getrennt durch eine Leerzeile: pro thematischem Block bzw. Aspekt/Quelle ein eigener Absatz (Richtwert 3-6 Sätze je Absatz). KEIN einziger Textblock über viele Sätze — der Leitartikel muss durch Absätze gegliedert und lesbar sein. Nur die Zusammenfassung wird so gegliedert; der Synthszr Take bleibt EIN Absatz.
-- DER SYNTHSZR TAKE HAT DIESELBE FORM WIE IN JEDEM ANDEREN ABSCHNITT: 50 bis 75 Wörter, ein Absatz. Er wächst NICHT mit der Zahl der Quellen und NICHT mit der Länge der Zusammenfassung darüber.
-- Das ist die häufigste Abweichung in diesem Modus: Weil die Zusammenfassung hier ${lengthPhrase}, wirkt ein Take von 60 Wörtern daneben knapp — er ist es nicht, er ist richtig. Widerstehe dem Sog, den Take mitwachsen zu lassen. Was über das Wortbudget hinausgeht, wird abgeschnitten.
-- Genau EIN Take mit EINEM Blickwinkel, nicht mehrere aneinandergereihte Takes zu den einzelnen Quellen. Mehr Quellen heißt nicht mehr Meinung, sondern dieselbe Haltung auf breiterer Grundlage.
-- Company-Tags wie gewohnt (max 3 relevanteste über alle Quellen), ABER gib KEINE Quellen-Pfeil-Zeile aus (kein "→ [Quelle](URL)"): die Quellenangaben (Haupt- und Nebenquellen) werden deterministisch nach der Generierung ergänzt.
-- NENNE DIE PUBLIKATIONEN NICHT IM FLIESSTEXT. Keine Wendungen wie "wie TechCrunch berichtet", "laut Reuters", "einem Bericht der Financial Times zufolge". Der Abschnitt fasst mehrere Quellen zusammen; würde jede beim Namen genannt, zerfiele der Text in eine Aufzählung von Presseschauen. Die Quellenangaben stehen ohnehin vollständig unter dem Abschnitt.
-- Schreibe stattdessen die SACHE: nicht "TechCrunch berichtet, dass Amazon Twitch-Streams zum Training nutzt", sondern "Amazon nutzt Twitch-Streams zum Training". Wo sich Quellen widersprechen oder eine etwas exklusiv meldet, genügt eine unpersönliche Zuschreibung ("nach Angaben von Insidern", "in einem Fall wird von … berichtet").`
-}
-
 export function buildBundleSystemPrompt(bundleType: BundleType): string {
   return SECTION_SYSTEM_PROMPT + buildBundleSystemAddendum(bundleType)
-}
-
-/**
- * Haupt-Quelle = Quelle mit dem größten übernommenen Inhaltsanteil (primärer
- * Link); alle übrigen bleiben in Original-Reihenfolge Nebenquellen. Exportiert
- * für den Task-5-Test und den Quellen-Block von `writeBundleSection`.
- */
-export function pickPrimaryAndSecondarySources(
-  items: PipelineItem[],
-): { primary: PipelineItem; secondary: PipelineItem[] } {
-  let primaryIdx = 0
-  let maxLen = -1
-  items.forEach((it, i) => {
-    const len = (it.content ?? '').length
-    if (len > maxLen) {
-      maxLen = len
-      primaryIdx = i
-    }
-  })
-  return {
-    primary: items[primaryIdx],
-    secondary: items.filter((_, i) => i !== primaryIdx),
-  }
-}
-
-// Baut den Markdown-Link "[Name](URL)" (oder nur den Namen) einer Quelle —
-// dieselbe Ableitung wie in writeSection (Tracking-Redirects vermeiden,
-// Domain als Fallback-Name).
-/** Kompakter Quellen-Kurzname für Bündel: Domain-artige Namen auf den Second-Level
- *  ohne www./TLD kürzen ("www.reuters.com" → "reuters", "news.ycombinator.com" →
- *  "ycombinator"); echte Anzeigenamen ("The Information") bleiben unverändert. */
-export function sourceShortName(item: PipelineItem): string | null {
-  const rawName = item.source_display_name && item.source_display_name !== 'unknown'
-    ? item.source_display_name
-    : (item.source_url ? domainFromUrl(item.source_url) : item.source_identifier)
-  if (!rawName) return null
-  const s = rawName.trim().replace(/^www\./i, '')
-  // Domain-artig (endet auf .tld) → Second-Level-Domain, kleingeschrieben.
-  if (/\.[a-z]{2,}$/i.test(s)) {
-    const parts = s.split('.').filter(Boolean)
-    if (parts.length >= 2) return parts[parts.length - 2].toLowerCase()
-  }
-  return s || null
-}
-
-function bundleSourceLink(item: PipelineItem): string | null {
-  const name = sourceShortName(item)
-  const rawUrl = item.source_url
-  const url = (rawUrl && !isTrackingRedirectUrl(rawUrl))
-    ? rawUrl
-    : deriveSourceUrl(null, item.source_identifier)
-  if (url && name) return `[${name}](${url})`
-  return name || null
-}
-
-// BUNDLE_TAG_LINE_RE: ein Absatz, der AUSSCHLIESSLICH aus {Company}-Tags besteht
-// — optional gefolgt von einer Quellen-Pfeil-Zeile "→ [Name](URL)", falls das
-// Modell die (trotz Anweisung) doch mitliefert. Ein Prosa-Absatz mit
-// eingebettetem Tag matcht NICHT (nach den Tags stünde dort Prosa, kein `$`).
-// In bundle-length.ts definiert (shortenBySentences braucht dieselbe
-// Erkennung) und von dort importiert, statt hier dupliziert zu werden.
-
-// Extrahiert die vom Modell erzeugte {Company}-Tag-Zeile aus der Zusammenfassung
-// und entfernt sie. So zählt der spätere 18-Satz-Cap NUR den Bericht-Fließtext,
-// nicht die Tag-/Quellen-Zeile — die deterministisch neu gesetzt wird. Entfernt
-// NUR einen tag-only-Absatz (nie einen Prosa-Absatz mit Inline-Tag) und bevorzugt
-// den LETZTEN Treffer (die Tag-Zeile steht per Format direkt vor dem Take).
-export function extractBundleTagLine(section: string): { tags: string[]; rest: string } {
-  const marker = section.match(TAKE_MARKER_RE)
-  const summaryEnd = marker && marker.index !== undefined ? marker.index : section.length
-  const summary = section.slice(0, summaryEnd)
-  const tail = section.slice(summaryEnd) // Marker + Take (oder leer)
-  const paras = summary.split(/\n{2,}/)
-  let idx = -1
-  for (let i = paras.length - 1; i >= 0; i--) {
-    if (BUNDLE_TAG_LINE_RE.test(paras[i])) { idx = i; break }
-  }
-  if (idx === -1) return { tags: [], rest: section }
-  const tags = (paras[idx].match(/\{[^}\n]+\}/g) ?? []).slice(0, 3)
-  paras.splice(idx, 1)
-  const restSummary = paras.join('\n\n').trimEnd()
-  const rest = tail ? `${restSummary}\n\n${tail.trimStart()}` : restSummary
-  return { tags, rest }
-}
-
-// Deterministischer Quellen-Block: Haupt-Quelle prominent hinter den Tags,
-// Nebenquellen als "Auch: …". Der Renderer (Task 7) labelt das sprachabhängig.
-export function buildBundleSourceBlock(
-  tags: string[],
-  primary: PipelineItem,
-  secondary: PipelineItem[],
-): string {
-  // Alle Quellen (Haupt + Neben) als kompakte Kurznamen in EINER Zeile, kommagetrennt:
-  // "{Company-Tags} → reuters, businessinsider, techcrunch". Kein separates "Auch:".
-  const tagsStr = tags.join(' ')
-  const links = [primary, ...secondary].map(bundleSourceLink).filter(Boolean) as string[]
-  return [tagsStr, links.length ? `→ ${links.join(', ')}` : '']
-    .filter(Boolean)
-    .join(' ')
-}
-
-// Fügt einen Block direkt VOR dem Synthszr-Take-Marker ein (bzw. am Ende, wenn
-// kein Marker existiert). Damit landet der Quellen-Block hinter der (bereits
-// gedeckelten) Zusammenfassung, aber vor dem Take.
-function insertBeforeTake(section: string, block: string): string {
-  if (!block) return section
-  const marker = section.match(TAKE_MARKER_RE)
-  if (!marker || marker.index === undefined) return `${section.trimEnd()}\n\n${block}`
-  const before = section.slice(0, marker.index).trimEnd()
-  const rest = section.slice(marker.index)
-  return `${before}\n\n${block}\n\n${rest}`
-}
-
-// Schreibt die strukturelle data-bundle-type-Markierung in die H2-Zeile, falls
-// sie fehlt (Idempotent: eine bereits vorhandene Markierung bleibt unangetastet).
-// Der HTML-Kommentar bleibt im gerenderten Output unsichtbar, überlebt
-// splitHeading (`#{1,6}[^\n]*`) und die startsWith('##')-Prüfung; die Assembly
-// (Task 7) liest ihn aus und schreibt daraus das TipTap-Heading-Attribut
-// `data-bundle-type` (Schwester: ensureQueueIdMarker für die Queue-IDs, die
-// seit 2026-10-06 JEDE H2 trägt; der Typ bleibt immer der LETZTE Kommentar der
-// Zeile, s. dort). Zweifach genutzt: einmal deterministisch direkt nach der
-// Generierung (writeBundleSection), einmal als Backstop NACH dem Proofread —
-// PROOFREADING_PROMPT Regel 9 bittet das Modell, den Kommentar zu erhalten,
-// das ist aber nur eine Prompt-Bitte, keine Code-Garantie (analog zu
-// reapplyBundleTypeAttrs in lib/i18n/translation-service.ts für die
-// Übersetzung).
-export function ensureBundleMarker(section: string, bundleType: BundleType): string {
-  return section.replace(/^(\s*#{1,6}[^\n]*)/, (line) =>
-    line.includes('data-bundle-type') ? line : `${line} <!-- data-bundle-type:${bundleType} -->`,
-  )
-}
-
-// Queue-ID-Marker für JEDEN Abschnitt (Einzel UND Bündel), Schwester von
-// ensureBundleMarker. Die Kuration (Spec 2026-10-05, „Heading-Marker") braucht
-// je H2 die VOLLSTÄNDIGE Liste der Queue-Items, aus denen der Abschnitt
-// geschrieben wurde: embedQueueItemIds (Wort-Overlap, Schwelle 0,15) rät die
-// Zuordnung nachträglich aus der Überschrift und trifft bei einem Bündel nur
-// EIN Item, bei frei umformulierten Überschriften gar keins (BEFUND
-// 2026-10-06 — die Ground Truth für published_units stand deshalb bisher auf
-// einer Heuristik). Der Konverter (Task 7) liest den Kommentar in die
-// Heading-Attrs `queueItemIds` (alle) und `queueItemId` (erste ID,
-// Kompatibilität). Idempotent über den eigenen Namen, damit Backstops ihn nie
-// doppelt setzen; leere Liste = no-op, damit nie ein Kommentar ohne Wert
-// entsteht. ID-Reihenfolge = Reihenfolge der Quellen (Bündel: Unit-Items in
-// Reihenfolge; Einzel: genau eine ID).
-//
-// Position: VOR einem bereits vorhandenen data-bundle-type-Kommentar, damit der
-// Typ immer der letzte Kommentar der Zeile bleibt, egal in welcher Reihenfolge
-// die Helfer gerufen werden. Der Extraktor in markdown-to-tiptap.ts liest seit
-// Task 7 jede Reihenfolge (Vertrag 2.5); die feste Position ist Rückfallschutz:
-// Die Fassung vor Task 7 (BUNDLE_MARKER_RE, am Zeilenende verankert mit
-// `-->\s*$`) erkennt den Typ nur als letzten Kommentar. Läuft dieser Code also
-// je ohne Task 7 (getrennter Deploy, Revert), verlöre sonst jedes Bündel sein
-// Label (BEFUND 2026-10-06).
-//
-// Idempotenz nur bei VOLLSTÄNDIGEM Kommentar (gleiche Form wie DATA_MARKER_RE
-// in markdown-to-tiptap.ts, Task 7): Kürzt der Proofread den Kommentar entgegen
-// Regel 9 (z. B. `<!-- data-queue-item-ids:3f2a…` ohne `-->`), bestünde ein
-// reiner includes-Check, der Extraktor läse den Rest aber nicht und er bliebe
-// als Text in der Überschrift stehen (Prüferlauf 2026-10-06). Deshalb wird ein
-// solcher Rest bis zum nächsten `<` bzw. Zeilenende entfernt und ein
-// vollständiger Marker gesetzt. Seit jede H2 einen Kommentar trägt, ist das
-// kein Randfall mehr.
-//
-// CodeQL js/polynomial-redos, PR #13, 2026-10-09: Rest- und Typ-Regex begannen
-// unverankert mit `\s*` (die Typ-Regex endete zusätzlich auf `\s*$`). Auf einer
-// langen Leerraum-Folge setzte die Suche an jeder Position neu an und lief die
-// Folge erneut ab — quadratisch, 50 000 Leerzeichen kosteten ~1,4 s je Regex.
-// Beide beginnen jetzt mit dem Literal `<!--`; den Leerraum davor bzw. am
-// Zeilenende entfernt trimEnd() (dieselbe Zeichenmenge wie `\s`). Das Ergebnis
-// ist identisch (Tests „nimmt beliebigen Leerraum …" und „läuft linear …" in
-// tests/lib/write-bundle-section.test.ts).
-const COMPLETE_QUEUE_ID_MARKER_RE = /<!--\s*data-queue-item-ids:[^<>]*?-->/
-const BROKEN_QUEUE_ID_MARKER_RE = /<!--\s*data-queue-item-ids:[^<]*/
-const BUNDLE_TYPE_TAIL_RE = /<!--\s*data-bundle-type:[a-z_]+\s*-->$/
-
-export function ensureQueueIdMarker(section: string, ids: string[]): string {
-  const clean = ids.filter((id) => typeof id === 'string' && id.length > 0)
-  if (clean.length === 0) return section
-  const marker = `<!-- data-queue-item-ids:${clean.join(',')} -->`
-  return section.replace(/^(\s*#{1,6}[^\n]*)/, (line) => {
-    if (COMPLETE_QUEUE_ID_MARKER_RE.test(line)) return line
-    const broken = BROKEN_QUEUE_ID_MARKER_RE.exec(line)
-    const repaired = broken
-      ? line.slice(0, broken.index).trimEnd() + line.slice(broken.index + broken[0].length)
-      : line
-    const trimmed = repaired.trimEnd()
-    const typeTail = trimmed.match(BUNDLE_TYPE_TAIL_RE)
-    if (typeTail && typeTail.index !== undefined) {
-      // Leerzeichen explizit setzen: Nach dem Entfernen eines Rests direkt vor
-      // dem Typ stünde sonst keins zwischen den beiden Kommentaren.
-      return `${trimmed.slice(0, typeTail.index).trimEnd()} ${marker} ${typeTail[0]}`
-    }
-    return `${trimmed} ${marker}`
-  })
-}
-
-// Minimale Form einer Write-Unit, die die Marker-Backstops brauchen.
-// BundleWriteUnit (unten) ist strukturell zuweisbar; Tests können schlanke
-// Fixtures übergeben, ohne PipelineItems zu bauen.
-export type MarkerUnit =
-  | { kind: 'bundle'; bundleType: BundleType; items: ReadonlyArray<{ id: string }> }
-  | { kind: 'single'; item: { id: string } }
-
-// Beide Marker einer Unit auf ihren Abschnitt setzen (idempotent). Ein Helfer
-// für beide Proofread-Backstops (writeSectionsBatch pro Section,
-// reinjectBundleMarkers pro Chunk), damit die Regel „Bündel = IDs + Typ,
-// Einzel = IDs" nur an EINER Stelle steht und die zwei Pfade nicht
-// auseinanderlaufen — genau das war bei data-bundle-type passiert (s. BEFUND
-// bei reinjectBundleMarkers). IDs zuerst, Typ zuletzt: Rückfallschutz für den
-// Extraktor vor Task 7, der den Typ nur am Zeilenende liest (s. ensureQueueIdMarker).
-function ensureUnitMarkers(section: string, unit: MarkerUnit): string {
-  if (unit.kind === 'bundle') {
-    return ensureBundleMarker(
-      ensureQueueIdMarker(section, unit.items.map((it) => it.id)),
-      unit.bundleType,
-    )
-  }
-  return ensureQueueIdMarker(section, [unit.item.id])
-}
-
-// Backstop für den Whole-Text-Proofread in runGhostwriterPipeline (im Gegensatz
-// zum Per-Section-Proofread in writeSectionsBatch gibt es dort keine einzelne
-// `section`-Variable mehr, auf die ensureUnitMarkers direkt angewendet werden
-// könnte). `results`/`fullText` werden in exakt der Unit-Reihenfolge von
-// buildBundleWriteUnits zusammengesetzt; der proofreadete Volltext wird deshalb
-// an den `## `-Heading-Grenzen in Chunks zerlegt und Chunk i positionsgenau
-// (Ordinal) units[i] zugeordnet — dieselbe Ordinal-Matching-Idiomatik wie
-// reapplyBundleTypeAttrs (translation-service.ts) und applyBundleMarkers
-// (markdown-to-tiptap.ts). Ein Vorspann ohne `## ` (falls das Modell Text
-// voranstellt) verbraucht keine Unit.
-//
-// Stimmt die Anzahl der `## `-Chunks nicht mit units.length überein (Modell
-// oder Proofread hat eine H2 eingefügt oder entfernt, ein Result war leer),
-// wäre JEDE Zuordnung ab der Abweichung falsch — und falsche Queue-IDs würden
-// über Task 10 zur Ground Truth für published_units.member_ids. Dann wird der
-// Backstop übersprungen und gewarnt: Marker fehlen nur, wenn der Proofread sie
-// wirklich entfernt hat (writeSection/writeBundleSection haben sie gesetzt).
-//
-// BEFUND 2026-10-06: Bis hierhin bekam die Funktion nur die GEFILTERTEN
-// Bündel-Units und setzte sie auf die ersten N `## `-Chunks. Seit der
-// Einzelfassung (Betreiber-Vorgabe 2026-08-14, buildBundleWriteUnits) steht
-// aber zwischen topic-Bündel und recap-Bündel ein single-Chunk; hatte der
-// Proofread die Kommentare entfernt, landete `data-bundle-type:recap` auf der
-// Einzelfassung. Jetzt kommen ALLE Units in Reihenfolge, und jede Unit kennt
-// ihre eigenen Marker (Bündel: Queue-IDs + Typ, Einzel: Queue-IDs).
-export function reinjectBundleMarkers(fullText: string, units: ReadonlyArray<MarkerUnit>): string {
-  if (units.length === 0) return fullText
-  const chunks = fullText.split(/(?=^## )/m)
-  const headingChunks = chunks.filter((chunk) => /^## /.test(chunk)).length
-  if (headingChunks !== units.length) {
-    console.warn(
-      `[Pipeline] reinjectBundleMarkers: ${headingChunks} H2-Chunks vs. ${units.length} Units — Backstop übersprungen, Marker bleiben wie vom Proofread geliefert`,
-    )
-    return fullText
-  }
-  let unitIdx = 0
-  return chunks
-    .map((chunk) => (/^## /.test(chunk) ? ensureUnitMarkers(chunk, units[unitIdx++]) : chunk))
-    .join('')
 }
 
 export async function writeBundleSection(
@@ -1337,260 +878,16 @@ PREMARKET: ${premarketCompanyList}${mattesBlock ? `\n\n${mattesBlock}` : ''}${hi
   return ensureBundleMarker(ensureQueueIdMarker(withSources, items.map((it) => it.id)), bundleType)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Non-streaming model call
-// ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Eine leere Modellantwort ist in dieser Pipeline IMMER ein Fehler, nie ein
- * Ergebnis — und muss laut scheitern statt still durchzulaufen.
- *
- * PROD-BEFUND 2026-08-07: Im Tages-Artikel fehlte das Hauptthema. Fünf als
- * "Thema des Tages" markierte Quellen (KI entwirft Viren) lagen korrekt in der
- * Pipeline, der Bündel-Call lieferte aber leeren Text. Der lief unbemerkt durch
- * die gesamte Nachbearbeitung — `trimmed.startsWith('##')` ergänzte eine
- * Überschrift, der Satz-Cap kappte den leeren Rest — und landete als `"\n\n"`
- * im Artikel. Ergebnis: ein fertig aussehender Artikel ohne sein wichtigstes
- * Thema, ohne Fehlermeldung und ohne Logzeile.
- *
- * Der Wurf ist hier das gewünschte Verhalten: der Aufrufer in writeUnits
- * ersetzt einen gescheiterten Abschnitt durch "*Fehler: …*", was beim
- * Gegenlesen sofort auffällt.
- *
- * `stopReason` unterscheidet die zwei plausiblen Ursachen, die man der leeren
- * Antwort sonst nicht ansieht: 'max_tokens' heißt, das gemeinsame Budget von
- * Thinking UND Text war aufgebraucht (der Bündel-Prompt trägt alle Quellen des
- * Bündels und ist damit um ein Vielfaches größer als bei einer normalen
- * Section); 'refusal' heißt, das Modell hat die Antwort verweigert — beim
- * damaligen Thema (Virendesign) keine abwegige Möglichkeit.
- */
-export function assertNonEmptyModelOutput(
-  text: string,
-  context: string,
-  stopReason?: string | null,
-): string {
-  // Verweigerung ZUERST prüfen, unabhängig davon, ob Text kam: bricht das
-  // Modell mittendrin ab, ist der angefangene Abschnitt schlimmer als gar
-  // keiner — er sieht vollständig aus und fällt beim Gegenlesen nicht auf.
-  //
-  // An Prod gemessen 2026-08-07: der Bündel-Call für die fünf Quellen zum Thema
-  // "KI entwirft Viren" (Ars Technica, NYT, Axios, WSJ, Engadget) kommt
-  // reproduzierbar mit stop_reason='refusal' und null Zeichen zurück, während
-  // derselbe Aufruf bei anderen Themen 3348 Zeichen liefert. Das ist kein
-  // Budget-Problem und kein Bug in der Pipeline, sondern eine inhaltliche
-  // Entscheidung des Modells — sie braucht eine Meldung, die man ohne Kenntnis
-  // der API-Interna versteht und die sagt, was zu tun ist.
-  if (stopReason === 'refusal') {
-    throw new Error(
-      `Modell hat die Antwort für ${context} verweigert (stop_reason: refusal). ` +
-      `Das Thema wird inhaltlich blockiert — Abschnitt manuell schreiben oder die Quelle abwählen.`,
-    )
-  }
-  if (text.trim().length > 0) return text
-  const reason = stopReason ? ` (stop_reason: ${stopReason})` : ''
-  throw new Error(`Modell lieferte eine leere Antwort für ${context}${reason}`)
-}
-
-async function callModelNonStreaming(
-  prompt: string,
-  systemPrompt: string,
-  model: AIModel,
-  options?: { cacheableUserPrefix?: string; maxTokens?: number; temperature?: number; thinking?: boolean; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; useCase?: string }
-): Promise<string> {
-  const tokenLimit = options?.maxTokens ?? 4096
-  const resolved = resolveModel(model)
-
-  if (resolved?.provider === 'google') {
-    const fullPrompt = options?.cacheableUserPrefix
-      ? `${options.cacheableUserPrefix}\n\n${prompt}`
-      : prompt
-    const res = await getGoogleGenAI().models.generateContent({
-      model: resolved.modelId,
-      contents: fullPrompt,
-      config: {
-        systemInstruction: systemPrompt,
-        maxOutputTokens: tokenLimit,
-        thinkingConfig: { thinkingBudget: 0 },
-        ...(options?.temperature !== undefined ? { temperature: options.temperature } : {}),
-      },
-    })
-    scheduleGoogleUsage(options?.useCase ?? 'ghostwriter', resolved.modelId, res.usageMetadata)
-    return res.text ?? ''
-  }
-
-  if (resolved?.provider === 'anthropic') {
-    // useCase je Aufruf statt pauschal 'ghostwriter': Planung, Abschnitte und
-    // Korrektur landen sonst in einem Topf, und genau ihre Aufteilung ist die
-    // offene Frage (Kosten-Befund 2026-09-20).
-    const anthropic = withUsageLogging(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }), options?.useCase ?? 'ghostwriter')
-
-    // Prompt caching: system prompt + static user prefix are cached across 30 section calls
-    // Cached tokens cost $1.88/M vs $15/M normal — saves ~$1.20 per run with Opus
-    const userContent: Array<{ type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }> =
-      options?.cacheableUserPrefix
-        ? [
-            { type: 'text', text: options.cacheableUserPrefix, cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: prompt },
-          ]
-        : [{ type: 'text', text: prompt }]
-
-    // Modell-Capabilities (Stand 2026): 2026er-Modelle nutzen adaptives Thinking
-    // (kein budget_tokens). Opus 4.7/4.8, Sonnet 5 und Fable/Mythos 5 lehnen
-    // temperature/top_p/top_k UND budget_tokens mit 400 ab. effort gibt es ab
-    // Opus 4.5 + Sonnet 4.6 + Sonnet 5, NICHT auf Haiku/Sonnet 4.5.
-    const id = resolved.modelId
-    // Capabilities kommen aus lib/claude/model-capabilities.ts. Dort stehen
-    // DENYLISTS der alten Modelle statt einer Allowlist der neuen: ein
-    // unbekanntes Modell gilt als modern und bekommt kein budget_tokens.
-    // Vorher war es umgekehrt, und claude-opus-5 fiel am 2026-08-04 in Prod
-    // durch das Raster — jeder Abschnitt des Tages-Artikels wurde durch die
-    // HTTP-400-Meldung ersetzt. Neue Modelle brauchen hier jetzt KEINE Pflege.
-    const { adaptiveThinking, supportsEffort, rejectsSampling, supportsDisabledThinking } = getModelCapabilities(id)
-
-    // SDK 0.71 typisiert adaptive/output_config noch nicht; die Felder werden zur
-    // Laufzeit korrekt weitergereicht (gegen Production verifiziert), daher das `any`.
-    const params: Record<string, unknown> = {
-      model: id,
-      max_tokens: tokenLimit,
-      system: [{ type: 'text', text: systemPrompt, cache_control: { type: 'ephemeral' } }],
-      messages: [{ role: 'user', content: userContent }],
-    }
-    if (options?.thinking) {
-      if (adaptiveThinking) {
-        params.thinking = { type: 'adaptive' }
-        if (supportsEffort && options.effort) params.output_config = { effort: options.effort }
-      } else {
-        params.thinking = { type: 'enabled', budget_tokens: Math.min(4000, tokenLimit - 1024) }
-      }
-    } else {
-      // ⚠️ Opus 5 (und Fable/Mythos 5) DENKEN PER DEFAULT, wenn `thinking` fehlt —
-      // anders als alle Vorgängermodelle, wo "kein thinking-Feld" = kein Thinking hieß.
-      // max_tokens deckt Thinking UND Antworttext gemeinsam ab: writeSection ruft mit
-      // maxTokens 2000 auf, das Thinking frisst das Budget, der sichtbare Text bleibt
-      // leer oder abgeschnitten. Deshalb hier explizit abschalten.
-      // Bei Opus 5 ist `disabled` nur bis effort 'high' erlaubt — wir setzen in diesem
-      // Zweig kein output_config, also greift der Default 'high'. Passt.
-      //
-      // NICHT jedes adaptive Modell laesst sich abschalten: claude-fable-5 lehnt
-      // `disabled` mit HTTP 400 ab (Prod 2026-08-07, im Glossar-Pfad). Fehlt das
-      // Feld, denkt das Modell — bei knappem max_tokens bleibt der Text dann leer,
-      // was assertNonEmptyModelOutput unten aber sichtbar macht statt still
-      // durchzulassen.
-      if (adaptiveThinking && supportsDisabledThinking) params.thinking = { type: 'disabled' }
-      if (options?.temperature !== undefined && !rejectsSampling) {
-        params.temperature = options.temperature
-      }
-    }
-
-    // Zusaetzliche Wartezeit-Ebene UEBER dem SDK-eigenen Retry (nur 2 Versuche,
-    // max. ~2s Gesamt-Backoff — s. calculateDefaultRetryTimeoutMillis im
-    // @anthropic-ai/sdk-Client). Anthropics 'overloaded_error' (HTTP 529) haelt
-    // in der Praxis oft zehn bis hundert Sekunden an, nicht Millisekunden.
-    // PROD-BEFUND 2026-09-01: zwei Bundle-Abschnitte desselben Tages-Artikels
-    // landeten trotz SDK-Retry mit dem rohen
-    // '*Fehler: {"type":"overloaded_error",...}*'-JSON im Artikeltext (s.
-    // assertNonEmptyModelOutput-Kommentar oben — der Wurf selbst ist gewollt,
-    // aber der SDK-Backoff war laengst durch, bevor Anthropic wieder Kapazitaet
-    // hatte). Hier zusaetzlich bis zu drei Versuche mit 5s/15s/30s Wartezeit,
-    // NUR bei 5xx/Overload — Verweigerungen (assertNonEmptyModelOutput wirft
-    // einen normalen Error, keinen Anthropic.APIError) werden weiterhin sofort
-    // durchgereicht, ein Retry wuerde daran nichts aendern.
-    const OVERLOAD_RETRY_DELAYS_MS = [5000, 15000, 30000]
-    for (let attempt = 0; attempt <= OVERLOAD_RETRY_DELAYS_MS.length; attempt++) {
-      try {
-        // Thinking + große Requests streamen: vermeidet den 10-Minuten-Reject des SDK,
-        // und die Schleife verwirft thinking_delta sauber (nur text_delta zählt).
-        if (tokenLimit > 16384 || prompt.length > 30000 || options?.thinking) {
-          let result = ''
-          // stop_reason mitschneiden: bei einer leeren Antwort ist er der einzige
-          // Hinweis darauf, WARUM nichts kam (Budget aufgebraucht vs. Verweigerung).
-          // Er kommt im message_delta-Event, nicht in den content_block_deltas.
-          let stopReason: string | null = null
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const stream = anthropic.messages.stream(params as any)
-          for await (const event of stream) {
-            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-              result += event.delta.text
-            } else if (event.type === 'message_delta') {
-              stopReason = event.delta.stop_reason ?? stopReason
-            }
-          }
-          // Thinking-Deltas zaehlen bewusst nicht als Ausgabe (s. Schleife oben) —
-          // eine Antwort, die NUR aus Thinking bestand, ist hier also leer und muss
-          // scheitern statt einen leeren Abschnitt zu liefern.
-          return assertNonEmptyModelOutput(result, `${model} (streaming)`, stopReason)
-        }
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const response = (await anthropic.messages.create(params as any)) as Anthropic.Message
-        for (const block of response.content) {
-          if (block.type === 'text') {
-            return assertNonEmptyModelOutput(block.text, `${model}`, response.stop_reason)
-          }
-        }
-        return assertNonEmptyModelOutput('', `${model} (kein Text-Block)`, response.stop_reason)
-      } catch (err) {
-        const status = err instanceof Anthropic.APIError ? err.status : undefined
-        const isOverload = typeof status === 'number' && status >= 500
-        if (!isOverload || attempt === OVERLOAD_RETRY_DELAYS_MS.length) throw err
-        const delay = OVERLOAD_RETRY_DELAYS_MS[attempt]
-        console.warn(`[Ghostwriter] Anthropic überlastet (Status ${status}), Versuch ${attempt + 2}/${OVERLOAD_RETRY_DELAYS_MS.length + 1} in ${delay}ms`)
-        await new Promise((r) => setTimeout(r, delay))
-      }
-    }
-    // Unerreichbar: die Schleife kehrt in jedem Durchlauf entweder per return
-    // zurueck oder wirft im letzten Versuch. TypeScript kennt das nicht.
-    throw new Error('Anthropic-Aufruf fehlgeschlagen (unerreichter Code-Pfad)')
-  }
-
-  if (resolved?.provider === 'openai') {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
-    const fullPrompt = options?.cacheableUserPrefix
-      ? `${options.cacheableUserPrefix}\n\n${prompt}`
-      : prompt
-    const response = await openai.chat.completions.create({
-      model: resolved.modelId,
-      max_tokens: tokenLimit,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: fullPrompt },
-      ],
-    })
-    scheduleOpenAIUsage(options?.useCase ?? 'ghostwriter', resolved.modelId, response.usage)
-    return response.choices[0]?.message?.content || ''
-  }
-
-  // Fallback: Gemini Flash
-  const fullPrompt = options?.cacheableUserPrefix
-    ? `${options.cacheableUserPrefix}\n\n${prompt}`
-    : prompt
-  const res = await getGoogleGenAI().models.generateContent({
-    model: 'gemini-3.8-flash',
-    contents: fullPrompt,
-    config: { systemInstruction: systemPrompt },
-  })
-  scheduleGoogleUsage(options?.useCase ?? 'ghostwriter', 'gemini-3.8-flash', res.usageMetadata)
-  return res.text ?? ''
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Resumable building blocks (shared by the streaming runner and the job pipeline)
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface SectionContext {
-  cacheableUserPrefix: string
-  companiesPerItem: Map<string, { public: string[]; premarket: string[] }>
-  metadataBlock: string
-  loadedPatterns: LearnedPattern[]
-  recentSections?: EmbeddedRecentSection[]
-}
-
 /**
  * Builds the per-run context shared across every section call: edit-learning
  * patterns/examples, 3-day published section embeddings, the company map, the
- * cacheable user prefix and the metadata block. Extracted from
- * runGhostwriterPipeline so the resumable job pipeline can rebuild the same
- * context on a later cron tick.
+ * cacheable user prefix and the metadata block.
  */
 export async function buildSectionContext(
   items: PipelineItem[],
@@ -1657,116 +954,6 @@ export async function buildSectionContext(
   return { cacheableUserPrefix, companiesPerItem, metadataBlock, loadedPatterns, recentSections }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Bundle dispatch: collapse each bundle_type group (topic/recap) into ONE write
-// unit; every other item stays its own unit. Shared by both call sites so the
-// streaming runner and the resumable job pipeline dispatch identically.
-// ─────────────────────────────────────────────────────────────────────────────
-
-export type BundleWriteUnit =
-  | { kind: 'bundle'; bundleType: BundleType; items: PipelineItem[]; heading: string; takeAngle?: string; retrievalHint?: string }
-  | {
-      kind: 'single'
-      item: PipelineItem
-      heading: string
-      takeAngle?: string
-      retrievalHint?: string
-      /**
-       * Gesetzt, wenn dieser Abschnitt die EINZELFASSUNG eines Bündels ist —
-       * derselbe Stoff im gewöhnlichen Format, zur Auswahl für den Autor.
-       */
-      alternativeTo?: string
-    }
-
-/**
- * Groups `orderedItems` into write units by each item's `bundle_type`: all
- * `topic` items collapse into one bundle unit, all `recap` items into another,
- * and every untagged item becomes its own single unit. Order is always
- * topic-bundle → recap-bundle → normal singles (matches enforceBundleOrdering and
- * is robust even against a fallback plan that never ran the ordering enforcement).
- *
- * Heading/takeAngle/retrievalHint are resolved positionally against
- * `plan.ordering` (the existing invariant both call sites already rely on:
- * `orderedItems[pos]` corresponds to `plan.ordering[pos]`). Grouping keys off the
- * already-dereferenced `PipelineItem.bundle_type`, so it never indexes into
- * `items` and can't go out of bounds.
- */
-export function buildBundleWriteUnits(orderedItems: PipelineItem[], plan: ArticlePlan): BundleWriteUnit[] {
-  const positioned = orderedItems.map((item, pos) => {
-    const key = String(plan.ordering?.[pos])
-    return {
-      item,
-      heading: (plan.headings ?? {})[key] || item.title,
-      takeAngle: (plan.takeAngles ?? {})[key] || undefined,
-      retrievalHint: (plan.retrievalHints ?? {})[key] || undefined,
-    }
-  })
-  // Gruppierung ueber dieselbe Funktion, die auch die Reihenfolge bestimmt —
-  // sonst liefen Reihenfolge und Abschnittsbildung auseinander, und eine
-  // Ueberschrift landete ueber dem Text einer anderen Story.
-  const einheiten = computeBundleUnits(positioned.map((p) => p.item))
-  const gebuendelt = new Set(einheiten.flatMap((u) => u.indices))
-
-  const units: BundleWriteUnit[] = []
-  for (const einheit of einheiten) {
-    const teile = einheit.indices.map((i) => positioned[i - 1]).filter(Boolean)
-    if (teile.length === 0) continue
-    units.push({
-      kind: 'bundle',
-      bundleType: einheit.bundleType,
-      items: teile.map((p) => p.item),
-      // Ueberschrift, Blickwinkel und Recherche-Hinweis kommen vom ERSTEN Item
-      // der Einheit: In Techmemes Reihenfolge ist das die Hauptmeldung.
-      heading: teile[0].heading,
-      takeAngle: teile[0].takeAngle,
-      retrievalHint: teile[0].retrievalHint,
-    })
-
-    // EINZELFASSUNG ZUR AUSWAHL (Betreiber-Vorgabe 2026-08-14): Entscheidet der
-    // Autor sich gegen den grossen Leitartikel, soll dieselbe Meldung im
-    // gewoehnlichen Format bereitstehen. Beide Fassungen stehen im Artikel; er
-    // loescht, was er nicht will.
-    //
-    // NICHT fuer die Nachlese: Sie ist ein Rueckblick, keine Leitmeldung, fuer
-    // die eine Einzelfassung sinnvoll waere. Cover Story, Thema, Deep Dive und
-    // Long Read erhalten jeweils eine alternative Einzelfassung.
-    if (einheit.bundleType !== 'recap') {
-      // Dieselbe Wahl wie beim Quellenblock: die inhaltsstaerkste Quelle traegt
-      // die Meldung am besten allein.
-      const staerkste = teile.reduce((a, b) =>
-        (b.item.content?.length ?? 0) > (a.item.content?.length ?? 0) ? b : a)
-      units.push({
-        kind: 'single',
-        item: staerkste.item,
-        heading: staerkste.heading,
-        takeAngle: staerkste.takeAngle,
-        retrievalHint: staerkste.retrievalHint,
-        alternativeTo: einheit.key,
-      })
-    }
-  }
-  positioned.forEach((p, i) => {
-    if (gebuendelt.has(i + 1)) return
-    units.push({ kind: 'single', item: p.item, heading: p.heading, takeAngle: p.takeAngle, retrievalHint: p.retrievalHint })
-  })
-  return units
-}
-
-/** Union of relevant companies across a bundle unit's items. */
-function unionRelevantCompanies(
-  items: PipelineItem[],
-  companiesPerItem: Map<string, { public: string[]; premarket: string[] }>,
-): { public: string[]; premarket: string[] } {
-  const pub = new Set<string>()
-  const pre = new Set<string>()
-  for (const it of items) {
-    const c = companiesPerItem.get(it.id) || { public: [], premarket: [] }
-    c.public.forEach((x) => pub.add(x))
-    c.premarket.forEach((x) => pre.add(x))
-  }
-  return { public: [...pub], premarket: [...pre] }
-}
-
 /** Writes one write unit — a bundle group (N sources → 1 section) or a single item. */
 function writeUnit(
   unit: BundleWriteUnit,
@@ -1796,26 +983,10 @@ function writeUnit(
   })
 }
 
-export interface WriteBatchResult {
-  sections: string[]   // NUR die in DIESEM Aufruf geschriebenen, in Reihenfolge
-  nextCursor: number
-  done: boolean
-}
+const SECTION_WRITE_TIMEOUT_MS = 100_000
+const SECTION_PROOFREAD_TIMEOUT_MS = 45_000
+const DEDUP_BUDGET_MS = 180_000
 
-/**
- * Writes ordered sections starting at `cursor`, in batches of `concurrency` (6),
- * until the wall-clock budget (`budgetMs` since `startedAt`) is exhausted after a
- * completed batch. The remaining sections resume on the next cron tick. Used by
- * the resumable job pipeline; the streaming runner keeps its own progressive
- * worker loop.
- */
-// Per-phase hard limits so a single resumable tick never approaches the 300s
-// Vercel function cap (a batch waits for its slowest section via Promise.all).
-const SECTION_WRITE_TIMEOUT_MS = 100_000     // hung/slow section → placeholder
-const SECTION_PROOFREAD_TIMEOUT_MS = 45_000  // proofread is best-effort per section
-const DEDUP_BUDGET_MS = 180_000              // whole-text dedup is best-effort
-
-/** Resolves to the promise's value, or `fallback` if it doesn't settle within ms. */
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<T>(resolve => { timer = setTimeout(() => resolve(fallback), ms) })
