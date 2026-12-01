@@ -181,34 +181,3 @@ export async function DELETE(request: NextRequest) {
 
   return NextResponse.json({ success: true })
 }
-
-// Helper to get active prompt with settings (used by image generator)
-export interface ActiveImagePromptSettings {
-  promptText: string
-  enableDithering: boolean
-  ditheringGain: number
-  ditheringCoarseness: number
-  imageScale: number
-}
-
-export async function getActiveImagePrompt(): Promise<string> {
-  const settings = await getActiveImagePromptSettings()
-  return settings.promptText
-}
-
-export async function getActiveImagePromptSettings(): Promise<ActiveImagePromptSettings> {
-  const supabase = createAdminClient()
-  const { data } = await supabase
-    .from('image_prompts')
-    .select('prompt_text, enable_dithering, dithering_gain, dithering_coarseness, image_scale')
-    .eq('is_active', true)
-    .single()
-
-  return {
-    promptText: data?.prompt_text || DEFAULT_PROMPT,
-    enableDithering: data?.enable_dithering ?? false,
-    ditheringGain: data?.dithering_gain ?? 1.0,
-    ditheringCoarseness: data?.dithering_coarseness ?? 1,
-    imageScale: data?.image_scale ?? 1.0,
-  }
-}

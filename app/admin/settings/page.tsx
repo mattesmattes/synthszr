@@ -117,7 +117,7 @@ const USE_CASE_GROUPS: Array<{ title: string; useCases: string[] }> = [
   },
   {
     title: 'Rankings (Synthszr Charts)',
-    useCases: ['ranking_extract', 'ranking_attribution_qa', 'ranking_validity_qa', 'ranking_categorize', 'ranking_enrich', 'ranking_research', 'ranking_distill'],
+    useCases: ['ranking_extract', 'ranking_attribution_qa', 'ranking_validity_qa', 'ranking_categorize', 'ranking_research'],
   },
   {
     title: 'Fachbegriff-Lexikon',

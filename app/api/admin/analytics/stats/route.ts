@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchDailyCounts } from '@/lib/analytics/daily-counts'
+import { isGlossaryPath } from '@/lib/analytics/glossary-path'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
 
@@ -14,19 +15,6 @@ const PERIOD_CONFIG: Record<Period, { lookbackMs: number; granularity: Granulari
 }
 
 const BERLIN_TZ = 'Europe/Berlin'
-
-// Page-View unter den Synthszr Charts (/[lang]/rankings…). Matcht /de/rankings,
-// /en/rankings/google-gemini-3-5 usw., aber nicht z.B. /de/xrankings.
-// Page-View im Lexikon (/[lang]/glossary…). Matcht die Übersicht und die
-// Begriffsseiten in jeder Sprache, aber nicht /de/xglossary oder /de/glossaryx.
-//
-// `/admin/` ist ausgenommen: /admin/glossary ist das Redaktionswerkzeug, keine
-// Leser-Nutzung — sonst schriebe sich der Betreiber selbst in die Zahlen.
-// Der Rankings-Filter braucht diese Ausnahme nicht, weil es unter /admin keine
-// Rankings-Ansicht gibt.
-export function isGlossaryPath(path: string | null | undefined): boolean {
-  return !!path && !path.startsWith('/admin/') && /\/glossary(\/|$)/.test(path)
-}
 
 // Returns "YYYY-MM-DD" string in Europe/Berlin local time
 function toBerlinDateStr(d: Date): string {

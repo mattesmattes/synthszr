@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
+import { glossarySlugFromPath } from '@/lib/analytics/glossary-path'
 
 type Period = '7d' | '30d' | '90d' | '1y'
 
@@ -13,33 +14,6 @@ const LOOKBACK_MS: Record<Period, number> = {
 
 /** Wie viele Begriffe die Liste zeigt (Betreiber-Vorgabe 2026-08-08). */
 const TOP_N = 40
-
-/**
- * Zieht den Begriffs-Slug aus einem Page-View-Pfad — oder `null`, wenn der Pfad
- * keine Begriffsseite ist.
- *
- * SPRACHUNABHAENGIG, und das ist der Kern: derselbe Begriff wird unter /de, /en
- * und /fr aufgerufen (in Prod alle drei belegt). Wuerde man nach PFAD statt nach
- * Slug gruppieren, stuende ein Begriff dreimal in der Liste, jeder Eintrag mit
- * einem Bruchteil seiner echten Zahl — eine Top-40 waere dann keine.
- *
- * Die Uebersichtsseite (/de/glossary) liefert `null`: sie ist kein Begriff und
- * wuerde die Rangliste mit ihrem Sammelverkehr anfuehren. Sie steckt bereits in
- * der Gesamtzahl auf der Statistik-Seite.
- *
- * `/admin/` ist ausgenommen, gleiche Begruendung wie bei isGlossaryPath in
- * app/api/admin/analytics/stats/route.ts: /admin/glossary ist das
- * Redaktionswerkzeug, keine Leser-Nutzung.
- */
-export function glossarySlugFromPath(path: string | null | undefined): string | null {
-  if (!path || path.startsWith('/admin/')) return null
-  // Query und Fragment abschneiden: /de/glossary/token?utm_source=nl und
-  // /de/glossary/token#definition sind derselbe Begriff. Newsletter-Links
-  // tragen regelmaessig utm-Parameter.
-  const clean = path.split(/[?#]/)[0]
-  const m = clean.match(/\/glossary\/([^/]+)\/?$/)
-  return m ? m[1] : null
-}
 
 /**
  * Meistgelesene Lexikonbegriffe im gewaehlten Zeitraum.

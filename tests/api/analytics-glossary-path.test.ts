@@ -11,7 +11,7 @@
  * unter /glossary, verteilt über alle Sprachpräfixe (/de, /en, /fr …).
  */
 import { describe, expect, it } from 'vitest'
-import { isGlossaryPath } from '@/app/api/admin/analytics/stats/route'
+import { isGlossaryPath } from '@/lib/analytics/glossary-path'
 
 describe('isGlossaryPath', () => {
   it('erkennt die Lexikon-Übersicht in jeder Sprache', () => {

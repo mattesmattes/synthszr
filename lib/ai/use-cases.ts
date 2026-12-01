@@ -40,9 +40,7 @@ export type UseCase =
   | 'search_rerank'
   | 'techmeme_relevance'
   | 'ranking_categorize'
-  | 'ranking_enrich'
   | 'ranking_research'
-  | 'ranking_distill'
   | 'podcast_modes'
   | 'podcast_show_notes'
   | 'podcast_intermezzo'
@@ -254,22 +252,10 @@ export const USE_CASE_DEFINITIONS: Record<UseCase, UseCaseInfo> = {
     defaultModel: 'claude-haiku-4-5-20251001',
     allowedProviders: ['anthropic'],
   },
-  ranking_enrich: {
-    label: 'Rankings — Merkmal-Anreicherung',
-    description: 'Sentiment und Vergleichsmerkmale aus Belegstellen eines Produkts extrahieren',
-    defaultModel: 'claude-haiku-4-5-20251001',
-    allowedProviders: ['anthropic'],
-  },
   ranking_research: {
     label: 'Rankings — Produkt-Recherche',
     description: 'Produktbeschreibung und Hintergrund fuer die Produktseite recherchieren',
     defaultModel: 'claude-sonnet-5',
-    allowedProviders: ['anthropic'],
-  },
-  ranking_distill: {
-    label: 'Rankings — Dimensionen-Destillation',
-    description: 'Die 5-8 wichtigsten Vergleichsdimensionen einer Kategorie aus den Produktbelegen destillieren',
-    defaultModel: 'claude-haiku-4-5-20251001',
     allowedProviders: ['anthropic'],
   },
   podcast_modes: {

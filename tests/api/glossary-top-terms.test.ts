@@ -11,7 +11,7 @@
  * erzeugt eine plausibel aussehende, falsche Rangliste.
  */
 import { describe, expect, it } from 'vitest'
-import { glossarySlugFromPath } from '@/app/api/admin/stats/glossary-top/route'
+import { glossarySlugFromPath } from '@/lib/analytics/glossary-path'
 
 describe('glossarySlugFromPath', () => {
   it('zieht den Slug aus einer Begriffsseite', () => {
