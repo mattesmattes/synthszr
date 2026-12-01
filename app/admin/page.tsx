@@ -27,7 +27,6 @@ import {
   Bot,
   Brain,
   FlaskConical,
-  RefreshCw,
   ShieldCheck,
   ShieldAlert,
   ListPlus,
@@ -66,8 +65,6 @@ import {
 } from '@/components/ui/select'
 import { AdminStatusStrip } from '@/components/admin/admin-status-strip'
 import { TiptapEditor } from '@/components/tiptap-editor'
-import { TiptapRenderer } from '@/components/tiptap-renderer'
-import { PostImageGallery } from '@/components/post-image-gallery'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { verifyContentUrls } from '@/lib/utils/url-verifier'
 import { applySectionResult } from '@/lib/enrich/sections'
@@ -80,86 +77,17 @@ import {
   MULTI_SELECT_ROW_CLASS,
 } from '@/components/admin/multi-select'
 import { runBatched } from '@/lib/admin/run-batched'
-
-interface CombinedPost {
-  id: string
-  title: string
-  slug: string
-  excerpt: string | null
-  content: Record<string, unknown>
-  category: string
-  status: 'draft' | 'published' | 'archived'
-  created_at: string
-  source: 'manual' | 'ai'
-  word_count?: number | null
-  ai_model?: string | null
-  urlsClean?: boolean
-  urlIssueCount?: number
-}
-
-const AI_MODEL_LABELS: Record<string, { label: string; color: string }> = {
-  // Short names (legacy)
-  'claude-opus-4': { label: 'Claude Opus 4', color: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' },
-  'claude-sonnet-4': { label: 'Claude Sonnet 4', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-  'gemini-2.5-pro': { label: 'Gemini 2.5 Pro', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
-  'gemini-2.0-flash': { label: 'Gemini 2.0 Flash', color: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200' },
-  'gpt-5.2': { label: 'GPT-5.2', color: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200' },
-  'gpt-5.2-mini': { label: 'GPT-5.2 Mini', color: 'bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
-  // Full provider IDs (from settings)
-  'claude-opus-4-20250514': { label: 'Claude Opus 4', color: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' },
-  'claude-sonnet-4-20250514': { label: 'Claude Sonnet 4', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-  'claude-haiku-4-5-20251001': { label: 'Claude Haiku 4.5', color: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900 dark:text-indigo-200' },
-  // Variant IDs (from external tools)
-  'claude-opus-4-6': { label: 'Claude Opus 4.6', color: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' },
-  'claude-sonnet-4-6': { label: 'Claude Sonnet 4.6', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
-}
-
-/** Resolve ai_model string to a badge label via exact or prefix match */
-function getModelBadge(aiModel: string): { label: string; color: string } {
-  if (AI_MODEL_LABELS[aiModel]) return AI_MODEL_LABELS[aiModel]
-  for (const [key, value] of Object.entries(AI_MODEL_LABELS)) {
-    if (aiModel.startsWith(key) || key.startsWith(aiModel)) return value
-  }
-  // Provider-based color for any new model variant
-  if (aiModel.startsWith('claude')) return { label: aiModel, color: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' }
-  if (aiModel.startsWith('gpt')) return { label: aiModel, color: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200' }
-  if (aiModel.startsWith('gemini')) return { label: aiModel, color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' }
-  return { label: aiModel, color: 'bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200' }
-}
-
-const CATEGORIES = ['AI & Tech', 'Marketing', 'Design', 'Business', 'Code', 'Synthese', 'general']
-
-// Extract plain text from TipTap JSON for preview
-function extractTextPreview(content: Record<string, unknown>, maxLength = 200): string {
-  const extractText = (node: Record<string, unknown>): string => {
-    if (node.text) return node.text as string
-    if (node.content && Array.isArray(node.content)) {
-      return node.content.map(extractText).join(' ')
-    }
-    return ''
-  }
-  const text = extractText(content).replace(/\s+/g, ' ').trim()
-  return text.length > maxLength ? text.slice(0, maxLength) + '...' : text
-}
-
-// Generate slug from title
-function generateSlug(title: string): string {
-  return title
-    .toLowerCase()
-    .replace(/ä/g, 'ae')
-    .replace(/ö/g, 'oe')
-    .replace(/ü/g, 'ue')
-    .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 80)
-}
-
-// Count words in TipTap content
-function countWords(content: Record<string, unknown>): number {
-  const text = extractTextPreview(content, 100000)
-  return text.split(/\s+/).filter(Boolean).length
-}
+import {
+  CATEGORIES,
+  countWords,
+  extractTextPreview,
+  generateSlug,
+  getModelBadge,
+  type ArticleThumbnailItem,
+  type CombinedPost,
+} from '@/components/admin/posts/helpers'
+import { ViewPostDialog } from '@/components/admin/posts/view-post-dialog'
+import { EditPostImagesTab } from '@/components/admin/posts/edit-post-images-tab'
 
 export default function AdminPage() {
   const confirmDialog = useConfirm()
@@ -198,7 +126,7 @@ export default function AdminPage() {
   const [enrichError, setEnrichError] = useState<string | null>(null)
 
   // Article thumbnails state
-  const [articleThumbnails, setArticleThumbnails] = useState<Array<{ id: string; article_index: number; generation_status: string; image_url?: string; source_text?: string; generation_model?: string }>>([])
+  const [articleThumbnails, setArticleThumbnails] = useState<ArticleThumbnailItem[]>([])
   const [articleCount, setArticleCount] = useState(0)
   const [generatingThumbnails, setGeneratingThumbnails] = useState(false)
   const [regeneratingThumbnailIndex, setRegeneratingThumbnailIndex] = useState<number | null>(null)
@@ -1151,41 +1079,11 @@ export default function AdminPage() {
       )}
 
       {/* View Dialog */}
-      <Dialog open={!!viewingPost} onOpenChange={() => setViewingPost(null)}>
-        <DialogContent className="w-[90vw] max-w-[90vw] sm:max-w-[90vw] max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {viewingPost?.title}
-              {viewingPost?.source === 'ai' && (
-                <Badge variant="secondary" className="text-xs gap-1">
-                  <Sparkles className="h-3 w-3" /> AI
-                </Badge>
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {viewingPost?.word_count} Wörter • {viewingPost?.category} • Erstellt am{' '}
-              {viewingPost && new Date(viewingPost.created_at).toLocaleDateString('de-DE')}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="prose prose-sm max-w-none dark:prose-invert">
-            {viewingPost && <TiptapRenderer content={viewingPost.content} />}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setViewingPost(null)}>
-              Schließen
-            </Button>
-            <Button onClick={() => {
-              if (viewingPost) {
-                openEditDialog(viewingPost)
-                setViewingPost(null)
-              }
-            }}>
-              <Edit2 className="h-4 w-4 mr-2" />
-              Bearbeiten
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ViewPostDialog
+        post={viewingPost}
+        onClose={() => setViewingPost(null)}
+        onEdit={openEditDialog}
+      />
 
       {/* Edit Dialog */}
       <Dialog open={!!editingPost} onOpenChange={(open) => { if (!open) tryCloseEditDialog() }}>
@@ -1441,150 +1339,21 @@ export default function AdminPage() {
               </TabsContent>
 
               <TabsContent value="images" className="mt-4">
-                {editingPost?.source === 'ai' ? (
-                  <div className="space-y-6">
-                    {/* Article Thumbnails Section */}
-                    {articleCount > 0 && (
-                      <div className="border rounded-lg p-4 bg-muted/10">
-                        <div className="flex items-center justify-between mb-4">
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-full bg-[#CCFF00] flex items-center justify-center">
-                              <span className="text-xs font-bold text-black">●</span>
-                            </div>
-                            <div>
-                              <h3 className="font-semibold text-sm">Artikel-Thumbnails</h3>
-                              <p className="text-xs text-muted-foreground">
-                                Runde Icons für jede News • {articleThumbnails.filter(t => t.generation_status === 'completed').length} von {articleCount} generiert
-                              </p>
-                              {(lastThumbnailModel || currentImageModel) && (
-                                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5">
-                                  {generatingThumbnails || regeneratingThumbnailIndex !== null
-                                    ? thumbnailProgress
-                                      ? `Generiere ${thumbnailProgress.current + 1}/${thumbnailProgress.total} mit: ${lastThumbnailModel || currentImageModel}…`
-                                      : `Generiere mit: ${lastThumbnailModel || currentImageModel}…`
-                                    : lastThumbnailModel
-                                      ? `Letzte Generierung: ${lastThumbnailModel}`
-                                      : `Modell: ${currentImageModel}`}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {articleThumbnails.filter(t => t.generation_status === 'completed').length > 0 && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => deleteArticleThumbnails(editingPost.id)}
-                                className="gap-1.5 text-destructive hover:text-destructive"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                Löschen
-                              </Button>
-                            )}
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => generateArticleThumbnails(editingPost.id, editForm.content)}
-                              disabled={generatingThumbnails}
-                              className="gap-1.5"
-                            >
-                              {generatingThumbnails ? (
-                                <>
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  Generiere...
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles className="h-3.5 w-3.5" />
-                                  {articleThumbnails.filter(t => t.generation_status === 'completed').length > 0 ? 'Neu generieren' : 'Generieren'}
-                                </>
-                              )}
-                            </Button>
-                          </div>
-                        </div>
-                        {/* Thumbnail Grid with Headlines */}
-                        {articleThumbnails.filter(t => t.generation_status === 'completed').length > 0 ? (
-                          <div className="grid grid-cols-3 gap-4">
-                            {getArticleHeadlines(editForm.content).map((headline, idx) => {
-                              const thumbnail = articleThumbnails.find(t => t.article_index === idx)
-                              const isRegenerating = regeneratingThumbnailIndex === idx
-                              return (
-                                <div key={idx} className="border rounded-lg p-3 bg-background group relative">
-                                  <div className="aspect-square rounded-full overflow-hidden bg-[#CCFF00] mb-3 mx-auto w-24 relative">
-                                    {thumbnail?.image_url ? (
-                                      <img
-                                        src={thumbnail.image_url}
-                                        alt={`Thumbnail ${idx + 1}`}
-                                        className="w-full h-full object-cover"
-                                        style={{ imageRendering: 'pixelated' }}
-                                      />
-                                    ) : (
-                                      <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">
-                                        {thumbnail?.generation_status === 'generating' || isRegenerating ? (
-                                          <Loader2 className="h-4 w-4 animate-spin" />
-                                        ) : '—'}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-center line-clamp-2 text-muted-foreground mb-2">
-                                    {headline.slice(0, 80)}{headline.length > 80 ? '...' : ''}
-                                  </p>
-                                  {thumbnail?.generation_model && (
-                                    <p className="text-[10px] text-center text-muted-foreground/70 font-mono mb-2 truncate" title={thumbnail.generation_model}>
-                                      {thumbnail.generation_model}
-                                    </p>
-                                  )}
-                                  {/* Regenerate button - always visible */}
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="w-full h-7 text-xs"
-                                    disabled={isRegenerating || generatingThumbnails}
-                                    onClick={() => regenerateSingleThumbnail(editingPost!.id, idx, headline)}
-                                  >
-                                    {isRegenerating ? (
-                                      <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                                    ) : (
-                                      <RefreshCw className="h-3 w-3 mr-1" />
-                                    )}
-                                    {thumbnail?.image_url ? 'Neu' : 'Generieren'}
-                                  </Button>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        ) : (
-                          <div className="text-center py-6 text-muted-foreground text-sm border border-dashed rounded-lg">
-                            Noch keine Thumbnails generiert
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Cover Images Section */}
-                    <div className="border rounded-lg p-4 bg-muted/10">
-                      <div className="flex items-center gap-2 mb-4">
-                        <div className="w-8 h-8 rounded bg-[#CCFF00] flex items-center justify-center">
-                          <span className="text-xs font-bold text-black">▢</span>
-                        </div>
-                        <div>
-                          <h3 className="font-semibold text-sm">Cover-Bilder</h3>
-                          <p className="text-xs text-muted-foreground">Rechteckige Bilder für Artikelvorschau</p>
-                        </div>
-                      </div>
-                      <PostImageGallery postId={editingPost.id} />
-                      <div className="mt-3">
-                        <GenerateImagesButton postId={editingPost.id} currentImageModel={currentImageModel} />
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-center py-12 text-muted-foreground">
-                    <p>Bildergalerie nur für AI-generierte Artikel verfügbar</p>
-                  </div>
-                )}
+                <EditPostImagesTab
+                  post={editingPost}
+                  content={editForm.content}
+                  articleCount={articleCount}
+                  articleThumbnails={articleThumbnails}
+                  generatingThumbnails={generatingThumbnails}
+                  regeneratingThumbnailIndex={regeneratingThumbnailIndex}
+                  thumbnailProgress={thumbnailProgress}
+                  lastThumbnailModel={lastThumbnailModel}
+                  currentImageModel={currentImageModel}
+                  getArticleHeadlines={getArticleHeadlines}
+                  onDeleteThumbnails={deleteArticleThumbnails}
+                  onGenerateThumbnails={generateArticleThumbnails}
+                  onRegenerateSingleThumbnail={regenerateSingleThumbnail}
+                />
               </TabsContent>
             </Tabs>
           </div>
@@ -1662,191 +1431,6 @@ export default function AdminPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </div>
-  )
-}
-
-// Component to manually trigger image generation for a post
-function GenerateImagesButton({ postId, currentImageModel }: { postId: string; currentImageModel: string | null }) {
-  const [generating, setGenerating] = useState(false)
-
-  async function generateImages() {
-    setGenerating(true)
-    try {
-      // Get the post content
-      const postRes = await fetch(
-        `/api/admin/generated-posts?id=${postId}&select=${encodeURIComponent('content')}`,
-        { credentials: 'include' }
-      )
-      const post = postRes.ok ? await postRes.json() : null
-
-      if (!post?.content) {
-        toast.error('Kein Post-Inhalt gefunden.')
-        return
-      }
-
-      // Parse TipTap content to extract text with headings
-      let textContent = ''
-      const extractedSections: Array<{ title: string; content: string }> = []
-
-      try {
-        const content = typeof post.content === 'string' ? JSON.parse(post.content) : post.content
-
-        // Extract text with structure awareness
-        let currentHeading = ''
-        let currentContent = ''
-
-        const processNode = (node: Record<string, unknown>) => {
-          if (node.type === 'heading') {
-            // Save previous section if exists
-            if (currentHeading && currentContent.trim().length > 50) {
-              extractedSections.push({ title: currentHeading, content: currentContent.trim() })
-            }
-            // Start new section
-            currentHeading = ''
-            if (node.content && Array.isArray(node.content)) {
-              currentHeading = node.content.map((n: Record<string, unknown>) => n.text || '').join('')
-            }
-            currentContent = ''
-          } else if (node.text) {
-            currentContent += node.text + ' '
-            textContent += node.text + ' '
-          } else if (node.content && Array.isArray(node.content)) {
-            node.content.forEach(processNode)
-            if (node.type === 'paragraph') currentContent += '\n'
-          }
-        }
-
-        processNode(content)
-
-        // Don't forget the last section
-        if (currentHeading && currentContent.trim().length > 50) {
-          extractedSections.push({ title: currentHeading, content: currentContent.trim() })
-        }
-      } catch {
-        toast.error('Fehler beim Parsen des Inhalts.')
-        return
-      }
-
-      // Use extracted sections, or fall back to text splitting
-      let sectionsToProcess: Array<{ title: string; content: string }> = []
-
-      if (extractedSections.length > 0) {
-        sectionsToProcess = extractedSections.slice(0, 3)
-      } else {
-        // Fallback: split by paragraphs
-        const paragraphs = textContent
-          .split(/\n{2,}/)
-          .map(s => s.trim())
-          .filter(s => s.length > 50)
-          .slice(0, 3)
-
-        sectionsToProcess = paragraphs.map((p, i) => ({
-          title: `Abschnitt ${i + 1}`,
-          content: p
-        }))
-      }
-
-      if (sectionsToProcess.length === 0) {
-        toast.warning('Keine ausreichenden Textabschnitte für Bildgenerierung gefunden.')
-        return
-      }
-
-      console.log(`[ImageGen] Found ${sectionsToProcess.length} sections for image generation`)
-
-      // Delete any existing failed/generating images for this post
-      await fetch('/api/admin/post-images', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ postId, statuses: ['pending', 'generating', 'failed'] }),
-      })
-
-      // Trigger image generation from post content sections
-      const response = await fetch('/api/generate-image', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          postId,
-          newsItems: sectionsToProcess.map(s => ({
-            text: `${s.title}\n\n${s.content.slice(0, 2000)}`,
-          })),
-        }),
-      })
-
-      if (response.ok) {
-        // Also trigger article thumbnail generation
-        const content = typeof post.content === 'string' ? JSON.parse(post.content) : post.content
-        const articles: Array<{ index: number; text: string; vote: null }> = []
-        let articleIndex = 0
-
-        const extractH2Headings = (node: Record<string, unknown>) => {
-          if (node.type === 'heading' && (node.attrs as Record<string, unknown>)?.level === 2) {
-            const headingText = (node.content as Array<{ text?: string }>)
-              ?.map(c => c.text || '').join('') || ''
-            const lowerText = headingText.toLowerCase()
-            if (!lowerText.includes('synthszr take') && !lowerText.includes('mattes synthese')) {
-              articles.push({ index: articleIndex++, text: headingText.slice(0, 300), vote: null })
-            }
-          }
-          if (node.content && Array.isArray(node.content)) {
-            node.content.forEach(extractH2Headings)
-          }
-        }
-        extractH2Headings(content)
-
-        if (articles.length > 0) {
-          console.log(`[ImageGen] Triggering ${articles.length} article thumbnails`)
-          fetch('/api/generate-article-thumbnails', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ postId, articles }),
-          }).catch(err => console.error('[Thumbnails] Error:', err))
-        }
-
-        window.location.reload()
-      } else {
-        const error = await response.json()
-        throw new Error(error.error || 'Unbekannter Fehler')
-      }
-    } catch (error) {
-      console.error('Error generating images:', error)
-      toast.error('Fehler: ' + (error instanceof Error ? error.message : 'Unbekannter Fehler'))
-    } finally {
-      setGenerating(false)
-    }
-  }
-
-  return (
-    <div className="border-t pt-4">
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={generateImages}
-        disabled={generating}
-        className="w-full"
-      >
-        {generating ? (
-          <>
-            <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-            Generiere Bilder...
-          </>
-        ) : (
-          <>
-            <ImageIcon className="h-4 w-4 mr-2" />
-            Neue Bilder generieren
-          </>
-        )}
-      </Button>
-      {currentImageModel && (
-        <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-2 text-center">
-          {generating ? `Generiere mit: ${currentImageModel}…` : `Modell: ${currentImageModel}`}
-        </p>
-      )}
-      <p className="text-xs text-muted-foreground mt-2 text-center">
-        Visualisiert bis zu 5 News-Snippets aus dem Blogpost
-      </p>
     </div>
   )
 }

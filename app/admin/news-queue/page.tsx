@@ -12,164 +12,50 @@ import {
   Trash2,
   Play,
   RefreshCw,
-  AlertTriangle,
   Eye,
   PieChart,
   Plus,
-  Calendar,
-  Database,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   Link,
   Sparkles,
   X
 } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { htmlToPlainText } from '@/lib/utils/html-to-text'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
 import { Slider } from '@/components/ui/slider'
 import { filterByTags, isTagRestMode } from '@/lib/news-queue/tag-filter'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { RankingSuggestionsPanel } from '@/components/admin/ranking-suggestions-panel'
 import type { BundleType } from '@/lib/i18n/bundle-labels'
 import { buildStoryBlocks } from '@/lib/news-queue/story-blocks'
 import { applyMultiSelect } from '@/lib/news-queue/multi-select'
-
-const BULK_BUNDLE_PILLS: Array<{ tag: BundleType; label: string; cls: string }> = [
-  { tag: 'cover_story', label: 'Cover Story', cls: 'bg-violet-400 hover:bg-violet-300 text-black border-violet-500' },
-  { tag: 'topic', label: 'Thema des Tages', cls: 'bg-lime-400 hover:bg-lime-300 text-black border-lime-500' },
-  { tag: 'deep_dive', label: 'Deep Dive', cls: 'bg-rose-400 hover:bg-rose-300 text-black border-rose-500' },
-  { tag: 'long_read', label: 'Long Read', cls: 'bg-orange-400 hover:bg-orange-300 text-black border-orange-500' },
-  { tag: 'recap', label: 'Nachlese', cls: 'bg-cyan-400 hover:bg-cyan-300 text-black border-cyan-500' },
-]
-
-interface QueueStats {
-  pending: number
-  selected: number
-  used: number
-  expired: number
-  skipped: number
-  total: number
-}
-
-interface SourceDistribution {
-  source_identifier: string
-  source_display_name: string | null
-  item_count: number
-  pending_count: number
-  selected_count: number
-  used_count: number
-  percentage_of_total: number
-}
-
-interface QueueItem {
-  id: string
-  title: string
-  excerpt: string | null
-  content: string | null
-  source_identifier: string
-  source_display_name: string | null
-  source_url: string | null
-  daily_repo_id: string | null
-  daily_repo: { source_type: string } | null
-  metadata?: Record<string, unknown> | null
-  synthesis_score: number
-  relevance_score: number
-  uniqueness_score: number
-  total_score: number
-  status: string
-  queued_at: string
-  expires_at: string
-  email_received_at: string | null
-  skip_reason: string | null
-  via_ranking?: boolean // true when this selected item came from accepting an AI suggestion
-  bundle_type?: BundleType | null
-}
-
-/**
- * Herkunft eines Eintrags — Grundlage für das Badge in der Zeile UND für den
- * Tag-Filter darüber.
- *
- * Beides aus EINER Quelle, weil es sonst auseinanderläuft: Bis 2026-08-13
- * durchsuchte der Filter nur Titel, Auszug und Quellenname. Ein Filter-Tag
- * „Techmeme" hätte damit null Treffer geliefert, obwohl das Badge daneben
- * sichtbar „Techmeme" sagt — für den Bedienenden schlicht ein kaputter Filter.
- *
- * Techmeme steht nur in `metadata`: In `news_queue` trägt `source_identifier`
- * die Domain des Originalartikels, der Aggregator wird beim Queueing bewusst
- * wegnormalisiert (lib/news-queue/service.ts, AGGREGATOR_EMAILS).
- *
- * Reihenfolge wie bisher: Manuell schlägt alles andere — die Absicht des
- * Bedienenden steht über der automatischen Einordnung.
- */
-function herkunftOf(item: QueueItem): { label: string; cls: string } | null {
-  const meta = item.metadata as { manual?: boolean; techmeme?: boolean } | null | undefined
-  if (meta?.manual === true) {
-    return { label: 'Manual', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' }
-  }
-  if (meta?.techmeme === true) {
-    return { label: 'Techmeme', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400' }
-  }
-  const st = item.daily_repo?.source_type
-  if (!st) return null
-  if (st === 'webcrawl') {
-    return { label: 'Web', cls: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400' }
-  }
-  if (st === 'article') {
-    return { label: 'Art', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' }
-  }
-  if (st === 'newsletter') {
-    return { label: 'NL', cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' }
-  }
-  return { label: st.slice(0, 3).toUpperCase(), cls: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' }
-}
-
-interface BalancedSelection {
-  id: string
-  title: string
-  source_identifier: string
-  source_display_name: string | null
-  total_score: number
-  selection_rank: number
-}
-
-interface SynthesisCandidateItem {
-  id: string
-  source_item_id: string
-  title: string
-  source_email: string | null
-  source_url: string | null
-  newsletter_date: string | null
-  originality_score: number
-  relevance_score: number
-  synthesis_type: string
-  reasoning: string | null
-  digest_id: string
-  created_at: string
-}
-
-const PAGE_SIZE = 100
-
-// Truncate title to prevent UI breakage from long titles
-const truncateTitle = (title: string, maxLength: number = 130) =>
-  title.length > maxLength ? title.slice(0, maxLength) + '...' : title
+import {
+  BULK_BUNDLE_PILLS,
+  PAGE_SIZE,
+  herkunftOf,
+  truncateTitle,
+  type BackfillResult,
+  type BalancedSelection,
+  type EmbeddingStatus,
+  type FilterTag,
+  type QueueItem,
+  type QueueStats,
+  type SourceDistribution,
+  type SynthesisCandidateItem,
+} from '@/components/admin/news-queue/types'
+import { SourceEmbeddingsPanel } from '@/components/admin/news-queue/source-embeddings-panel'
+import { ViewItemDialog } from '@/components/admin/news-queue/view-item-dialog'
+import {
+  AddFilterTagDialog,
+  BalancedSelectionDialog,
+  DeselectConfirmDialog,
+  ImportCandidatesDialog,
+  ManualAddDialog,
+} from '@/components/admin/news-queue/queue-dialogs'
 
 export default function NewsQueuePage() {
   const [stats, setStats] = useState<QueueStats | null>(null)
@@ -218,7 +104,6 @@ export default function NewsQueuePage() {
   const manualUrlRef = useRef<HTMLInputElement>(null)
 
   // Filter tags
-  interface FilterTag { id: string; label: string; color: string; sort_order: number }
   const [filterTags, setFilterTags] = useState<FilterTag[]>([])
   const [activeTagId, setActiveTagId] = useState<string | null>(null)
   // Schwarze „All"-Pille: hebt den Rest-Modus auf, Pending zeigt alles.
@@ -1261,130 +1146,14 @@ export default function NewsQueuePage() {
       )}
 
       {/* Collapsible Content: Source Distribution & Embeddings */}
-      <CollapsibleContent className="mb-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Source Distribution */}
-            <Card>
-              <CardHeader className="p-3 pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <PieChart className="h-4 w-4" />
-                  Quellen-Verteilung
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                {distribution.length === 0 ? (
-                  <p className="text-xs text-muted-foreground text-center py-4">
-                    Keine Daten
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    {distribution.map((source) => (
-                      <div key={source.source_identifier}>
-                        <div className="flex items-center justify-between text-xs mb-1">
-                          <span className="truncate max-w-[200px]">
-                            {source.source_display_name || source.source_identifier}
-                          </span>
-                          <span className={`font-mono ${source.percentage_of_total > 30 ? 'text-red-500 font-bold' : ''}`}>
-                            {source.percentage_of_total}%
-                          </span>
-                        </div>
-                        <Progress
-                          value={source.percentage_of_total}
-                          className={`h-2 ${source.percentage_of_total > 30 ? '[&>div]:bg-red-500' : ''}`}
-                        />
-                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
-                          <span>{source.pending_count} pending</span>
-                          <span className="text-blue-500">{source.selected_count} selected</span>
-                          <span className="text-green-500">{source.used_count} used</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {distribution.some(d => d.percentage_of_total > 30) && (
-                  <div className="mt-4 p-2 bg-red-500/10 rounded text-xs text-red-600 flex items-start gap-2">
-                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>Eine oder mehrere Quellen überschreiten das 30%-Limit</span>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Synthese-Embeddings */}
-            <Card>
-              <CardHeader className="p-3 pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Database className="h-4 w-4" />
-                  Synthese-Embeddings
-                </CardTitle>
-                <p className="text-[10px] text-muted-foreground">
-                  Für Synthese-Pipeline benötigt
-                </p>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                {embeddingLoading ? (
-                  <div className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span className="text-xs text-muted-foreground">Lade Status...</span>
-                  </div>
-                ) : embeddingStatus ? (
-                  <div className="space-y-3">
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-muted-foreground">Embeddings vorhanden</span>
-                        <span className="font-medium">{embeddingStatus.withEmbeddings} / {embeddingStatus.total}</span>
-                      </div>
-                      <Progress value={embeddingStatus.percentComplete} className="h-2" />
-                      <div className="flex justify-between text-[10px] text-muted-foreground">
-                        <span>{embeddingStatus.percentComplete}% vollständig</span>
-                        <span>{embeddingStatus.missingEmbeddings} fehlend</span>
-                      </div>
-                    </div>
-
-                    {embeddingStatus.missingEmbeddings > 0 && (
-                      <div className="flex items-center justify-between pt-2 border-t">
-                        <p className="text-xs text-muted-foreground">
-                          {embeddingStatus.missingEmbeddings} fehlend
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="text-xs h-7"
-                          onClick={runBackfill}
-                          disabled={backfillRunning}
-                        >
-                          {backfillRunning ? (
-                            <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                          ) : (
-                            <RefreshCw className="h-3 w-3 mr-1" />
-                          )}
-                          Backfill
-                        </Button>
-                      </div>
-                    )}
-
-                    {backfillResult && (
-                      <div className={`flex items-center gap-2 text-xs ${backfillResult.success ? 'text-green-600' : 'text-red-600'}`}>
-                        {backfillResult.success ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
-                        {backfillResult.message}
-                      </div>
-                    )}
-
-                    {embeddingStatus.missingEmbeddings === 0 && (
-                      <div className="flex items-center gap-2 text-xs text-green-600">
-                        <CheckCircle2 className="h-3 w-3" />
-                        Alle Items haben Embeddings
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Status nicht verfügbar</p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-        </CollapsibleContent>
+      <SourceEmbeddingsPanel
+        distribution={distribution}
+        embeddingLoading={embeddingLoading}
+        embeddingStatus={embeddingStatus}
+        backfillRunning={backfillRunning}
+        backfillResult={backfillResult}
+        onRunBackfill={runBackfill}
+      />
 
       {/* Filter Tags */}
       <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -1965,417 +1734,69 @@ export default function NewsQueuePage() {
           )}
         </div>
 
-      {/* View Item Dialog */}
-      <Dialog open={!!viewingItem} onOpenChange={() => setViewingItem(null)}>
-        {/* Leseansicht im Stil des Quellen-Layers der Synthszr Charts
-            (components/rankings/mention-list.tsx, Betreiber-Wunsch 2026-08-13):
-            Datum · Quelle, große Überschrift, Zitat am gelben Balken, dann
-            Fließtext. Die Scores sind Admin-Information und stehen deshalb
-            dezent am Ende statt als graue Kästen über dem Text. */}
-        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader className="space-y-1">
-            <DialogDescription className="text-xs font-bold text-foreground tabular-nums">
-              {viewingItem && new Date(viewingItem.queued_at).toLocaleDateString('de-DE', {
-                day: 'numeric', month: 'short', year: 'numeric',
-              })}
-              {viewingItem?.source_display_name || viewingItem?.source_identifier
-                ? ` · ${viewingItem.source_display_name || viewingItem.source_identifier}`
-                : ''}
-            </DialogDescription>
-            <DialogTitle className="text-lg font-bold leading-tight">
-              {viewingItem?.title}
-            </DialogTitle>
-          </DialogHeader>
-          {viewingItem && (
-            <div className="space-y-4">
-              {viewingItem.excerpt && (
-                <p className="border-l-2 border-[#CCFF00] pl-3 text-sm font-semibold">
-                  „{viewingItem.excerpt}"
-                </p>
-              )}
-              {viewingItem.content ? (
-                /* Markup rausrechnen: gecrawlte Artikel liegen als
-                   Readability-HTML vor und standen hier bisher roh im Kasten. */
-                <div className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                  {htmlToPlainText(viewingItem.content)}
-                </div>
-              ) : viewingItem.excerpt ? null : loadingContent ? (
-                <div className="p-3 bg-muted/30 rounded text-center text-muted-foreground">
-                  <p className="text-sm">Content wird geladen...</p>
-                </div>
-              ) : (
-                <div className="p-3 bg-muted/30 rounded text-center text-muted-foreground">
-                  <p className="text-sm">Kein Content verfügbar</p>
-                  {viewingItem.source_url && (
-                    <a
-                      href={viewingItem.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline text-xs mt-1 inline-flex items-center gap-1"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                      Quelle öffnen
-                    </a>
-                  )}
-                </div>
-              )}
-              {/* „Zum Original" wie im Charts-Layer: benannter Link statt roher
-                  URL, die ueber die halbe Breite lief. */}
-              {viewingItem.source_url && (viewingItem.content || viewingItem.excerpt) && (
-                <a
-                  href={viewingItem.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-sm font-semibold underline"
-                >
-                  Zum Original <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-              {viewingItem.skip_reason && (
-                <div className="rounded bg-orange-500/10 p-2 text-xs">
-                  <div className="font-medium text-orange-600">Skip-Grund:</div>
-                  <p>{viewingItem.skip_reason}</p>
-                </div>
-              )}
-              {/* Bewertung und Fristen: Admin-Angaben, deshalb klein und ganz
-                  unten — vorher standen sie als graue Kaesten VOR dem Text und
-                  schoben den eigentlichen Inhalt aus dem Blick. */}
-              <div className="border-t pt-3 text-[11px] text-muted-foreground">
-                <div className="font-mono">
-                  Total {viewingItem.total_score.toFixed(1)}
-                  {' · '}Synthesis {viewingItem.synthesis_score.toFixed(1)}
-                  {' · '}Relevance {viewingItem.relevance_score.toFixed(1)}
-                  {' · '}Uniqueness {viewingItem.uniqueness_score.toFixed(1)}
-                </div>
-                <div className="mt-1">
-                  Queued {new Date(viewingItem.queued_at).toLocaleString('de-DE')}
-                  {' · '}Expires {new Date(viewingItem.expires_at).toLocaleString('de-DE')}
-                </div>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <ViewItemDialog
+        item={viewingItem}
+        loadingContent={loadingContent}
+        onClose={() => setViewingItem(null)}
+      />
 
-      {/* Balanced Selection Dialog */}
-      <Dialog open={showBalancedDialog} onOpenChange={setShowBalancedDialog}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-sm">Balancierte Auswahl (Top 10)</DialogTitle>
-            <DialogDescription className="text-xs">
-              Automatisch ausgewählt unter Beachtung des 30%-Limits
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 max-h-[50vh] overflow-y-auto">
-            {balancedSelection.map((item, idx) => (
-              <div key={item.id} className="flex items-center gap-2 p-2 bg-muted/50 rounded text-sm">
-                <span className="font-mono text-muted-foreground w-5">{idx + 1}.</span>
-                <div className="flex-1 min-w-0">
-                  <div className="font-medium truncate">{truncateTitle(item.title)}</div>
-                  <div className="text-xs text-muted-foreground truncate">
-                    {item.source_display_name || item.source_identifier}
-                  </div>
-                </div>
-                <Badge variant="outline" className="text-[10px] font-mono shrink-0">
-                  {item.total_score.toFixed(1)}
-                </Badge>
-              </div>
-            ))}
-          </div>
-          <DialogFooter>
-            <Button
-              size="sm"
-              onClick={async () => {
-                const itemIds = balancedSelection.map(i => i.id)
-                const res = await fetch('/api/admin/news-queue', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ action: 'select', itemIds })
-                })
-                if (res.ok) {
-                  setShowBalancedDialog(false)
-                  fetchData()
-                } else {
-                  const data = await res.json()
-                  toast.error(data.error || 'Fehler bei Auswahl')
-                }
-              }}
-            >
-              Alle auswählen
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <BalancedSelectionDialog
+        open={showBalancedDialog}
+        onOpenChange={setShowBalancedDialog}
+        balancedSelection={balancedSelection}
+        onSuccess={() => fetchData()}
+      />
 
-      {/* Manual Add Dialog */}
-      <Dialog
+      <ManualAddDialog
         open={showManualAddDialog}
-        onOpenChange={(open) => {
-          setShowManualAddDialog(open)
-          // Zähler und Fehler gehören zur Erfassungs-Sitzung, nicht zum Dialog
-          // selbst: beim Schließen zurücksetzen, damit das nächste Öffnen nicht
-          // mit „3 hinzugefügt" von vorhin beginnt.
-          if (!open) {
-            setManualAddedCount(0)
-            setManualError(null)
-          }
+        onOpenChange={setShowManualAddDialog}
+        manualAddedCount={manualAddedCount}
+        manualError={manualError}
+        manualUrlRef={manualUrlRef}
+        manualUrl={manualUrl}
+        setManualUrl={setManualUrl}
+        manualTitle={manualTitle}
+        setManualTitle={setManualTitle}
+        manualText={manualText}
+        setManualText={setManualText}
+        actionLoading={actionLoading}
+        onResetSession={() => {
+          setManualAddedCount(0)
+          setManualError(null)
         }}
-      >
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="text-sm flex items-center gap-2">
-              <Link className="h-4 w-4" />
-              Artikel hinzufügen
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Artikel direkt per URL und Text zur Queue hinzufügen. Das Fenster
-              bleibt nach dem Speichern offen — der nächste Artikel kann sofort
-              eingefügt werden.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            {/* Ersetzt das frühere Bestätigungs-Popup: sichtbar genug, um das
-                Speichern zu quittieren, aber ohne den Ablauf zu unterbrechen. */}
-            {manualAddedCount > 0 && !manualError && (
-              <p className="rounded border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                {manualAddedCount === 1
-                  ? '1 Artikel hinzugefügt.'
-                  : `${manualAddedCount} Artikel hinzugefügt.`}{' '}
-                Bereit für den nächsten.
-              </p>
-            )}
-            {manualError && (
-              <p className="rounded border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                {manualError}
-              </p>
-            )}
-            <div>
-              <label className="text-xs font-medium mb-1 block">URL</label>
-              <input
-                ref={manualUrlRef}
-                type="url"
-                value={manualUrl}
-                onChange={(e) => setManualUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full rounded border px-3 py-2 text-sm bg-background"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium mb-1 block">Titel</label>
-              <input
-                type="text"
-                value={manualTitle}
-                onChange={(e) => setManualTitle(e.target.value)}
-                placeholder="Artikeltitel"
-                className="w-full rounded border px-3 py-2 text-sm bg-background"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium mb-1 block">Text</label>
-              <textarea
-                value={manualText}
-                onChange={(e) => setManualText(e.target.value)}
-                placeholder="Artikelinhalt einfügen..."
-                rows={6}
-                className="w-full rounded border px-3 py-2 text-sm bg-background resize-y"
-              />
-            </div>
-          </div>
-          <DialogFooter className="pt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                setShowManualAddDialog(false)
-                setManualAddedCount(0)
-                setManualError(null)
-              }}
-            >
-              {/* Nach dem ersten Speichern ist „Abbrechen" irreführend — es gibt
-                  nichts mehr abzubrechen, die Artikel sind in der Queue. */}
-              {manualAddedCount > 0 ? 'Fertig' : 'Abbrechen'}
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleManualAdd}
-              disabled={!manualUrl || !manualTitle || !manualText || actionLoading === 'manual-add'}
-            >
-              {actionLoading === 'manual-add' ? (
-                <Loader2 className="h-3 w-3 mr-2 animate-spin" />
-              ) : (
-                <Plus className="h-3 w-3 mr-2" />
-              )}
-              Hinzufügen
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        onManualAdd={handleManualAdd}
+      />
 
-      {/* Import from Synthesis Candidates Dialog */}
-      <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-hidden flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="text-sm flex items-center gap-2">
-              <Database className="h-4 w-4" />
-              Manuell nachimportieren
-            </DialogTitle>
-            <DialogDescription className="text-xs">
-              Items werden automatisch durch die Synthese-Pipeline zur Queue hinzugefügt.
-              Hier kannst du ältere Synthesen nachträglich importieren.
-            </DialogDescription>
-          </DialogHeader>
+      <ImportCandidatesDialog
+        open={showImportDialog}
+        onOpenChange={setShowImportDialog}
+        importDate={importDate}
+        setImportDate={setImportDate}
+        onFetchCandidates={fetchCandidates}
+        loadingCandidates={loadingCandidates}
+        candidateItems={candidateItems}
+        selectedCandidates={selectedCandidates}
+        onSelectAllCandidates={selectAllCandidates}
+        onToggleCandidateSelect={toggleCandidateSelect}
+        actionLoading={actionLoading}
+        onImportToQueue={handleImportToQueue}
+      />
 
-          <div className="flex items-center gap-2 py-2">
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-            <input
-              type="date"
-              value={importDate}
-              onChange={(e) => {
-                setImportDate(e.target.value)
-                fetchCandidates(e.target.value)
-              }}
-              className="rounded border px-2 py-1 text-xs"
-            />
-            <span className="text-xs text-muted-foreground">
-              {candidateItems.length} Kandidaten gefunden
-            </span>
-          </div>
+      <AddFilterTagDialog
+        open={showAddTagDialog}
+        onOpenChange={setShowAddTagDialog}
+        newTagLabel={newTagLabel}
+        setNewTagLabel={setNewTagLabel}
+        tagSaving={tagSaving}
+        onAddTag={handleAddTag}
+      />
 
-          <div className="flex-1 overflow-y-auto border rounded">
-            {loadingCandidates ? (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-              </div>
-            ) : candidateItems.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-                <Database className="h-8 w-8 mb-2 opacity-50" />
-                <p className="text-xs">Keine Synthese-Kandidaten für dieses Datum</p>
-                <p className="text-[10px] mt-1">Wurde die Synthese-Pipeline für diesen Tag ausgeführt?</p>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center gap-2 px-3 py-2 border-b bg-muted/30 sticky top-0">
-                  <input
-                    type="checkbox"
-                    checked={selectedCandidates.size === candidateItems.length && candidateItems.length > 0}
-                    onChange={selectAllCandidates}
-                    className="rounded"
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    Alle auswählen ({selectedCandidates.size}/{candidateItems.length})
-                  </span>
-                </div>
-                <div className="divide-y">
-                  {candidateItems.map((item) => (
-                    <div
-                      key={item.id}
-                      className={`flex items-center gap-2 px-3 py-2 hover:bg-muted/50 transition-colors text-xs ${
-                        selectedCandidates.has(item.id) ? 'bg-primary/5' : ''
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={selectedCandidates.has(item.id)}
-                        onChange={() => toggleCandidateSelect(item.id)}
-                        className="rounded shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium truncate">{truncateTitle(item.title)}</div>
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                          <span className="truncate max-w-[180px]">
-                            {item.source_email || item.source_url || 'Unbekannte Quelle'}
-                          </span>
-                          <Badge variant="outline" className="text-[10px] px-1 py-0 h-[18px]">
-                            {item.synthesis_type}
-                          </Badge>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <Badge variant="secondary" className="text-[10px] px-1 py-0 h-[18px] font-mono" title="Originalität">
-                          O:{item.originality_score}
-                        </Badge>
-                        <Badge variant="secondary" className="text-[10px] px-1 py-0 h-[18px] font-mono" title="Relevanz">
-                          R:{item.relevance_score}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-
-          <DialogFooter className="pt-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setShowImportDialog(false)}
-            >
-              Abbrechen
-            </Button>
-            <Button
-              size="sm"
-              onClick={handleImportToQueue}
-              disabled={selectedCandidates.size === 0 || actionLoading === 'import'}
-            >
-              {actionLoading === 'import' ? (
-                <Loader2 className="h-3 w-3 mr-2 animate-spin" />
-              ) : (
-                <Plus className="h-3 w-3 mr-2" />
-              )}
-              {selectedCandidates.size} Items importieren
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showAddTagDialog} onOpenChange={(open) => { setShowAddTagDialog(open); if (!open) setNewTagLabel('') }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Filter-Tag hinzufügen</DialogTitle>
-            <DialogDescription>
-              Suchbegriff eingeben — filtert Artikel, deren Titel oder Excerpt diesen Begriff enthält.
-            </DialogDescription>
-          </DialogHeader>
-          <input
-            type="text"
-            value={newTagLabel}
-            onChange={(e) => setNewTagLabel(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && newTagLabel.trim()) handleAddTag() }}
-            placeholder="z.B. KI, OpenAI, Anthropic ..."
-            className="w-full px-3 py-2 text-sm border rounded-md bg-background"
-            autoFocus
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAddTagDialog(false)}>
-              Abbrechen
-            </Button>
-            <Button onClick={handleAddTag} disabled={tagSaving || !newTagLabel.trim()}>
-              {tagSaving ? <Loader2 className="h-3 w-3 mr-1 animate-spin" /> : <Plus className="h-3 w-3 mr-1" />}
-              Hinzufügen
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showDeselectConfirm} onOpenChange={setShowDeselectConfirm}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Alle selektierten Items zurücksetzen?</DialogTitle>
-            <DialogDescription>
-              {stats?.selected ?? 0} Items werden von &quot;selected&quot; zurück auf &quot;pending&quot; gesetzt. Diese Aktion kann nicht rückgängig gemacht werden.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowDeselectConfirm(false)}>
-              Abbrechen
-            </Button>
-            <Button variant="destructive" onClick={handleDeselectAll}>
-              Ja, alle deselectieren
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <DeselectConfirmDialog
+        open={showDeselectConfirm}
+        onOpenChange={setShowDeselectConfirm}
+        selectedCount={stats?.selected ?? 0}
+        onConfirm={handleDeselectAll}
+      />
     </div>
     </Collapsible>
   )
