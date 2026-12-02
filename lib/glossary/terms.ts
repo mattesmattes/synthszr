@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { withSharedCache } from '@/lib/cache/shared-cache'
+import { invalidateSharedCacheKeys, withSharedCache } from '@/lib/cache/shared-cache'
 import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies'
 import type { GlossaryMatcherTerm } from '@/lib/glossary/types'
 
@@ -573,4 +573,15 @@ export async function getMatcherTermsShared(lang: string): Promise<GlossaryMatch
     () => getMatcherTerms(lang),
     (v) => v !== null && v.length > 0,
   )
+}
+
+export async function invalidateGlossarySharedCaches(): Promise<void> {
+  resetGlossaryTermsCachesForTests()
+  const keys: string[] = []
+  for (const lang of ['de', 'en']) {
+    keys.push(termListCacheKey(lang, true))
+    keys.push(termListCacheKey(lang, false))
+    keys.push(matcherCacheKey(lang))
+  }
+  await invalidateSharedCacheKeys(keys)
 }

@@ -48,6 +48,10 @@ describe('External Glossary Enqueue API', () => {
   it('canonicalizeExternalTechTerm fixes voice dictation typos cleanly', () => {
     expect(canonicalizeExternalTechTerm('Superbase')).toBe('Supabase')
     expect(canonicalizeExternalTechTerm('Cloud API')).toBe('Claude API')
+    expect(canonicalizeExternalTechTerm('Gemini')).toBe('Gemini API')
+    expect(canonicalizeExternalTechTerm('Google Generative AI')).toBe('Gemini API')
+    expect(canonicalizeExternalTechTerm('Supabase (PostgreSQL)')).toBe('Supabase')
+    expect(canonicalizeExternalTechTerm('Resend (E-Mail)')).toBe('Resend')
     expect(canonicalizeExternalTechTerm('Versal')).toBe('Vercel')
     expect(canonicalizeExternalTechTerm('Redis (Upstash)')).toBe('Upstash Redis')
     expect(canonicalizeExternalTechTerm('<script>x</script>Vitest')).toBe('xVitest')
@@ -125,7 +129,12 @@ describe('External Glossary Enqueue API', () => {
     expect(res.status).toBe(200)
     const json = await res.json()
     expect(json.generatedNow).toEqual([{ name: 'Supabase', slug: 'supabase' }])
-    expect(mockGenerateCandidates).toHaveBeenCalledWith(expect.anything(), 1)
+    expect(mockEnqueueExternalCandidates).toHaveBeenCalledWith(
+      expect.anything(),
+      ['Superbase'],
+      1000,
+    )
+    expect(mockGenerateCandidates).toHaveBeenCalledWith(expect.anything(), 1, ['supabase'])
     expect(mockRevalidatePath).toHaveBeenCalledWith('/de/glossary')
   })
 })
