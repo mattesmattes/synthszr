@@ -48,7 +48,7 @@ export async function GET(request: NextRequest) {
 
   if (status === 'recent') {
     const since = new Date(Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000).toISOString()
-    query = query.gte('created_at', since)
+    query = query.gte('created_at', since).neq('status', 'deleted')
   } else {
     query = query.eq('status', status)
   }

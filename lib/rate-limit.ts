@@ -93,9 +93,9 @@ export async function checkRateLimit(
 /**
  * Get client IP from request headers
  */
-export function getClientIP(request: NextRequest): string {
-  const forwarded = request.headers.get('x-forwarded-for')
-  const realIP = request.headers.get('x-real-ip')
+export function getClientIPFromHeaders(headerSource: Pick<Headers, 'get'>): string {
+  const forwarded = headerSource.get('x-forwarded-for')
+  const realIP = headerSource.get('x-real-ip')
 
   if (forwarded) {
     return forwarded.split(',')[0].trim()
@@ -106,6 +106,10 @@ export function getClientIP(request: NextRequest): string {
   }
 
   return 'anonymous'
+}
+
+export function getClientIP(request: NextRequest): string {
+  return getClientIPFromHeaders(request.headers)
 }
 
 /**
@@ -223,6 +227,30 @@ export const rateLimiters = {
       redis: new Redis(creds),
       limiter: Ratelimit.slidingWindow(20, '1 m'),
       prefix: 'synthszr:admin-write',
+    })
+  },
+
+  // Per-recipient cooldown for referral magic-link emails: 1 request per 10 minutes
+  referralRecipientCooldown: () => {
+    const creds = getUpstashCreds()
+    if (!creds) return null
+
+    return new Ratelimit({
+      redis: new Redis(creds),
+      limiter: Ratelimit.fixedWindow(1, '10 m'),
+      prefix: 'synthszr:referral-recipient-cd',
+    })
+  },
+
+  // Atomic per-recipient cooldown for comment verification emails: 1 request per 10 minutes
+  commentVerifyCooldown: () => {
+    const creds = getUpstashCreds()
+    if (!creds) return null
+
+    return new Ratelimit({
+      redis: new Redis(creds),
+      limiter: Ratelimit.fixedWindow(1, '10 m'),
+      prefix: 'synthszr:comment-verify-cd',
     })
   },
 }

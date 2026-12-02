@@ -113,6 +113,27 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Validate optional name BEFORE querying existing subscribers (#26):
+    // otherwise DB-invalid values (e.g. NUL bytes or control chars) would return 202
+    // for existing subscribers and 500 for unknown emails, creating a membership oracle.
+    let cleanName: string | null = null
+    if (name !== undefined && name !== null) {
+      if (typeof name !== 'string' || /[\x00-\x1F\x7F]/.test(name)) {
+        return NextResponse.json(
+          { error: 'Invalid name' },
+          { status: 400 }
+        )
+      }
+      const trimmedName = name.trim()
+      if (trimmedName.length > 120) {
+        return NextResponse.json(
+          { error: 'Invalid name' },
+          { status: 400 }
+        )
+      }
+      cleanName = trimmedName || null
+    }
+
     // Per-email cooldown against confirmation-mail bombing across rotated IPs.
     // Returns the same 202 accepted response to avoid turning this into an oracle.
     const normalizedEmail = email.trim().toLowerCase()
@@ -178,7 +199,7 @@ export async function POST(request: NextRequest) {
       .from('subscribers')
       .insert({
         email: normalizedEmail,
-        name: typeof name === 'string' ? name : null,
+        name: cleanName,
         status: 'pending',
         confirmation_sent_at: new Date().toISOString(),
         preferences: { language: langStr },

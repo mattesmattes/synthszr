@@ -1,4 +1,5 @@
 import { google, gmail_v1 } from 'googleapis'
+import { extractEmailAddress, isValidSenderEmail } from '@/lib/security/ingestion-allowlist'
 import { getAuthenticatedClient } from './oauth'
 
 export interface EmailMessage {
@@ -57,14 +58,29 @@ export class GmailClient {
       dateFilter += ` before:${dateStr}`
     }
 
+    const validSenderEmails = Array.from(
+      new Set(
+        senderEmails
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => {
+            if (isValidSenderEmail(e)) return true
+            console.warn(`[Gmail] Skipping invalid sender address in batch query: ${JSON.stringify(e)}`)
+            return false
+          })
+      )
+    )
+    if (validSenderEmails.length === 0) {
+      return []
+    }
+
     console.log(`[Gmail] ========== FETCH START ==========`)
-    console.log(`[Gmail] Searching ${senderEmails.length} senders, afterDate: ${afterDate?.toISOString()}, beforeDate: ${beforeDate?.toISOString()}`)
-    console.log(`[Gmail] Sample senders: ${senderEmails.slice(0, 10).join(', ')}${senderEmails.length > 10 ? '...' : ''}`)
+    console.log(`[Gmail] Searching ${validSenderEmails.length} senders, afterDate: ${afterDate?.toISOString()}, beforeDate: ${beforeDate?.toISOString()}`)
+    console.log(`[Gmail] Sample senders: ${validSenderEmails.slice(0, 10).join(', ')}${validSenderEmails.length > 10 ? '...' : ''}`)
 
     // Split into batches if needed
     const batches: string[][] = []
-    for (let i = 0; i < senderEmails.length; i += BATCH_SIZE) {
-      batches.push(senderEmails.slice(i, i + BATCH_SIZE))
+    for (let i = 0; i < validSenderEmails.length; i += BATCH_SIZE) {
+      batches.push(validSenderEmails.slice(i, i + BATCH_SIZE))
     }
 
     console.log(`[Gmail] Split into ${batches.length} batches of max ${BATCH_SIZE} senders each`)
@@ -142,16 +158,13 @@ export class GmailClient {
     }
 
     // Log which senders were actually found
-    const foundSenders = new Set(emails.map(e => {
-      const match = e.from.match(/<([^>]+)>/)
-      return match ? match[1].toLowerCase() : e.from.toLowerCase()
-    }))
+    const foundSenders = new Set(emails.map(e => extractEmailAddress(e.from) ?? e.from.toLowerCase()))
     console.log(`[Gmail] ========== FETCH COMPLETE ==========`)
     console.log(`[Gmail] Fetched ${emails.length} full emails from ${foundSenders.size} unique senders`)
     console.log(`[Gmail] Found senders: ${Array.from(foundSenders).slice(0, 15).join(', ')}${foundSenders.size > 15 ? '...' : ''}`)
 
     // Check which registered senders were NOT found
-    const missingSenders = senderEmails.filter(s => !foundSenders.has(s.toLowerCase()))
+    const missingSenders = validSenderEmails.filter(s => !foundSenders.has(s))
     if (missingSenders.length > 0) {
       console.log(`[Gmail] WARNING: ${missingSenders.length}/${senderEmails.length} registered senders had NO emails in results`)
       console.log(`[Gmail] Missing senders sample: ${missingSenders.slice(0, 10).join(', ')}${missingSenders.length > 10 ? '...' : ''}`)
@@ -171,6 +184,12 @@ export class GmailClient {
     maxResults: number = 5,
     afterDate?: Date
   ): Promise<EmailMessage[]> {
+    const cleanSender = senderEmail.trim().toLowerCase()
+    if (!isValidSenderEmail(cleanSender)) {
+      console.warn(`[Gmail] Rejecting invalid single sender address: ${JSON.stringify(senderEmail)}`)
+      return []
+    }
+
     let dateFilter = ''
     if (afterDate) {
       const dateStr = afterDate.toISOString().split('T')[0].replace(/-/g, '/')
@@ -178,7 +197,7 @@ export class GmailClient {
     }
 
     // Simple, targeted query for a single sender
-    const query = `from:${senderEmail}${dateFilter}`
+    const query = `from:${cleanSender}${dateFilter}`
 
     console.log(`[Gmail] Single-sender fetch for: ${senderEmail}`)
 
@@ -344,19 +363,38 @@ export class GmailClient {
    * Used for importing emails with specific subject tags like "+dailyrepo"
    */
   async fetchEmailsBySubject(
-    senderEmail: string | null,
+    senderEmail: string | string[] | null,
     subjectContains: string,
     maxResults: number = 50,
     hoursBack: number = 24
   ): Promise<EmailMessage[]> {
-    // Build query: optionally filter by sender, always filter by subject
+    // Build query: optionally filter by allowlisted sender(s), always filter by subject
     // Gmail search: subject:"text" matches subjects containing "text"
     const afterDate = new Date(Date.now() - hoursBack * 60 * 60 * 1000)
     const dateStr = afterDate.toISOString().split('T')[0].replace(/-/g, '/')
 
+    let fromFilter = ''
+    if (Array.isArray(senderEmail)) {
+      const valid = Array.from(
+        new Set(senderEmail.map((s) => s.trim().toLowerCase()).filter(isValidSenderEmail))
+      )
+      if (valid.length === 0) {
+        console.warn('[Gmail] fetchEmailsBySubject: empty or invalid sender allowlist, failing closed')
+        return []
+      }
+      fromFilter = `(${valid.map((s) => `from:${s}`).join(' OR ')}) `
+    } else if (typeof senderEmail === 'string') {
+      const clean = senderEmail.trim().toLowerCase()
+      if (!isValidSenderEmail(clean)) {
+        console.warn(`[Gmail] fetchEmailsBySubject: invalid sender address ${JSON.stringify(senderEmail)}`)
+        return []
+      }
+      fromFilter = `from:${clean} `
+    }
+
     // Inside quoted subject searches, + is treated as a literal character by Gmail
-    const fromFilter = senderEmail ? `from:${senderEmail} ` : ''
-    const query = `${fromFilter}subject:"${subjectContains}" after:${dateStr}`
+    const safeSubject = subjectContains.replace(/["\r\n]/g, '')
+    const query = `${fromFilter}subject:"${safeSubject}" after:${dateStr}`
 
     console.log('[Gmail] Fetching emails by subject with query:', query)
 

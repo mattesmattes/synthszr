@@ -19,9 +19,17 @@
 import { createHash, randomBytes } from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 
-// 'comment' seit 2026-08-09: Magic-Link zur Kommentar-Verifizierung und
-// Kommentar-Ausweis in Newsletter-Links (mehrfach nutzbar, 7 Tage TTL).
-export type SubscriberTokenPurpose = 'confirm' | 'preferences' | 'unsubscribe' | 'referral' | 'comment'
+// 'comment' seit 2026-08-09: Kommentar-Ausweis in Newsletter-Links (?ct=, 7 Tage TTL).
+// 'comment_verify': ausschließlich für die Bestätigung geparkter Web-Kommentare
+// über /api/comments/verify, damit 7-Tage-?ct=-Links nicht in 90-Tage-Sessions
+// umgetauscht werden können (#25).
+export type SubscriberTokenPurpose =
+  | 'confirm'
+  | 'preferences'
+  | 'unsubscribe'
+  | 'referral'
+  | 'comment'
+  | 'comment_verify'
 
 export interface SubscriberTokenRow {
   subscriber_id: string

@@ -366,7 +366,7 @@ export function sanitizeContentUrls(content: string | null | undefined): string 
 
   // Match markdown links: [text](url) and raw URLs: https://...
   const markdownLinkRegex = /\[([^\]]*)\]\(([^)]+)\)/g
-  const rawUrlRegex = /(https?:\/\/[^\s<>\[\]"']+)/g
+  const rawUrlRegex = /https?:\/\/[^\s<>\[\]"']+/g
 
   let result = content
 
@@ -385,12 +385,11 @@ export function sanitizeContentUrls(content: string | null | undefined): string 
     return match
   })
 
-  // Then, handle raw URLs (not in markdown format)
-  result = result.replace(rawUrlRegex, (url) => {
+  // Then, handle raw URLs (not in markdown format).
+  // Use the callback `offset` directly (O(N)) rather than `result.indexOf(url)` (O(N^2)).
+  result = result.replace(rawUrlRegex, (url, offset: number, str: string) => {
     // Skip if this URL is part of a markdown link (already handled)
-    // Check if preceded by ]( which indicates markdown link
-    const urlIndex = result.indexOf(url)
-    if (urlIndex > 1 && result.slice(urlIndex - 2, urlIndex) === '](') {
+    if (offset >= 2 && str.slice(offset - 2, offset) === '](') {
       return url // Skip, already handled
     }
 

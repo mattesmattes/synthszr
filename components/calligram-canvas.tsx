@@ -110,28 +110,39 @@ const SDF_MAP: Record<string, (nx: number, ny: number) => number> = {
 
 // --- SDF-based position generator ---
 
+const MAX_CALLIGRAM_CHARS = 5000
+
+function clampNum(value: number, min: number, max: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, value))
+}
+
 function generateSDFPositions(
   sdfFn: (nx: number, ny: number) => number,
-  canvasW: number, canvasH: number, word: string, fontSize: number
+  rawW: number, rawH: number, word: string, rawFontSize: number
 ): CharPosition[] {
-  const charWidths = word.split('').map(ch => measureChar(ch, fontSize))
+  const canvasW = clampNum(rawW, 32, 2400, 600)
+  const canvasH = clampNum(rawH, 32, 1200, 120)
+  const fontSize = clampNum(rawFontSize, 4, 120, 7)
+  const safeWord = word || ' '
+  const charWidths = safeWord.split('').map(ch => measureChar(ch, fontSize))
   const positions: CharPosition[] = []
   const lineHeight = fontSize * 1.3
   const padding = canvasW * 0.08
   const drawArea = canvasW - padding * 2
   let charCounter = 0
 
-  for (let pixelY = padding; pixelY < canvasH - padding; pixelY += lineHeight) {
+  for (let pixelY = padding; pixelY < canvasH - padding && positions.length < MAX_CALLIGRAM_CHARS; pixelY += lineHeight) {
     let pixelX = padding
-    while (pixelX < canvasW - padding) {
+    while (pixelX < canvasW - padding && positions.length < MAX_CALLIGRAM_CHARS) {
       const nx = (pixelX - canvasW / 2) / (drawArea / 2)
       const ny = (pixelY - canvasH / 2) / (drawArea / 2)
       const dist = sdfFn(nx, ny)
 
       if (dist < -0.02) {
-        const charIdx = charCounter % word.length
-        const ch = word[charIdx]
-        const w = charWidths[charIdx]
+        const charIdx = charCounter % safeWord.length
+        const ch = safeWord[charIdx]
+        const w = Math.max(1, charWidths[charIdx] || fontSize * 0.5)
         positions.push({
           ch, targetX: pixelX, targetY: pixelY,
           currentX: canvasW / 2 + (Math.random() - 0.5) * canvasW * 0.6,
@@ -181,25 +192,29 @@ function createTextMask(text: string, canvasW: number, canvasH: number): ImageDa
 }
 
 function generateBitmapPositions(
-  mask: ImageData, canvasW: number, canvasH: number, word: string, fontSize: number
+  mask: ImageData, rawW: number, rawH: number, word: string, rawFontSize: number
 ): CharPosition[] {
-  const charWidths = word.split('').map(ch => measureChar(ch, fontSize))
+  const canvasW = clampNum(rawW, 32, 2400, 600)
+  const canvasH = clampNum(rawH, 32, 1200, 120)
+  const fontSize = clampNum(rawFontSize, 4, 120, 7)
+  const safeWord = word || ' '
+  const charWidths = safeWord.split('').map(ch => measureChar(ch, fontSize))
   const positions: CharPosition[] = []
   const lineHeight = fontSize * 1.3
   const vPad = fontSize * 2
   let charCounter = 0
 
-  for (let pixelY = vPad; pixelY < canvasH - vPad; pixelY += lineHeight) {
+  for (let pixelY = vPad; pixelY < canvasH - vPad && positions.length < MAX_CALLIGRAM_CHARS; pixelY += lineHeight) {
     let pixelX = 0
-    while (pixelX < canvasW) {
+    while (pixelX < canvasW && positions.length < MAX_CALLIGRAM_CHARS) {
       const mx = Math.floor(pixelX)
       const my = Math.floor(pixelY)
       if (mx >= 0 && mx < canvasW && my >= 0 && my < canvasH) {
         const idx = (my * canvasW + mx) * 4
         if (mask.data[idx] > 128) {
-          const charIdx = charCounter % word.length
-          const ch = word[charIdx]
-          const w = charWidths[charIdx]
+          const charIdx = charCounter % safeWord.length
+          const ch = safeWord[charIdx]
+          const w = Math.max(1, charWidths[charIdx] || fontSize * 0.5)
           positions.push({
             ch, targetX: pixelX, targetY: pixelY,
             currentX: canvasW / 2 + (Math.random() - 0.5) * canvasW * 0.4,

@@ -48,4 +48,36 @@ describe('renderStaticArticleHtml', () => {
     expect(html).toContain('data-curation-tier="recommended"')
     expect(html).toContain('Buendel')
   })
+
+  it('reaktiviert keine javascript:-URLs durch nachträgliches Stripping von Direktiven (#17 XSS)', () => {
+    const html = renderStaticArticleHtml({
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'Klick {lex:Hier}',
+              marks: [{ type: 'link', attrs: { href: 'java{Foo}script:alert(1)' } }],
+            },
+            {
+              type: 'text',
+              text: ' und {lex:Dort}',
+              marks: [{ type: 'link', attrs: { href: '{lex:javascript}:alert(2)' } }],
+            },
+            {
+              type: 'text',
+              text: ' sowie {Palantir}',
+              marks: [{ type: 'link', attrs: { href: 'javascript:alert(3)' } }],
+            },
+          ],
+        },
+      ],
+    })
+    expect(html).not.toContain('javascript:')
+    expect(html).toContain('Klick Hier')
+    expect(html).toContain('und Dort')
+    expect(html).not.toContain('{Palantir}')
+  })
 })

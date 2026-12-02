@@ -8,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdminRequest } from '@/lib/auth/session'
 import { GmailClient } from '@/lib/gmail/client'
 import { parseNewsletterHtml } from '@/lib/email/parser'
+import { isValidSenderEmail } from '@/lib/security/ingestion-allowlist'
 
 export const runtime = 'nodejs'
 
@@ -34,11 +35,17 @@ export async function POST(request: NextRequest) {
       errors: [] as string[]
     }
 
+    const validAddedEmails: string[] = []
+
     // 1. Add new sources to newsletter_sources
     // Note: We set created_at explicitly so re-enabled sources appear at the top of the list
     if (addSources.length > 0) {
       for (const source of addSources) {
-        const emailLower = source.email.toLowerCase()
+        const emailLower = typeof source?.email === 'string' ? source.email.trim().toLowerCase() : ''
+        if (!isValidSenderEmail(emailLower)) {
+          results.errors.push(`Invalid sender email: ${String(source?.email ?? '').slice(0, 80)}`)
+          continue
+        }
 
         // First, remove from excluded_senders if present (user changed their mind)
         const { error: deleteExcludeError } = await supabase
@@ -74,6 +81,7 @@ export async function POST(request: NextRequest) {
           } else {
             console.log(`[ManageSources] Updated existing source: ${emailLower} (was enabled: ${existing.enabled})`)
             results.sourcesAdded++
+            validAddedEmails.push(emailLower)
           }
         } else {
           // Insert new source
@@ -91,6 +99,7 @@ export async function POST(request: NextRequest) {
           } else {
             console.log(`[ManageSources] Added new source: ${emailLower}`)
             results.sourcesAdded++
+            validAddedEmails.push(emailLower)
           }
         }
       }
@@ -99,10 +108,15 @@ export async function POST(request: NextRequest) {
     // 2. Add to excluded_senders
     if (excludeSenders.length > 0) {
       for (const sender of excludeSenders) {
+        const senderEmail = typeof sender?.email === 'string' ? sender.email.trim().toLowerCase() : ''
+        if (!isValidSenderEmail(senderEmail)) {
+          results.errors.push(`Invalid sender email to exclude: ${String(sender?.email ?? '').slice(0, 80)}`)
+          continue
+        }
         const { error } = await supabase
           .from('excluded_senders')
           .upsert({
-            email: sender.email.toLowerCase(),
+            email: senderEmail,
             name: sender.name || null,
             reason: 'user_excluded'
           }, { onConflict: 'email' })
@@ -116,7 +130,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. If sources were added, fetch their newsletters immediately
-    if (results.sourcesAdded > 0) {
+    if (validAddedEmails.length > 0) {
       try {
         // Get Gmail token
         const { data: tokenData } = await supabase
@@ -127,7 +141,7 @@ export async function POST(request: NextRequest) {
 
         if (tokenData?.refresh_token) {
           const gmailClient = new GmailClient(tokenData.refresh_token)
-          const newSourceEmails = addSources.map(s => s.email.toLowerCase())
+          const newSourceEmails = validAddedEmails
 
           // Fetch last 7 days of emails from new sources
           const afterDate = new Date()

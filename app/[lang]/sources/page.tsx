@@ -9,21 +9,16 @@ import type { Metadata } from 'next'
 // ISR statt force-dynamic: kein cookies()-Zugriff, daher Prerender +
 // Edge-Cache möglich. Inhalte ändern sich selten; Frische kommt über revalidate.
 //
-// Bewusst der Service-Role-Client statt des Anon-Clients (SEC-016): die Seite
-// braucht `email`, um daraus die Website-Domain abzuleiten. Mit dem
-// Anon-Client musste `anon` die Spalte lesen dürfen — und konnte damit die
-// komplette Absenderliste inklusive deaktivierter Quellen direkt über
-// PostgREST abfragen. Serverseitig gelesen bleibt nach außen nur sichtbar,
-// was diese Seite tatsächlich rendert. Der Key erreicht den Browser nicht;
-// dies ist eine Server Component.
+// Bewusst der Service-Role-Client statt des Anon-Clients (SEC-016):
+// newsletter_sources bleibt für anon/authenticated über RLS komplett gesperrt,
+// und diese öffentliche Seite selektiert ausschließlich kuratierte Felder
+// (`id, name, url`) — interne Absender-E-Mail-Adressen verlassen den Server nicht.
 export const revalidate = 3600
 
 interface NewsletterSource {
   id: string
-  email: string
   name: string | null
   url: string | null
-  enabled: boolean
 }
 
 interface PageProps {
@@ -40,29 +35,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   })
 }
 
-// Try to derive a website URL from email domain
-function deriveWebsiteFromEmail(email: string): string | null {
-  const domain = email.split('@')[1]
-  if (!domain) return null
-
-  // Skip generic email providers
-  const genericProviders = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'me.com', 'googlemail.com']
-  if (genericProviders.includes(domain.toLowerCase())) return null
-
-  // Handle subdomains (e.g., newsletter.example.com -> example.com)
-  const parts = domain.split('.')
-  if (parts.length > 2) {
-    // Keep last two parts for most domains (e.g., example.com)
-    // But keep three for country TLDs (e.g., example.co.uk)
-    const countryTlds = ['co.uk', 'com.au', 'co.nz', 'co.jp', 'com.br']
-    const lastThree = parts.slice(-3).join('.')
-    if (countryTlds.some(tld => lastThree.endsWith(tld))) {
-      return `https://${parts.slice(-3).join('.')}`
+function parsePublicWebsiteUrl(raw: string | null): { href: string; hostname: string } | null {
+  if (!raw) return null
+  try {
+    const parsed = new URL(raw.trim())
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+    return {
+      href: parsed.toString(),
+      hostname: parsed.hostname.replace(/^www\./, ''),
     }
-    return `https://${parts.slice(-2).join('.')}`
+  } catch {
+    return null
   }
-
-  return `https://${domain}`
 }
 
 export default async function SourcesPage({ params }: PageProps) {
@@ -71,10 +55,10 @@ export default async function SourcesPage({ params }: PageProps) {
   const supabase = createAdminClient()
   const t = await getTranslations(locale)
 
-  // Fetch active newsletter sources
+  // Fetch active, curated newsletter sources (never select or derive from sender emails)
   const { data: sources, error } = await supabase
     .from('newsletter_sources')
-    .select('id, email, name, url, enabled')
+    .select('id, name, url')
     // Pflicht, nicht Komfort: der Service-Role-Client umgeht RLS, dieser
     // Filter ist die einzige Grenze zu deaktivierten Quellen.
     .eq('enabled', true)
@@ -84,12 +68,13 @@ export default async function SourcesPage({ params }: PageProps) {
     console.error('[sources] Query error:', error)
   }
 
-  // Sort alphabetically by name (or email if no name)
-  const sortedSources = (sources || [])
-    .map(s => ({
-      ...s,
-      displayName: s.name || s.email.split('@')[0],
-      derivedUrl: s.url || deriveWebsiteFromEmail(s.email)
+  // Only expose curated sources that carry an explicit public name
+  const sortedSources = ((sources || []) as NewsletterSource[])
+    .filter((s): s is NewsletterSource & { name: string } => typeof s.name === 'string' && s.name.trim().length > 0)
+    .map((s) => ({
+      id: s.id,
+      displayName: s.name.trim(),
+      website: parsePublicWebsiteUrl(s.url),
     }))
     .sort((a, b) => a.displayName.localeCompare(b.displayName, 'de'))
 
@@ -134,19 +119,18 @@ export default async function SourcesPage({ params }: PageProps) {
                         </div>
                         <div>
                           <div className="font-medium text-sm">{source.displayName}</div>
-                          <div className="text-xs text-muted-foreground font-mono">{source.email}</div>
                         </div>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-right">
-                      {source.derivedUrl ? (
+                      {source.website ? (
                         <a
-                          href={source.derivedUrl}
+                          href={source.website.href}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
                         >
-                          {new URL(source.derivedUrl).hostname.replace('www.', '')}
+                          {source.website.hostname}
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : (

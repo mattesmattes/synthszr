@@ -100,6 +100,7 @@ describe('submitUnverifiedComment — Mail-Throttle', () => {
     expect(r.verifyMail).not.toBeNull()
     expect(inserted.post_comments?.[0]?.status).toBe('pending_verify')
     expect(inserted.post_comments?.[0]?.verify_token_hash).toBe('hash(RAW)')
+    expect(inserted.subscriber_action_tokens?.[0]?.purpose).toBe('comment_verify')
   })
 
   it('schickt KEINE zweite Mail, wenn ein frischer pending_verify des Abonnenten existiert', async () => {
@@ -130,6 +131,7 @@ describe('verifyAndPublishComments — Token-Bindung', () => {
     ]
     const { verifyAndPublishComments } = await import('@/lib/comments/service')
     const r = await verifyAndPublishComments('RAW')
+    expect(mocks.resolveToken).toHaveBeenCalledWith('RAW', 'comment_verify', { consume: false })
     expect(r?.published).toBe(1)
     // Nur 'mine' wurde geupdatet, 'smuggled' nie angefasst.
     expect(updates.map((u) => u.filters.id)).toEqual(['mine'])

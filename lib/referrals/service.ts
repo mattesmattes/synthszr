@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getResend, FROM_EMAIL, BASE_URL } from '@/lib/resend/client'
 import { resolveSubscriberToken } from '@/lib/newsletter/access-tokens'
+import { escapeHtml } from '@/lib/email/tiptap-html-renderer'
 
 export const REFERRAL_THRESHOLD = 10
 const ADMIN_EMAIL = 'mattes.schrader@oh-so.com'
@@ -80,13 +81,16 @@ async function issueReward(referrerId: string, confirmed: number): Promise<void>
   const { data: sub } = await supabase.from('subscribers').select('email, name').eq('id', referrerId).maybeSingle()
   const email = sub?.email as string | undefined
   if (!email) return
+  const safeName = sub?.name ? escapeHtml(String(sub.name)) : ''
+  const safeEmailHtml = escapeHtml(email)
+  const safeEmailSubject = email.replace(/[\r\n]+/g, ' ').trim()
   try {
     await getResend().emails.send({
       from: FROM_EMAIL,
       to: email,
       subject: '🎉 Du hast dein Code-Crash-Exemplar freigeschaltet!',
       html: `<div style="font-family:sans-serif;max-width:560px;margin:0 auto;color:#111827">
-        <h1 style="font-size:22px">Glückwunsch${sub?.name ? `, ${sub.name}` : ''}!</h1>
+        <h1 style="font-size:22px">Glückwunsch${safeName ? `, ${safeName}` : ''}!</h1>
         <p>Du hast <strong>${confirmed} bestätigte Empfehlungen</strong> für Synthszr erreicht — danke fürs Teilen!</p>
         <p>Als Dankeschön bekommst du ein Exemplar von <strong>CODE CRASH</strong>. Wir melden uns in Kürze für den Versand. In der Zwischenzeit:</p>
         <p><a href="${CODE_CRASH_URL}" style="display:inline-block;background:#111827;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">codecrash.ai →</a></p>
@@ -95,8 +99,8 @@ async function issueReward(referrerId: string, confirmed: number): Promise<void>
     await getResend().emails.send({
       from: FROM_EMAIL,
       to: ADMIN_EMAIL,
-      subject: `[Synthszr] Code-Crash-Belohnung fällig: ${email}`,
-      html: `<p><strong>${email}</strong> hat ${confirmed} bestätigte Empfehlungen erreicht und ein Code-Crash-Exemplar freigeschaltet. Bitte Versand anstoßen.</p>`,
+      subject: `[Synthszr] Code-Crash-Belohnung fällig: ${safeEmailSubject}`,
+      html: `<p><strong>${safeEmailHtml}</strong> hat ${confirmed} bestätigte Empfehlungen erreicht und ein Code-Crash-Exemplar freigeschaltet. Bitte Versand anstoßen.</p>`,
     })
   } catch (err) {
     console.error('[referrals] reward email failed:', err)

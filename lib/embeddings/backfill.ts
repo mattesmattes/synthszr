@@ -24,6 +24,8 @@ export interface BackfillProgress {
  * @param maxBatches - Maximum number of batches to process (0 = unlimited)
  * @param onProgress - Optional callback for progress updates
  */
+const HARD_MAX_BATCHES = 50
+
 export async function backfillMissingEmbeddings(
   batchSize: number = 50,
   maxBatches: number = 0,
@@ -34,6 +36,8 @@ export async function backfillMissingEmbeddings(
   let totalProcessed = 0
   let totalErrors = 0
   let batchCount = 0
+  const effectiveMaxBatches = maxBatches > 0 ? Math.min(maxBatches, HARD_MAX_BATCHES) : HARD_MAX_BATCHES
+  const seenIds = new Set<string>()
 
   // Count total missing embeddings first
   const { count: initialMissing } = await supabase
@@ -47,22 +51,18 @@ export async function backfillMissingEmbeddings(
     return { processed: 0, errors: 0, remaining: 0 }
   }
 
-  console.log(`[Embedding Backfill] Starting: ${totalToProcess} items missing embeddings`)
+  console.log(`[Embedding Backfill] Starting: ${totalToProcess} items missing embeddings (maxBatches=${effectiveMaxBatches})`)
 
-  while (true) {
-    // Check batch limit
-    if (maxBatches > 0 && batchCount >= maxBatches) {
-      console.log(`[Embedding Backfill] Reached max batches limit (${maxBatches})`)
-      break
-    }
-
-    // Fetch items without embeddings
+  let offset = 0
+  while (batchCount < effectiveMaxBatches) {
+    // Fetch items without embeddings using range pagination so short/failed records
+    // that remain null never trap the loop (#18).
     const { data: items, error: fetchError } = await supabase
       .from('daily_repo')
       .select('id, title, content')
       .is('embedding', null)
       .order('collected_at', { ascending: false })
-      .limit(batchSize)
+      .range(offset, offset + batchSize - 1)
 
     if (fetchError) {
       console.error('[Embedding Backfill] Fetch error:', fetchError)
@@ -74,15 +74,23 @@ export async function backfillMissingEmbeddings(
       break
     }
 
-    console.log(`[Embedding Backfill] Processing batch ${batchCount + 1} (${items.length} items)`)
+    const unseenItems = items.filter((it) => !seenIds.has(it.id))
+    if (unseenItems.length === 0) {
+      console.log('[Embedding Backfill] All fetched items already visited, stopping')
+      break
+    }
 
-    // Process items
-    for (const item of items) {
+    console.log(`[Embedding Backfill] Processing batch ${batchCount + 1} (${unseenItems.length} unseen of ${items.length} items)`)
+
+    let skippedOrErroredThisBatch = 0
+    for (const item of unseenItems) {
+      seenIds.add(item.id)
       try {
         const text = prepareTextForEmbedding(item.title || '', item.content || '')
 
         if (text.length < 10) {
           console.log(`[Embedding Backfill] Skipping item ${item.id} - text too short`)
+          skippedOrErroredThisBatch++
           continue
         }
 
@@ -114,10 +122,18 @@ export async function backfillMissingEmbeddings(
       } catch (error) {
         console.error(`[Embedding Backfill] Error for item ${item.id}:`, error)
         totalErrors++
+        skippedOrErroredThisBatch++
       }
     }
 
+    // Advance offset past items that still have embedding=null (skipped/errored).
+    // Items that succeeded dropped out of `.is('embedding', null)`.
+    offset += skippedOrErroredThisBatch
     batchCount++
+
+    if (items.length < batchSize) {
+      break
+    }
   }
 
   // Count remaining

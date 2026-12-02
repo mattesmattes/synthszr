@@ -1,5 +1,7 @@
 'use client'
 
+import { escapeCsvCell } from '@/lib/utils/csv'
+
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
@@ -221,7 +223,10 @@ export default function SubscribersPage() {
       s.confirmed_at ? new Date(s.confirmed_at).toLocaleString('de-DE') : '',
     ])
 
-    const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n')
+    const csv = [
+      headers.map(escapeCsvCell).join(','),
+      ...rows.map(r => r.map(escapeCsvCell).join(',')),
+    ].join('\n')
     const blob = new Blob([csv], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

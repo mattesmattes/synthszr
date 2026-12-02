@@ -216,8 +216,17 @@ export function sourceShortName(item: PipelineItem): string | null {
   return s || null
 }
 
+function sanitizePublisherDisplayName(raw: string): string {
+  return raw
+    .replace(/[\x00-\x1F\x7F\r\n\[\]<>`\\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80)
+}
+
 function bundleSourceLink(item: PipelineItem): string | null {
-  const name = sourceShortName(item)
+  const rawName = sourceShortName(item)
+  const name = rawName ? sanitizePublisherDisplayName(rawName) : null
   const rawUrl = item.source_url
   const url = (rawUrl && !isTrackingRedirectUrl(rawUrl))
     ? rawUrl

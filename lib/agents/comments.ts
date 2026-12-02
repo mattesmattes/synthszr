@@ -242,7 +242,9 @@ export async function submitAgentComment(
   return { ok: true, status: finalStatus, holdReason: finalHold, id: inserted.id }
 }
 
-/** Rückzug durch den Agenten: nur eigene Takes, Hard-Delete wie im Admin. */
+/** Rückzug durch den Agenten: nur eigene Takes. Soft-Delete (`status: 'deleted'`),
+ *  damit der tägliche Zähler im Trigger (`agent_daily_limit`) und im Vorab-Check
+ *  erhalten bleibt und Zurückziehen das Tageskontingent nicht erstattet (#19). */
 export async function withdrawAgentComment(supabase: AdminClient, account: AgentAccount, id: string): Promise<boolean> {
   if (account.status !== 'active') return false
   const { data } = await supabase
@@ -251,8 +253,11 @@ export async function withdrawAgentComment(supabase: AdminClient, account: Agent
     .eq('id', id)
     .maybeSingle()
   const row = data as { post_id: string; agent_id: string | null; status: string } | null
-  if (!row || row.agent_id !== account.id) return false
-  const { error } = await supabase.from('post_comments').delete().eq('id', id)
+  if (!row || row.agent_id !== account.id || row.status === 'deleted') return false
+  const { error } = await supabase
+    .from('post_comments')
+    .update({ status: 'deleted', published_at: null })
+    .eq('id', id)
   if (error) throw new Error(`Take nicht löschbar: ${error.message}`)
   if (row.status === 'published') {
     try {

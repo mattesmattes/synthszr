@@ -77,18 +77,26 @@ export async function POST(request: NextRequest) {
 
         send({ type: 'start', phase: 'fetching', item: { title: `Suche +synthszr-webcrawler E-Mails${targetDate ? ` (${targetDate})` : ''}...`, status: 'processing' } })
 
+        const { getAllowedIngestionSenders, isAllowedIngestionSender } = await import('@/lib/security/ingestion-allowlist')
+        const allowedSenders = getAllowedIngestionSenders()
+        if (!allowedSenders || allowedSenders.size === 0) {
+          console.warn('[WebCrawl] No allowed ingestion senders configured; failing closed')
+          send({ type: 'complete', phase: 'done', summary: { emails: 0, articles: 0, errors: 0, totalCharacters: 0 } })
+          controller.close()
+          return
+        }
+
         const gmailClient = new GmailClient(tokenData.refresh_token)
 
         // When a targetDate is set, fetch more emails so we can filter by date
         const maxEmails = targetDate ? 10 : 1
         const rawEmails = await gmailClient.fetchEmailsBySubject(
-          null,
+          Array.from(allowedSenders),
           '+synthszr-webcrawler',
           maxEmails,
           fetchWindowHours
         )
 
-        const { isAllowedIngestionSender } = await import('@/lib/security/ingestion-allowlist')
         const allEmails = rawEmails.filter((email) => {
           if (isAllowedIngestionSender(email.from)) return true
           console.warn(`[WebCrawl] Skipping +synthszr-webcrawler email from non-allowlisted sender: ${email.from}`)

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
+import { isValidSenderEmail } from '@/lib/security/ingestion-allowlist'
 
 export async function POST(request: NextRequest) {
   // Always require admin auth
@@ -21,10 +22,15 @@ export async function POST(request: NextRequest) {
     const errors: string[] = []
 
     for (const source of sources) {
-      const { name, email } = source
+      const name = typeof source?.name === 'string' ? source.name.trim() : ''
+      const rawEmail = typeof source?.email === 'string' ? source.email.trim().toLowerCase() : ''
 
-      if (!name || !email) {
+      if (!name || !rawEmail) {
         errors.push(`Missing name or email: ${JSON.stringify(source)}`)
+        continue
+      }
+      if (!isValidSenderEmail(rawEmail)) {
+        errors.push(`Invalid sender email: ${rawEmail.slice(0, 80)}`)
         continue
       }
 
@@ -32,7 +38,7 @@ export async function POST(request: NextRequest) {
       const { data: existing } = await supabase
         .from('newsletter_sources')
         .select('id')
-        .eq('email', email)
+        .eq('email', rawEmail)
         .single()
 
       if (existing) {
@@ -44,12 +50,12 @@ export async function POST(request: NextRequest) {
         .from('newsletter_sources')
         .insert({
           name,
-          email,
+          email: rawEmail,
           enabled: true,
         })
 
       if (error) {
-        errors.push(`Error inserting ${email}: ${error.message}`)
+        errors.push(`Error inserting ${rawEmail}: ${error.message}`)
       } else {
         inserted++
       }

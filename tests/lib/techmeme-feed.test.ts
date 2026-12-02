@@ -83,6 +83,21 @@ describe('parseFeedItems', () => {
     expect(parseFeedItems('')).toEqual([])
     expect(parseFeedItems('<html><body>keine Feed-Seite</body></html>')).toEqual([])
   })
+
+  it('bleibt bei 200KB ungeschlossenen <item>-Tags linear und wirft bei uebergrossen Codepoints nicht (#9)', () => {
+    const malformed = '<item><title>Bad &#999999999; &#x110000;'.repeat(6000)
+    const start = Date.now()
+    const items = parseFeedItems(malformed)
+    const elapsedMs = Date.now() - start
+    expect(items).toEqual([])
+    expect(elapsedMs).toBeLessThan(250)
+
+    const validWithBadEntity = parseFeedItems(
+      `<rss><channel><item><title>A &#999999999; &#x110000;</title><link>https://x.de/1</link><description>Ok</description></item></channel></rss>`,
+    )
+    expect(validWithBadEntity).toHaveLength(1)
+    expect(validWithBadEntity[0].title).toContain('A')
+  })
 })
 
 describe('normalizeArticleUrl', () => {

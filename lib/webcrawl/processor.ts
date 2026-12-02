@@ -477,16 +477,22 @@ export async function processWebcrawl(): Promise<WebcrawlProcessResult> {
     return { success: false, error: 'Gmail nicht verbunden' }
   }
 
+  const { getAllowedIngestionSenders, isAllowedIngestionSender } = await import('@/lib/security/ingestion-allowlist')
+  const allowedSenders = getAllowedIngestionSenders()
+  if (!allowedSenders || allowedSenders.size === 0) {
+    console.warn('[WebCrawl] No allowed ingestion senders configured; failing closed')
+    return { success: true, message: 'Keine erlaubten Ingestion-Absender konfiguriert', emails: 0, articles: 0 }
+  }
+
   const gmailClient = new GmailClient(tokenData.refresh_token)
 
   const rawEmails = await gmailClient.fetchEmailsBySubject(
-    null,
+    Array.from(allowedSenders),
     '+synthszr-webcrawler',
     MAX_EMAILS,
     FETCH_WINDOW_HOURS
   )
 
-  const { isAllowedIngestionSender } = await import('@/lib/security/ingestion-allowlist')
   const emails = rawEmails.filter((email) => {
     if (isAllowedIngestionSender(email.from)) return true
     console.warn(`[WebCrawl] Skipping +synthszr-webcrawler email from non-allowlisted sender: ${email.from}`)
@@ -575,10 +581,10 @@ export async function processWebcrawl(): Promise<WebcrawlProcessResult> {
     }
   }
 
-  // Backfill embeddings for newly inserted articles
+  // Backfill embeddings for newly inserted articles (bounded maxBatches, #18)
   let embeddingsGenerated = 0
   try {
-    const backfillResult = await backfillMissingEmbeddings(50, 0)
+    const backfillResult = await backfillMissingEmbeddings(50, 5)
     embeddingsGenerated = backfillResult.processed
   } catch (err) {
     console.error('[WebCrawl] Embedding backfill error:', err)

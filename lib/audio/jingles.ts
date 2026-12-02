@@ -2,6 +2,11 @@ import type { AudioEnvelope } from './envelope'
 import { sampleEnvelope } from './envelope'
 import { decodeAudio, SAMPLE_RATE } from './codec'
 import type { AudioSegment, CrossfadeOptions } from './crossfade'
+import { safeFetch } from '@/lib/security/ssrf'
+import { readResponseBuffer } from '@/lib/security/bounded-body'
+
+const MAX_JINGLE_BYTES = 25 * 1024 * 1024
+const JINGLE_FETCH_TIMEOUT_MS = 15_000
 
 export const PRODUCTION_URL = 'https://www.synthszr.com'
 
@@ -10,6 +15,31 @@ export const getBaseUrl = () => {
     return PRODUCTION_URL
   }
   return 'http://localhost:3000'
+}
+
+/**
+ * Fetches an audio jingle via `safeFetch` (blocking private/loopback IPs and
+ * unsafe redirects) and bounds response size to 25 MB (#22). Allows the built-in
+ * `http://localhost:3000/audio/...` default ONLY in local development when no
+ * custom URL was supplied.
+ */
+async function fetchJingleAudioBuffer(targetUrl: string, allowDevLocalhost: boolean): Promise<Buffer> {
+  if (
+    allowDevLocalhost &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.VERCEL_ENV !== 'production' &&
+    targetUrl.startsWith('http://localhost:3000/audio/')
+  ) {
+    const res = await fetch(targetUrl, { signal: AbortSignal.timeout(JINGLE_FETCH_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`Failed to fetch jingle: ${res.status}`)
+    return readResponseBuffer(res, MAX_JINGLE_BYTES)
+  }
+
+  const res = await safeFetch(targetUrl, { timeoutMs: JINGLE_FETCH_TIMEOUT_MS })
+  if (!res.ok) {
+    throw new Error(`Failed to fetch jingle: ${res.status}`)
+  }
+  return readResponseBuffer(res, MAX_JINGLE_BYTES)
 }
 
 export interface IntroOptions {
@@ -43,13 +73,9 @@ export async function loadIntro(url?: string): Promise<Float32Array[]> {
 
   try {
     console.log(`[Crossfade] Fetching intro from ${introUrl}`)
-    const response = await fetch(introUrl)
-    if (!response.ok) {
-      throw new Error(`Failed to fetch intro: ${response.status}`)
-    }
-    const arrayBuffer = await response.arrayBuffer()
-    console.log(`[Crossfade] Intro fetched: ${arrayBuffer.byteLength} bytes`)
-    const pcm = await decodeAudio(Buffer.from(arrayBuffer))
+    const audioBuf = await fetchJingleAudioBuffer(introUrl, !url)
+    console.log(`[Crossfade] Intro fetched: ${audioBuf.byteLength} bytes`)
+    const pcm = await decodeAudio(audioBuf)
     const maxVal = Math.max(...pcm[0].slice(0, 10000).map(Math.abs))
     console.log(`[Crossfade] Loaded intro: ${(pcm[0].length / SAMPLE_RATE).toFixed(1)}s, max amplitude: ${maxVal.toFixed(4)}`)
     return pcm
@@ -272,13 +298,9 @@ export async function loadOutro(url?: string): Promise<Float32Array[]> {
 
   try {
     console.log(`[Crossfade] Fetching outro from ${outroUrl}`)
-    const response = await fetch(outroUrl)
-    if (!response.ok) {
-      throw new Error(`Failed to fetch outro: ${response.status}`)
-    }
-    const arrayBuffer = await response.arrayBuffer()
-    console.log(`[Crossfade] Outro fetched: ${arrayBuffer.byteLength} bytes`)
-    const pcm = await decodeAudio(Buffer.from(arrayBuffer))
+    const audioBuf = await fetchJingleAudioBuffer(outroUrl, !url)
+    console.log(`[Crossfade] Outro fetched: ${audioBuf.byteLength} bytes`)
+    const pcm = await decodeAudio(audioBuf)
     const maxVal = Math.max(...pcm[0].slice(0, 10000).map(Math.abs))
     console.log(`[Crossfade] Loaded outro: ${(pcm[0].length / SAMPLE_RATE).toFixed(1)}s, max amplitude: ${maxVal.toFixed(4)}`)
     return pcm
@@ -359,12 +381,8 @@ export function applyOutroWithCrossfade(
 
 export async function loadIntermezzo(url: string): Promise<Float32Array[]> {
   console.log(`[Crossfade] Fetching intermezzo from ${url}`)
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`Failed to fetch intermezzo: ${response.status}`)
-  }
-  const arrayBuffer = await response.arrayBuffer()
-  const pcm = await decodeAudio(Buffer.from(arrayBuffer))
+  const audioBuf = await fetchJingleAudioBuffer(url, false)
+  const pcm = await decodeAudio(audioBuf)
   console.log(`[Crossfade] Loaded intermezzo: ${(pcm[0].length / SAMPLE_RATE).toFixed(1)}s`)
   return pcm
 }

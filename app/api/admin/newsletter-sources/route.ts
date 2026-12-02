@@ -3,13 +3,18 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
 import { parseJsonBody } from '@/lib/validation/request'
+import { isValidSenderEmail } from '@/lib/security/ingestion-allowlist'
 
 // Serverseitige, authentifizierte CRUD für newsletter_sources — ersetzt den
 // direkten Browser-anon-Zugriff (Security-Stufe 2: Tabelle ist RLS-gesperrt).
 
 const SourceItemSchema = z
   .object({
-    email: z.string().min(1),
+    email: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .refine(isValidSenderEmail, 'Ungültige Absender-E-Mail-Adresse'),
     name: z.string().nullable().optional(),
     enabled: z.boolean().optional(),
   })

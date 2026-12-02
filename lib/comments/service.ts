@@ -18,6 +18,7 @@ import {
   mintSubscriberToken,
   resolveSubscriberToken,
 } from '@/lib/newsletter/access-tokens'
+import { checkRateLimit, rateLimiters } from '@/lib/rate-limit'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -254,10 +255,20 @@ export async function submitUnverifiedComment(
   const sub = subscriber as { id: string; status: string } | null
   if (!sub || sub.status !== 'active') return { verifyMail: null }
 
-  // Throttle je ZIEL-Abonnent (nicht je IP): existiert bereits ein frischer,
-  // noch unbestätigter Kommentar dieses Abonnenten, wird kein weiterer geparkt
-  // und keine weitere Mail ausgelöst. So kann ein Angreifer die Adresse eines
-  // Abonnenten nicht mit Bestätigungsmails fluten.
+  // Atomarer Cooldown je ZIEL-Abonnent via Redis (#21), bevor DB-Check und Insert
+  // laufen — verhindert, dass parallele Requests gemeinsam den DB-Check passieren.
+  const commentVerifyEmailLimiter = rateLimiters?.commentVerifyCooldown?.() ?? undefined
+  const atomicCooldown = await checkRateLimit(
+    `comment-verify-email:${sub.id}`,
+    commentVerifyEmailLimiter,
+  )
+  if (!atomicCooldown.success) {
+    return { verifyMail: null }
+  }
+
+  // Zweite Schutzschicht direkt aus der DB (z. B. wenn Redis in Dev/Test inaktiv ist):
+  // existiert bereits ein frischer, noch unbestätigter Kommentar dieses Abonnenten,
+  // wird kein weiterer geparkt und keine weitere Mail ausgelöst.
   const { data: recent } = await supabase
     .from('post_comments')
     .select('created_at')
@@ -271,7 +282,7 @@ export async function submitUnverifiedComment(
     return { verifyMail: null }
   }
 
-  const minted = mintSubscriberToken(sub.id, 'comment', new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))
+  const minted = mintSubscriberToken(sub.id, 'comment_verify', new Date(Date.now() + 7 * 24 * 60 * 60 * 1000))
   const { error: tokenError } = await supabase.from('subscriber_action_tokens').insert(minted.row)
   if (tokenError) throw new Error(`Token nicht speicherbar: ${tokenError.message}`)
 
@@ -310,7 +321,9 @@ export async function submitUnverifiedComment(
 export async function verifyAndPublishComments(
   rawToken: string,
 ): Promise<{ subscriberId: string; published: number; pending: number } | null> {
-  const resolved = await resolveSubscriberToken(rawToken, 'comment', { consume: false })
+  // Ausschließlich Purpose 'comment_verify' akzeptieren (#25): Newsletter-?ct=-Links
+  // tragen Purpose 'comment' und können hierüber keine 90-Tage-Session erzeugen.
+  const resolved = await resolveSubscriberToken(rawToken, 'comment_verify', { consume: false })
   if (!resolved) return null
 
   const supabase = createAdminClient()

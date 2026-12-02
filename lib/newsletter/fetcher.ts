@@ -10,6 +10,8 @@ const DEFAULT_FETCH_WINDOW_HOURS = 28
 
 // Article processing constants
 const BATCH_SIZE = 10 // Process 10 articles in parallel per batch
+const MAX_LINKS_PER_NEWSLETTER = 25 // Cap extracted links per newsletter (#7)
+const MAX_TOTAL_ARTICLES_PER_RUN = 60 // Cap total articles extracted in one run (#7)
 
 /**
  * Extract specific Substack newsletter URL from email address
@@ -456,7 +458,11 @@ export async function runNewsletterFetch(options?: {
         // Only extract article links if this is NOT a full-content newsletter
         // Full-content newsletters don't need external article extraction
         if (!hasFullContent) {
-          for (const link of links) {
+          const cappedLinks = links.slice(0, MAX_LINKS_PER_NEWSLETTER)
+          if (links.length > MAX_LINKS_PER_NEWSLETTER) {
+            console.log(`[Newsletter Fetch] Capped links for "${email.subject}" from ${links.length} to ${MAX_LINKS_PER_NEWSLETTER}`)
+          }
+          for (const link of cappedLinks) {
             articleUrls.push({
               url: link.url,
               title: link.text || 'Unbekannter Artikel',
@@ -698,9 +704,13 @@ export async function runNewsletterFetch(options?: {
           item: { title: `${articlesToProcess.length} Artikel-URLs gesammelt`, status: 'success' }
         })
       } else {
-        // Legacy: process all articles in one go (used by cron jobs etc.)
+        // Legacy: process capped articles in one go (used by cron jobs etc.)
+        const boundedArticles = articlesToProcess.slice(0, MAX_TOTAL_ARTICLES_PER_RUN)
+        if (articlesToProcess.length > MAX_TOTAL_ARTICLES_PER_RUN) {
+          console.log(`[Newsletter Fetch] Capped run article extraction from ${articlesToProcess.length} to ${MAX_TOTAL_ARTICLES_PER_RUN}`)
+        }
         const result = await runArticleExtraction({
-          articles: articlesToProcess,
+          articles: boundedArticles,
           fetchDate,
           force: options?.force,
           onProgress: send,

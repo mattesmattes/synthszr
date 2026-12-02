@@ -12,6 +12,7 @@ import { NextResponse } from 'next/server'
 import { GmailClient } from '@/lib/gmail/client'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
+import { getAllowedIngestionSenders, isAllowedIngestionSender } from '@/lib/security/ingestion-allowlist'
 import { NextRequest } from 'next/server'
 
 const MAX_AGE_HOURS = 36
@@ -48,10 +49,26 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ topic: null, reason: 'gmail_not_connected' })
     }
 
+    const allowedSenders = getAllowedIngestionSenders()
+    if (!allowedSenders || allowedSenders.size === 0) {
+      console.warn('[Smalltalk Topic] No allowed ingestion senders configured; failing closed')
+      return NextResponse.json({ topic: null, reason: 'no_allowed_senders' })
+    }
+
     const gmail = new GmailClient(tokenData.refresh_token)
 
-    // Search for emails with "+smalltalk" in subject, last 36h
-    const emails = await gmail.fetchEmailsBySubject(null, '+smalltalk', 1, MAX_AGE_HOURS)
+    // Search for emails with "+smalltalk" in subject from allowlisted senders only, last 36h
+    const rawEmails = await gmail.fetchEmailsBySubject(
+      Array.from(allowedSenders),
+      '+smalltalk',
+      5,
+      MAX_AGE_HOURS,
+    )
+    const emails = rawEmails.filter((e) => {
+      if (isAllowedIngestionSender(e.from)) return true
+      console.warn(`[Smalltalk Topic] Skipping non-allowlisted +smalltalk sender: ${e.from}`)
+      return false
+    })
 
     if (emails.length === 0) {
       return NextResponse.json({ topic: null, reason: 'no_email_found' })

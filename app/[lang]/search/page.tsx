@@ -1,10 +1,12 @@
 import Link from 'next/link'
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import { Suspense } from 'react'
 import { Search, FileText, BarChart3, Building2, BookOpen } from 'lucide-react'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import type { LanguageCode } from '@/lib/types'
-import { SITE_URL } from '@/lib/seo/site'
+import { executeSearch, type SearchResultData } from '@/lib/search/execute-search'
+import { checkRateLimit, getClientIPFromHeaders, rateLimiters } from '@/lib/rate-limit'
 import { BloomLanguageSwitcher } from '@/components/bloom-language-switcher'
 import { SiteFooter } from '@/components/site-footer'
 import { HighlightedText } from '@/components/highlighted-text'
@@ -17,12 +19,6 @@ interface PageProps {
   searchParams: Promise<{ q?: string }>
 }
 
-interface PostHit { id: string; title: string; slug: string; excerpt: string | null; snippet: string | null; created_at: string }
-interface CompanyHit { name: string; slug: string; type: 'public' | 'premarket' }
-interface ProductHit { name: string; slug: string; category: string | null; catRank: number }
-interface GlossaryHit { slug: string; canonicalName: string; excerpt: string }
-interface SearchData { posts: PostHit[]; companies: CompanyHit[]; products: ProductHit[]; glossary: GlossaryHit[] }
-
 type SectionId = 'companies' | 'products' | 'glossary' | 'posts'
 
 /**
@@ -33,6 +29,8 @@ type SectionId = 'companies' | 'products' | 'glossary' | 'posts'
  * Lexikon direkt vor Posts.
  */
 const SECTION_ORDER: SectionId[] = ['companies', 'products', 'glossary', 'posts']
+
+const searchLimiter = rateLimiters.standard()
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { lang } = await params
@@ -54,15 +52,18 @@ export default async function SearchPage({ params, searchParams }: PageProps) {
   const t = await getTranslations(locale)
   const tr = (key: string, fallback: string) => t[key] ?? fallback
 
-  let data: SearchData = { posts: [], companies: [], products: [], glossary: [] }
+  let data: SearchResultData = { posts: [], companies: [], products: [], glossary: [] }
   if (query.length >= 2) {
     try {
-      const res = await fetch(
-        `${SITE_URL}/api/search?q=${encodeURIComponent(query)}&locale=${encodeURIComponent(locale)}&full=1`,
-        { cache: 'no-store' },
-      )
-      if (res.ok) data = await res.json()
-    } catch { /* Netzfehler → leere Ergebnisse */ }
+      // Direkter In-Process-Aufruf mit echter Besucher-IP im Rate-Limit statt
+      // Server-Side-Fetch auf /api/search, bei dem sich alle Besucher das eine
+      // Server-IP-Bucket geteilt haben (#27).
+      const visitorIP = getClientIPFromHeaders(await headers())
+      const rl = await checkRateLimit(`search:${visitorIP}`, searchLimiter ?? undefined)
+      if (rl.success) {
+        data = await executeSearch({ query, locale, full: true })
+      }
+    } catch { /* Suchfehler → leere Ergebnisse */ }
   }
 
   const total = data.posts.length + data.products.length + data.companies.length + data.glossary.length

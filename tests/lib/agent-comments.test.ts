@@ -8,7 +8,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 const mocks = vi.hoisted(() => ({ revalidate: vi.fn() }))
 vi.mock('@/lib/comments/service', () => ({ revalidatePostPaths: mocks.revalidate }))
 
-import { submitAgentComment, countPublishedAgentTakesToday, COMMENT_SCHEMA } from '@/lib/agents/comments'
+import { submitAgentComment, withdrawAgentComment, countPublishedAgentTakesToday, COMMENT_SCHEMA } from '@/lib/agents/comments'
 import type { AgentAccount } from '@/lib/agents/accounts'
 import { DEFAULT_AGENT_COMMENT_SETTINGS } from '@/lib/agents/settings'
 
@@ -195,5 +195,53 @@ describe('submitAgentComment — Kommentare zur Meldung', () => {
 describe('countPublishedAgentTakesToday', () => {
   it('zaehlt veroeffentlichte Agenten-Takes seit Berliner Mitternacht', async () => {
     expect(await countPublishedAgentTakesToday(fakeClient({ dailyPublished: 7 }).client, NOW)).toBe(7)
+  })
+})
+
+describe('withdrawAgentComment (#19 Soft-Delete statt Quota-Refund)', () => {
+  it('markiert als deleted statt zu loeschen und verhindert Doppel-Rueckzug', async () => {
+    const updates: Array<Record<string, unknown>> = []
+    let deletes = 0
+    let currentStatus = 'published'
+    const client = {
+      from(table: string) {
+        let mode = 'select'
+        const api: Record<string, unknown> = new Proxy({}, {
+          get(_t, prop: string) {
+            if (prop === 'then') {
+              return (res: (v: unknown) => void) => {
+                if (table === 'post_comments' && mode === 'select') {
+                  res({ data: { post_id: INPUT.postId, agent_id: 'a1', status: currentStatus }, error: null })
+                  return
+                }
+                if (table === 'agent_accounts' && mode === 'select') {
+                  res({ data: { comments_published: 1 }, error: null })
+                  return
+                }
+                res({ error: null })
+              }
+            }
+            return (...args: unknown[]) => {
+              if (prop === 'update') {
+                mode = 'update'
+                updates.push(args[0] as Record<string, unknown>)
+                if (table === 'post_comments') currentStatus = 'deleted'
+              } else if (prop === 'delete') {
+                mode = 'delete'
+                deletes++
+              }
+              return api
+            }
+          },
+        })
+        return api
+      },
+    }
+
+    expect(await withdrawAgentComment(client as never, ACCOUNT, 'c1')).toBe(true)
+    expect(deletes).toBe(0)
+    expect(updates.some((u) => u.status === 'deleted' && u.published_at === null)).toBe(true)
+    // Bereits deleted → zweiter Rückzug schlägt fehl
+    expect(await withdrawAgentComment(client as never, ACCOUNT, 'c1')).toBe(false)
   })
 })

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { createHash } from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getResend, FROM_EMAIL, BASE_URL } from '@/lib/resend/client'
 import { ensureReferralCode } from '@/lib/referrals/service'
@@ -8,6 +9,7 @@ import { mintSubscriberToken } from '@/lib/newsletter/access-tokens'
 import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 
 const standardLimiter = rateLimiters.standard()
+const recipientCooldownLimiter = rateLimiters.referralRecipientCooldown()
 
 const REFERRAL_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
@@ -35,6 +37,14 @@ export async function POST(request: NextRequest) {
   const lang = typeof body.lang === 'string' && /^[a-z]{2,4}$/.test(body.lang) ? body.lang : 'de'
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: 'invalid_email' }, { status: 400 })
+  }
+
+  // Per-recipient cooldown against inbox flooding across rotated IPs (#16).
+  // Always return identical 200 success response to preserve anti-enumeration.
+  const emailHash = createHash('sha256').update(email).digest('hex').slice(0, 24)
+  const recipientRl = await checkRateLimit(`referral-magic-email:${emailHash}`, recipientCooldownLimiter ?? undefined)
+  if (!recipientRl.success) {
+    return NextResponse.json({ success: true })
   }
 
   const supabase = createAdminClient()

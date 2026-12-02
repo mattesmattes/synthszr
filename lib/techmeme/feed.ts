@@ -38,6 +38,16 @@ const TRACKING_PARAMS = [
   '__twitter_impression', 'smid', 'partner', 'via', 'CMP', 'cmp',
 ]
 
+const MAX_FEED_BLOCKS = 200
+
+/** Guard against out-of-range or surrogate code points which throw in String.fromCodePoint (#9). */
+function safeFromCodePoint(cp: number, fallback: string): string {
+  if (!Number.isInteger(cp) || cp < 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+    return fallback
+  }
+  return String.fromCodePoint(cp)
+}
+
 /** XML-Entities auflösen. `&amp;` ZULETZT, sonst wird aus `&amp;lt;` ein „<". */
 function decodeXmlEntities(s: string): string {
   return s
@@ -45,20 +55,74 @@ function decodeXmlEntities(s: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (m, d) => safeFromCodePoint(Number(d), m))
+    .replace(/&#x([0-9a-f]+);/gi, (m, h) => safeFromCodePoint(parseInt(h, 16), m))
     .replace(/&amp;/g, '&')
 }
 
-/** Inhalt eines Elements — CDATA-Hülle abgestreift, Entities aufgelöst. */
+/**
+ * Linear-time tag block extractor (avoids O(N^2) regex backtracking on
+ * unclosed `<item>`/`<entry>` or inner tags in malformed feeds, #9).
+ */
+function extractTagBlocks(xml: string, tagName: string, limit = MAX_FEED_BLOCKS): string[] {
+  const lower = xml.toLowerCase()
+  const openPrefix = `<${tagName.toLowerCase()}`
+  const closeTag = `</${tagName.toLowerCase()}>`
+  const blocks: string[] = []
+  let pos = 0
+
+  while (blocks.length < limit) {
+    const start = lower.indexOf(openPrefix, pos)
+    if (start === -1) break
+    const afterName = lower[start + openPrefix.length]
+    if (afterName !== '>' && afterName !== ' ' && afterName !== '\t' && afterName !== '\r' && afterName !== '\n') {
+      pos = start + openPrefix.length
+      continue
+    }
+    const openEnd = lower.indexOf('>', start + openPrefix.length)
+    if (openEnd === -1) break
+    const closeIdx = lower.indexOf(closeTag, openEnd + 1)
+    if (closeIdx === -1) break
+    blocks.push(xml.slice(start, closeIdx + closeTag.length))
+    pos = closeIdx + closeTag.length
+  }
+
+  return blocks
+}
+
+/** Inhalt eines Elements — CDATA-Hülle abgestreift, Entities aufgelöst (linear-time, #9). */
 function tagContent(block: string, tag: string): string | null {
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, 'i')
-  const m = block.match(re)
-  if (!m) return null
-  const raw = m[1]
-  const cdata = raw.match(/<!\[CDATA\[([\s\S]*?)\]\]>/)
-  // In CDATA steht bereits echtes Markup, Entities wären dort Text.
-  return cdata ? cdata[1] : decodeXmlEntities(raw)
+  const lower = block.toLowerCase()
+  const openPrefix = `<${tag.toLowerCase()}`
+  const closeTag = `</${tag.toLowerCase()}>`
+  let pos = 0
+
+  while (pos < block.length) {
+    const start = lower.indexOf(openPrefix, pos)
+    if (start === -1) return null
+    const afterName = lower[start + openPrefix.length]
+    if (afterName !== '>' && afterName !== ' ' && afterName !== '\t' && afterName !== '\r' && afterName !== '\n') {
+      pos = start + openPrefix.length
+      continue
+    }
+    const openEnd = lower.indexOf('>', start + openPrefix.length)
+    if (openEnd === -1) return null
+    if (block[openEnd - 1] === '/') return null // self-closing
+    const closeIdx = lower.indexOf(closeTag, openEnd + 1)
+    if (closeIdx === -1) return null
+
+    const raw = block.slice(openEnd + 1, closeIdx)
+    const cdataStart = raw.indexOf('<![CDATA[')
+    if (cdataStart !== -1) {
+      const cdataEnd = raw.indexOf(']]>', cdataStart + 9)
+      if (cdataEnd !== -1) {
+        return raw.slice(cdataStart + 9, cdataEnd)
+      }
+    }
+    return decodeXmlEntities(raw)
+  }
+
+  return null
 }
 
 /**
@@ -94,8 +158,8 @@ export function parseFeedItems(xml: string): FeedItem[] {
   if (!xml) return []
 
   const blocks = [
-    ...(xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? []),
-    ...(xml.match(/<entry\b[\s\S]*?<\/entry>/gi) ?? []),
+    ...extractTagBlocks(xml, 'item'),
+    ...extractTagBlocks(xml, 'entry'),
   ]
 
   const out: FeedItem[] = []
