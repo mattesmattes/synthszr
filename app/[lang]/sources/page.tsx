@@ -68,9 +68,13 @@ export default async function SourcesPage({ params }: PageProps) {
     console.error('[sources] Query error:', error)
   }
 
-  // Only expose curated sources that carry an explicit public name
+  // Only expose curated sources that carry an explicit public name (never leak
+  // entries whose `name` column itself stores an email address).
   const sortedSources = ((sources || []) as NewsletterSource[])
-    .filter((s): s is NewsletterSource & { name: string } => typeof s.name === 'string' && s.name.trim().length > 0)
+    .filter(
+      (s): s is NewsletterSource & { name: string } =>
+        typeof s.name === 'string' && s.name.trim().length > 0 && !s.name.includes('@'),
+    )
     .map((s) => ({
       id: s.id,
       displayName: s.name.trim(),
