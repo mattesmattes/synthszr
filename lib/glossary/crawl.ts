@@ -671,10 +671,14 @@ export function openCandidateCount(
 export async function generateCandidates(
   supabase: AdminClient,
   limit: number = TERMS_PER_GENERATION,
+  preferredSlugs?: string[],
 ): Promise<GenerationResult> {
   const state = await readCrawlState(supabase)
   const alreadyGenerated = new Set(state.generated)
   const excluded = new Set(state.excluded)
+  const preferredNorms = new Set(
+    (preferredSlugs || []).map((s) => normalizeSlugForDedup(slugify(s))),
+  )
 
   const allOpen = Object.entries(state.candidates)
     // Abgewählte werden übersprungen, bleiben aber in der Liste: der Operator
@@ -685,7 +689,14 @@ export async function generateCandidates(
     // (Betreiber 2026-08-12), ein reiner Filter beim Einsammeln würde sie nie
     // mehr erwischen.
     .filter(([name]) => !excluded.has(name) && !isExcludedGlossaryTerm(name) && !alreadyGenerated.has(slugify(name)))
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .sort((a, b) => {
+      if (preferredNorms.size > 0) {
+        const aPref = preferredNorms.has(normalizeSlugForDedup(slugify(a[0]))) ? 1 : 0
+        const bPref = preferredNorms.has(normalizeSlugForDedup(slugify(b[0]))) ? 1 : 0
+        if (aPref !== bPref) return bPref - aPref
+      }
+      return b[1] - a[1] || a[0].localeCompare(b[0])
+    })
   // Grosszuegiger schneiden als `limit`: aussortierte (weil schon vorhandene)
   // Kandidaten sollen nicht den ganzen Aufruf verbrauchen. Sonst brauchte ein
   // Lauf ueber 40 laengst existierende Begriffe 40 Requests, die alle nichts tun.
@@ -881,7 +892,7 @@ export interface EnqueueExternalResult {
 export async function enqueueExternalCandidates(
   supabase: AdminClient,
   rawTerms: unknown[],
-  priority = 10,
+  priority = 1000,
 ): Promise<EnqueueExternalResult> {
   const cleaned: string[] = []
   const seenNames = new Set<string>()
@@ -907,6 +918,7 @@ export async function enqueueExternalCandidates(
   const existingNormalized = new Set([...existingSlugs].map(normalizeSlugForDedup))
   const excludedSet = new Set(state.excluded.map((s) => s.toLowerCase()))
   const generatedSet = new Set(state.generated)
+  let generatedModified = false
 
   const queued: Array<{ term: string; slug: string }> = []
   const alreadyExisting: Array<{ term: string; slug: string }> = []
@@ -933,9 +945,9 @@ export async function enqueueExternalCandidates(
     }
 
     if (generatedSet.has(slug)) {
-      // Previously processed/skipped in crawl state without an active row
-      alreadyExisting.push({ term, slug })
-      continue
+      // Clear stale crawl tombstone when no glossary_terms row actually exists
+      generatedSet.delete(slug)
+      generatedModified = true
     }
 
     queuedNormKeys.add(dedupKey)
@@ -943,8 +955,11 @@ export async function enqueueExternalCandidates(
     queued.push({ term, slug })
   }
 
-  if (queued.length > 0) {
-    await writeCrawlProgress(supabase, state, { candidates: Object.fromEntries(candidateMap) })
+  if (queued.length > 0 || generatedModified) {
+    await writeCrawlProgress(supabase, state, {
+      candidates: Object.fromEntries(candidateMap),
+      ...(generatedModified ? { generated: [...generatedSet] } : {}),
+    })
   }
 
   return { queued, alreadyExisting, excluded }

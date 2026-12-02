@@ -8,7 +8,7 @@ import { enqueueExternalCandidates, generateCandidates, readCrawlState } from '@
 import { normalizeSlugForDedup, slugify } from '@/lib/glossary/generate'
 import { createOrGetJob } from '@/lib/glossary/jobs/service'
 
-export const maxDuration = 120
+export const maxDuration = 180
 
 function isAuthorized(request: NextRequest): boolean {
   const authHeader = request.headers.get('authorization')
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = createAdminClient()
-  const enqueued = await enqueueExternalCandidates(supabase, body.terms, 10)
+  const enqueued = await enqueueExternalCandidates(supabase, body.terms, 1000)
 
   let jobId: string | null = null
   let jobStatus: string | null = null
@@ -117,7 +117,8 @@ export async function POST(request: NextRequest) {
   if (enqueued.queued.length > 0) {
     if (body.generateOneNow === true) {
       try {
-        const gen = await generateCandidates(supabase, 1)
+        const preferredSlugs = enqueued.queued.map((q) => q.slug)
+        const gen = await generateCandidates(supabase, 1, preferredSlugs)
         generatedNow = gen.generated.map((g) => ({ name: g.name, slug: g.slug }))
         if (generatedNow.length > 0) {
           revalidatePath('/de/glossary')

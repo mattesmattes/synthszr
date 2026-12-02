@@ -12,7 +12,7 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Expose-Headers': 'ETag',
 }
 
-const CACHE_CONTROL = 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400'
+const CACHE_CONTROL = 'public, max-age=60, s-maxage=60, stale-while-revalidate=300'
 
 function normalizeEtagHeader(headerValue: string | null): string[] {
   if (!headerValue) return []
