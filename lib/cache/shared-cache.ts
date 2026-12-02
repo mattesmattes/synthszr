@@ -198,3 +198,22 @@ export async function withSharedCache<T>(
   }
   return value
 }
+
+export async function invalidateSharedCacheKeys(rawKeys: string[]): Promise<void> {
+  if (rawKeys.length === 0) return
+  const keys = rawKeys.map((k) => `${NAMESPACE}:${k}`)
+  for (const k of keys) {
+    memory.delete(k)
+  }
+
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN
+  if (!url || !token) return
+
+  try {
+    const writeRedis = new Redis({ url, token })
+    await writeRedis.del(...keys)
+  } catch (err) {
+    console.warn('[GlossaryCache] Invalidierung fehlgeschlagen:', err instanceof Error ? err.message : err)
+  }
+}

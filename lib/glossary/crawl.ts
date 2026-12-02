@@ -813,6 +813,15 @@ export async function generateCandidates(
 
   await writeCrawlProgress(supabase, state, { candidates, generated: generatedSlugs })
 
+  if (generated.length > 0) {
+    try {
+      const { invalidateGlossarySharedCaches } = await import('@/lib/glossary/terms')
+      await invalidateGlossarySharedCaches()
+    } catch (err) {
+      console.warn('[GlossaryCrawl] Cache-Invalidierung fehlgeschlagen:', err)
+    }
+  }
+
   // NUR offene Arbeit zählen, nicht alle Kandidaten: abgewählte bleiben in der
   // Liste stehen und hätten den Batch-Lauf endlos weiterlaufen lassen.
   return {
