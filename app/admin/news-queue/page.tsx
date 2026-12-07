@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useState, useCallback, useRef } from 'react'
+import { Fragment, useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import {
   ListTodo,
@@ -28,6 +28,13 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { filterByTags, isTagRestMode } from '@/lib/news-queue/tag-filter'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+
+const DAY_HEADER_FORMATTER = new Intl.DateTimeFormat('de-DE', {
+  weekday: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
 import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { RankingSuggestionsPanel } from '@/components/admin/ranking-suggestions-panel'
 import type { BundleType } from '@/lib/i18n/bundle-labels'
@@ -174,9 +181,12 @@ export default function NewsQueuePage() {
 
   useEffect(() => {
     fetchData()
+  }, [fetchData])
+
+  useEffect(() => {
     fetchEmbeddingStatus()
     fetchFilterTags()
-  }, [fetchData])
+  }, [])
 
   async function fetchFilterTags() {
     try {
@@ -832,11 +842,8 @@ export default function NewsQueuePage() {
   }
 
   // Get synthesis score gradient color: cyan (low) → neon yellow (mid) → neon orange (high)
-  const getSynthesisScoreColor = (score: number, allScores: number[]) => {
-    if (allScores.length === 0) return 'transparent'
-
-    const minScore = Math.min(...allScores)
-    const maxScore = Math.max(...allScores)
+  const getSynthesisScoreColor = (score: number, minScore: number, maxScore: number, hasScores: boolean) => {
+    if (!hasScores) return 'transparent'
 
     if (minScore === maxScore) return '#CCFF00' // neon yellow if all same
 
@@ -865,40 +872,53 @@ export default function NewsQueuePage() {
   // Filter items by minimum content length and tag pills (lib/news-queue/tag-filter.ts).
   // Ohne aktive Pille zeigt „Pending" nur den Rest, den keine Pille trifft —
   // außer die schwarze „All"-Pille ist aktiv.
-  const activeTag = activeTagId ? filterTags.find(t => t.id === activeTagId) : null
+  const activeTag = useMemo(
+    () => (activeTagId ? filterTags.find(t => t.id === activeTagId) ?? null : null),
+    [activeTagId, filterTags],
+  )
   const tagRestMode = isTagRestMode({ status: statusFilter, hasActiveTag: !!activeTag, showAll: showAllItems, tagCount: filterTags.length })
-  const filteredItems = filterByTags(
-    items.filter(item => !(item.content && item.content.length < minContentLength)),
-    {
-      activeLabel: activeTag?.label ?? null,
-      allLabels: filterTags.map(t => t.label),
-      restMode: tagRestMode,
-      // Die Herkunft gehört mit in die Suche: Sonst findet ein Filter-Tag
-      // „Techmeme" nichts, obwohl das Badge daneben sichtbar „Techmeme" sagt.
-      // Gilt für alle Herkünfte gleichermaßen — auch „Web" und „Manual" sind
-      // damit filterbar.
-      haystackOf: item => `${item.title ?? ''} ${item.excerpt ?? ''} ${item.source_identifier ?? ''} ${item.source_display_name ?? ''} ${herkunftOf(item)?.label ?? ''}`,
-    },
+  const filteredItems = useMemo(
+    () =>
+      filterByTags(
+        items.filter(item => {
+          const len = item.content_length ?? item.content?.length
+          return !(len !== undefined && len !== null && len < minContentLength)
+        }),
+        {
+          activeLabel: activeTag?.label ?? null,
+          allLabels: filterTags.map(t => t.label),
+          restMode: tagRestMode,
+          // Die Herkunft gehört mit in die Suche: Sonst findet ein Filter-Tag
+          // „Techmeme" nichts, obwohl das Badge daneben sichtbar „Techmeme" sagt.
+          // Gilt für alle Herkünfte gleichermaßen — auch „Web" und „Manual" sind
+          // damit filterbar.
+          haystackOf: item => `${item.title ?? ''} ${item.excerpt ?? ''} ${item.source_identifier ?? ''} ${item.source_display_name ?? ''} ${herkunftOf(item)?.label ?? ''}`,
+        },
+      ),
+    [items, minContentLength, activeTag, filterTags, tagRestMode],
   )
 
-  // Extract all total scores for gradient calculation
-  const allTotalScores = filteredItems.map(item => item.total_score)
+  // Compute min/max total score once in O(n) instead of Math.min/max(...allScores) per row
+  const scoreBounds = useMemo(() => {
+    if (filteredItems.length === 0) {
+      return { min: 0, max: 0, hasScores: false }
+    }
+    let min = Infinity
+    let max = -Infinity
+    for (const item of filteredItems) {
+      if (item.total_score < min) min = item.total_score
+      if (item.total_score > max) max = item.total_score
+    }
+    return { min, max, hasScores: true }
+  }, [filteredItems])
 
-  // Group items by calendar day (newest day first), sorted by score within each day.
-  // We track the canonical local-midnight Date alongside each bucket so we
-  // can sort groups by date DESC at the end. Otherwise the Map preserves
-  // insertion order, which now reflects total_score sort — that put 28.5.
-  // ahead of 29.5. when 28.5. contained the single highest-scoring item.
-  const dayGroups = (() => {
+  // Group items by calendar day (newest day first), sorted by score within each day,
+  // computing buildStoryBlocks() once per bucket.
+  const dayGroups = useMemo(() => {
     const groups = new Map<string, { dateMs: number; items: QueueItem[] }>()
     for (const item of filteredItems) {
       const d = new Date(item.queued_at)
-      const dayKey = d.toLocaleDateString('de-DE', {
-        weekday: 'short',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric'
-      })
+      const dayKey = DAY_HEADER_FORMATTER.format(d)
       const dayMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
       let bucket = groups.get(dayKey)
       if (!bucket) {
@@ -907,24 +927,26 @@ export default function NewsQueuePage() {
       }
       bucket.items.push(item)
     }
-    // Innerhalb eines Tages nach Punktzahl — aber die Quellen EINER
-    // Techmeme-Story bleiben zusammen. Ohne das rutschten fremde Meldungen
-    // dazwischen (2026-08-13 beobachtet: vier Cisco-Quellen auf den Plätzen
-    // 1, 3, 4 und 7), und dass sie im Artikel EINEN Abschnitt ergeben, war der
-    // Liste nicht anzusehen.
-    for (const bucket of groups.values()) {
-      bucket.items = buildStoryBlocks(bucket.items).map((e) => e.item)
-    }
-    // Sort groups by date DESC so today is always the first header.
     return Array.from(groups.entries())
       .sort(([, a], [, b]) => b.dateMs - a.dateMs)
-      .map(([key, { items }]) => [key, items] as [string, QueueItem[]])
-  })()
+      .map(([key, { items: bucketItems }]) => {
+        const blocks = buildStoryBlocks(bucketItems)
+        return { key, items: blocks.map((e) => e.item), blocks }
+      })
+  }, [filteredItems])
 
-  const visibleItemIds =
-    statusFilter === 'pending'
-      ? dayGroups.flatMap(([, dayItems]) => buildStoryBlocks(dayItems).map((b) => b.item.id))
-      : buildStoryBlocks(filteredItems).map((b) => b.item.id)
+  const nonPendingBlocks = useMemo(
+    () => (statusFilter === 'pending' ? [] : buildStoryBlocks(filteredItems)),
+    [statusFilter, filteredItems],
+  )
+
+  const visibleItemIds = useMemo(
+    () =>
+      statusFilter === 'pending'
+        ? dayGroups.flatMap((g) => g.blocks.map((b) => b.item.id))
+        : nonPendingBlocks.map((b) => b.item.id),
+    [statusFilter, dayGroups, nonPendingBlocks],
+  )
   const visibleSelectedIds = visibleItemIds.filter((id) => selectedItems.has(id))
 
   useEffect(() => {
@@ -1439,10 +1461,13 @@ export default function NewsQueuePage() {
                 </div>
 
                 <div className="max-h-[60vh] overflow-y-auto">
-                  {(statusFilter === 'pending' ? dayGroups : [['', filteredItems] as [string, QueueItem[]]]).map(([dayKey, dayItems], groupIdx) => {
+                  {(statusFilter === 'pending'
+                    ? dayGroups
+                    : [{ key: '', items: filteredItems, blocks: nonPendingBlocks }]
+                  ).map(({ key: dayKey, items: dayItems, blocks }, groupIdx) => {
                     // Calculate rank offset: count items in previous day groups
                     const rankOffset = statusFilter === 'pending'
-                      ? dayGroups.slice(0, groupIdx).reduce((sum, [, g]) => sum + g.length, 0)
+                      ? dayGroups.slice(0, groupIdx).reduce((sum, g) => sum + g.items.length, 0)
                       : currentPage * PAGE_SIZE
                     return (
                     <div key={dayKey || 'all'}>
@@ -1454,7 +1479,7 @@ export default function NewsQueuePage() {
                         </div>
                       )}
                       <div className="divide-y">
-                        {buildStoryBlocks(dayItems).map(({ item, blockStart, blockSize, headline }, idx) => {
+                        {blocks.map(({ item, blockStart, blockSize, headline }, idx) => {
                           const isRowSelected = selectedItems.has(item.id)
                           return (
                           <Fragment key={item.id}>
@@ -1659,7 +1684,12 @@ export default function NewsQueuePage() {
                                 variant="outline"
                                 className="text-[10px] px-1.5 py-0 h-[18px] font-mono font-bold border-0"
                                 style={{
-                                  backgroundColor: getSynthesisScoreColor(item.total_score, allTotalScores),
+                                  backgroundColor: getSynthesisScoreColor(
+                                    item.total_score,
+                                    scoreBounds.min,
+                                    scoreBounds.max,
+                                    scoreBounds.hasScores,
+                                  ),
                                   color: '#000'
                                 }}
                                 title={`Total: ${item.total_score.toFixed(1)} = (S:${item.synthesis_score.toFixed(1)}×0.4 + R:${item.relevance_score.toFixed(1)}×0.3 + U:${item.uniqueness_score.toFixed(1)}×0.3)${(item as any).source_bonus ? ` × ${(1 + (item as any).source_bonus / 10).toFixed(2)} [Tier-Bonus]` : ''}`}
@@ -1698,10 +1728,7 @@ export default function NewsQueuePage() {
                   variant="outline"
                   size="sm"
                   className="h-7 w-7 p-0"
-                  onClick={() => {
-                    setCurrentPage(p => p - 1)
-                    fetchData(currentPage - 1)
-                  }}
+                  onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
                   disabled={currentPage === 0 || loading}
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -1713,10 +1740,7 @@ export default function NewsQueuePage() {
                   variant="outline"
                   size="sm"
                   className="h-7 w-7 p-0"
-                  onClick={() => {
-                    setCurrentPage(p => p + 1)
-                    fetchData(currentPage + 1)
-                  }}
+                  onClick={() => setCurrentPage(p => p + 1)}
                   disabled={(currentPage + 1) * PAGE_SIZE >= totalItems || loading}
                 >
                   <ChevronRight className="h-4 w-4" />

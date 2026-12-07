@@ -24,17 +24,70 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url)
   const date = searchParams.get('date')
   const sort = searchParams.get('sort') // optional: 'asc' — default bleibt 'desc' (bestehendes Verhalten)
+  const datesOnly = searchParams.get('datesOnly') === '1'
+  const summary = searchParams.get('summary') === '1'
   const supabase = createAdminClient()
 
   if (date) {
     const { data, error } = await supabase
       .from('daily_repo')
-      .select('*')
+      .select('id, source_type, source_email, source_url, title, content, newsletter_date, collected_at, metadata')
       .eq('newsletter_date', date)
       .order('collected_at', { ascending: sort === 'asc' })
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ items: data ?? [] })
+  }
+
+  if (datesOnly) {
+    const { data, error } = await supabase
+      .from('daily_repo')
+      .select('newsletter_date, source_type')
+      .order('newsletter_date', { ascending: false })
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ items: data ?? [] })
+  }
+
+  if (summary) {
+    const { data, error } = await supabase
+      .from('daily_repo')
+      .select('newsletter_date, source_type, content')
+      .order('newsletter_date', { ascending: false })
+
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+    const summaryMap = new Map<string, {
+      date: string
+      count: number
+      newsletters: number
+      articles: number
+      webcrawl: number
+      totalChars: number
+    }>()
+
+    for (const item of data ?? []) {
+      const d = (item as { newsletter_date?: string | null }).newsletter_date
+      if (!d) continue
+      const existing = summaryMap.get(d) ?? {
+        date: d,
+        count: 0,
+        newsletters: 0,
+        articles: 0,
+        webcrawl: 0,
+        totalChars: 0,
+      }
+      existing.count++
+      const st = (item as { source_type?: string | null }).source_type
+      if (st === 'newsletter') existing.newsletters++
+      if (st === 'article') existing.articles++
+      if (st === 'webcrawl') existing.webcrawl++
+      const content = (item as { content?: string | null }).content
+      existing.totalChars += content?.length || 0
+      summaryMap.set(d, existing)
+    }
+
+    return NextResponse.json({ summaries: Array.from(summaryMap.values()) })
   }
 
   const { data, error } = await supabase

@@ -16,9 +16,17 @@ export function SystemAlertBanner({ className }: { className?: string }) {
 
   useEffect(() => {
     let cancelled = false
+    let lastFetchAt = 0
+    let activeController: AbortController | null = null
+
     const load = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      lastFetchAt = Date.now()
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
       try {
-        const res = await fetch('/api/admin/system-alert')
+        const res = await fetch('/api/admin/system-alert', { signal: controller.signal })
         if (!res.ok) return
         const data = await res.json()
         if (!cancelled) setAlert(data.alert ?? null)
@@ -26,11 +34,21 @@ export function SystemAlertBanner({ className }: { className?: string }) {
         /* ignore */
       }
     }
-    load()
-    const interval = setInterval(load, 60000)
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && Date.now() - lastFetchAt >= 30_000) {
+        void load()
+      }
+    }
+
+    void load()
+    const interval = setInterval(() => { void load() }, 60000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
+      activeController?.abort()
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 

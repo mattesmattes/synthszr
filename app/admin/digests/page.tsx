@@ -127,7 +127,7 @@ export default function DigestsPage() {
   }, [selectedDate])
 
   async function fetchRepoDates() {
-    const res = await fetch('/api/admin/daily-repo')
+    const res = await fetch('/api/admin/daily-repo?datesOnly=1')
     const data = await res.json()
 
     if (res.ok && data.items) {

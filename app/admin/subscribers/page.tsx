@@ -110,9 +110,16 @@ export default function SubscribersPage() {
 
   useEffect(() => {
     if (statusFilter === 'lang-changes') {
-      fetchLangChanges()
-    } else {
-      fetchSubscribers()
+      void fetchLangChanges()
+      return
+    }
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void fetchSubscribers(controller.signal)
+    }, searchQuery ? 300 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
     }
   }, [statusFilter, searchQuery])
 
@@ -131,20 +138,21 @@ export default function SubscribersPage() {
     }
   }
 
-  async function fetchSubscribers() {
+  async function fetchSubscribers(signal?: AbortSignal) {
     setLoading(true)
     try {
       const params = new URLSearchParams({ status: statusFilter })
       if (searchQuery) params.set('search', searchQuery)
-      const res = await fetch(`/api/admin/subscribers?${params}`)
+      const res = await fetch(`/api/admin/subscribers?${params}`, { signal })
       if (res.ok) {
         const json = await res.json()
         setData(json)
       }
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
       console.error('Fetch error:', error)
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }
 

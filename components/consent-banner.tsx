@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 import { Settings, ChevronDown, ChevronUp } from 'lucide-react'
 import {
   hasConsent,
@@ -12,6 +13,8 @@ import {
 } from '@/lib/consent'
 
 export function ConsentBanner() {
+  const pathname = usePathname()
+  const isAdminRoute = Boolean(pathname?.startsWith('/admin') || pathname?.startsWith('/login'))
   const [isVisible, setIsVisible] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [preferences, setPreferences] = useState<ConsentPreferences>({
@@ -23,12 +26,13 @@ export function ConsentBanner() {
   })
 
   useEffect(() => {
+    if (isAdminRoute) return
     // Nur anzeigen wenn noch kein Consent gegeben wurde
     if (!hasConsent()) {
       setIsVisible(true)
     }
     setPreferences(getConsent())
-  }, [])
+  }, [isAdminRoute])
 
   const handleAcceptAll = () => {
     acceptAll()
@@ -52,7 +56,7 @@ export function ConsentBanner() {
     }))
   }
 
-  if (!isVisible) return null
+  if (!isVisible || isAdminRoute) return null
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 p-4 md:p-6">

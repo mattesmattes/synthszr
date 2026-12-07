@@ -1,6 +1,7 @@
 'use client'
 
 import { Suspense, useEffect, useState, useRef, useCallback, useMemo } from 'react'
+import dynamic from 'next/dynamic'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Volume2, Mic, CheckCircle, Loader2, Save, Play, AlertTriangle, Info, Pause, Sparkles, Clock, FileText, Headphones, Users, History, Radio, FlaskConical } from 'lucide-react'
 import { StereoPodcastPlayer } from '@/components/stereo-podcast-player'
@@ -15,10 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { AudioFile } from '@/components/admin/audio-file-manager'
-import { PodcastTimeMachine } from '@/components/admin/podcast-time-machine'
-import { PodcastRegiePanel } from '@/components/admin/podcast-regie-panel'
 import type { GeminiCast } from '@/components/admin/gemini-voice-settings'
-import { PodcastVoiceLab } from '@/components/admin/podcast-voice-lab'
 import {
   DEFAULT_GEMINI_TTS_MODEL,
   DEFAULT_GEMINI_VOICES,
@@ -46,9 +44,31 @@ import {
   type TTSSettings,
   type TTSVoice,
 } from '@/components/admin/audio/types'
-import { RecordingTab } from '@/components/admin/audio/recording-tab'
-import { CharacterTab } from '@/components/admin/audio/character-tab'
-import { PodigeeTab } from '@/components/admin/audio/podigee-tab'
+
+const RecordingTab = dynamic(
+  () => import('@/components/admin/audio/recording-tab').then((m) => m.RecordingTab),
+  { ssr: false },
+)
+const CharacterTab = dynamic(
+  () => import('@/components/admin/audio/character-tab').then((m) => m.CharacterTab),
+  { ssr: false },
+)
+const PodigeeTab = dynamic(
+  () => import('@/components/admin/audio/podigee-tab').then((m) => m.PodigeeTab),
+  { ssr: false },
+)
+const PodcastTimeMachine = dynamic(
+  () => import('@/components/admin/podcast-time-machine').then((m) => m.PodcastTimeMachine),
+  { ssr: false },
+)
+const PodcastRegiePanel = dynamic(
+  () => import('@/components/admin/podcast-regie-panel').then((m) => m.PodcastRegiePanel),
+  { ssr: false },
+)
+const PodcastVoiceLab = dynamic(
+  () => import('@/components/admin/podcast-voice-lab').then((m) => m.PodcastVoiceLab),
+  { ssr: false },
+)
 
 export default function AudioPageWrapper() {
   return (
@@ -213,13 +233,28 @@ function AudioPage() {
   // Data Fetching
   // ---------------------------------------------------------------------------
 
+  const mountedRef = useRef(true)
+  const audioFilesLoadedRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   useEffect(() => {
     fetchTTSSettings()
     fetchRecentPosts()
-    fetchAudioFiles()
     fetchSmalltalkTopic()
     fetchPersonality()
   }, [])
+
+  useEffect(() => {
+    if (activeTab === 'recording' && !audioFilesLoadedRef.current) {
+      audioFilesLoadedRef.current = true
+      fetchAudioFiles()
+    }
+  }, [activeTab])
 
   // Fetch personality when Character tab becomes active
   useEffect(() => {
@@ -692,10 +727,12 @@ function AudioPage() {
       }).catch(err => console.error('[Podcast] Process trigger failed:', err))
 
       let completed = false
-      while (!completed) {
+      while (!completed && mountedRef.current) {
         await new Promise(resolve => setTimeout(resolve, 2000))
+        if (!mountedRef.current) break
         const statusRes = await fetch(`/api/podcast/jobs/${jobId}`, { credentials: 'include' })
         const status = await statusRes.json()
+        if (!mountedRef.current) break
         if (!statusRes.ok) throw new Error(status.error || 'Status-Abfrage fehlgeschlagen')
 
         setPodcastProgress(status.progress || 0)

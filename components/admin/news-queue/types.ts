@@ -32,6 +32,7 @@ export interface QueueItem {
   title: string
   excerpt: string | null
   content: string | null
+  content_length?: number | null
   source_identifier: string
   source_display_name: string | null
   source_url: string | null

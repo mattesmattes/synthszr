@@ -85,15 +85,22 @@ export function useJob(kind: JobKind, postId?: string, onFinished?: () => void) 
   // gerade erst angestossen haben muss.
   useEffect(() => { void load() }, [load])
 
-  // Polling nur, solange ein Lauf offen ist — getrennt vom Initial-Load oben.
-  // In einem gemeinsamen Effekt (Abhaengigkeit job?.status) wuerde jeder
-  // Statuswechsel (pending -> processing -> done) einen zusaetzlichen,
-  // sofortigen Fetch ausloesen, weil der Effekt-Koerper load() unbedingt
-  // aufruft, bevor er ueberhaupt prueft, ob noch offen ist.
+  // Polling nur, solange ein Lauf offen ist und der Tab sichtbar ist.
   useEffect(() => {
     if (!isJobOpen(job)) return
-    const t = setInterval(() => { void load() }, 5000)
-    return () => clearInterval(t)
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      void load()
+    }
+    const onVisibility = () => {
+      if (!document.hidden) void load()
+    }
+    const t = setInterval(poll, 10_000)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [load, job?.status])
 
   // Meldet EINMAL, wenn ein offener Lauf endet. Ohne das bleibt die Umgebung

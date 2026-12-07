@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers'
 import { timingSafeEqual } from 'crypto'
+import { cache } from 'react'
 import { NextRequest } from 'next/server'
 import { verifyBearerToken } from '@/lib/security/cron-auth'
 import {
@@ -36,7 +37,7 @@ export async function revokeSession(token: string): Promise<void> {
   return revokeStoredSession(token)
 }
 
-export async function getSession(): Promise<SessionPayload | null> {
+export const getSession = cache(async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies()
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value
 
@@ -45,7 +46,7 @@ export async function getSession(): Promise<SessionPayload | null> {
   }
 
   return verifySession(token)
-}
+})
 
 export async function setSessionCookie(token: string): Promise<void> {
   const cookieStore = await cookies()

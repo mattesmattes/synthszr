@@ -174,7 +174,7 @@ export function AdminSidebar({ collapsed = false, onToggle, onOpenCommand }: Adm
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        {sidebarInner(false, false)}
+        {mobileOpen ? sidebarInner(false, false) : null}
       </aside>
     </>
   )

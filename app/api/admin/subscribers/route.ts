@@ -38,24 +38,47 @@ export async function GET(request: NextRequest) {
       query = query.ilike('email', `%${search}%`)
     }
 
-    const { data, error, count } = await query
-
-    if (error) {
-      console.error('Fetch subscribers error:', error)
-      return NextResponse.json({ error: 'Failed to fetch subscribers' }, { status: 500 })
+    // Growth stats cutoffs for day/week/month
+    const now = new Date()
+    const cutoffs = {
+      day: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+      week: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
+      month: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
     }
 
-    // Get counts by status. HEAD requests with count:'exact' report the true
-    // total via Content-Range, unlike a plain select() which PostgREST caps
-    // at 1000 rows — counting rows fetched into the client silently topped
-    // out at 1000 once the table grew past it (Befund 2026-08-19).
-    const [allCount, pendingCount, activeCount, unsubscribedCount, bouncedCount] = await Promise.all([
+    // Run list query, 5 status counts (HEAD), and 6 growth counts (HEAD) in a single Promise.all
+    const [
+      { data, error, count },
+      allCount,
+      pendingCount,
+      activeCount,
+      unsubscribedCount,
+      bouncedCount,
+      dayNew,
+      weekNew,
+      monthNew,
+      dayChurned,
+      weekChurned,
+      monthChurned,
+    ] = await Promise.all([
+      query,
       supabase.from('subscribers').select('id', { count: 'exact', head: true }),
       supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
       supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'active'),
       supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed'),
       supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'bounced'),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.day),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.week),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.month),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.day),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.week),
+      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.month),
     ])
+
+    if (error) {
+      console.error('Fetch subscribers error:', error)
+      return NextResponse.json({ error: 'Failed to fetch subscribers' }, { status: 500 })
+    }
 
     const counts = {
       all: allCount.count || 0,
@@ -64,23 +87,6 @@ export async function GET(request: NextRequest) {
       unsubscribed: unsubscribedCount.count || 0,
       bounced: bouncedCount.count || 0,
     }
-
-    // Growth stats for day/week/month
-    const now = new Date()
-    const cutoffs = {
-      day: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
-      week: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-      month: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
-    }
-
-    const [dayNew, weekNew, monthNew, dayChurned, weekChurned, monthChurned] = await Promise.all([
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.day),
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.week),
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).gte('created_at', cutoffs.month),
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.day),
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.week),
-      supabase.from('subscribers').select('id', { count: 'exact', head: true }).eq('status', 'unsubscribed').gte('unsubscribed_at', cutoffs.month),
-    ])
 
     function calcGrowth(newCount: number, churnedCount: number, activeTotal: number) {
       const net = newCount - churnedCount

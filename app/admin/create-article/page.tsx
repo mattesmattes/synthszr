@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, useCallback, useMemo, startTransition } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef, startTransition } from 'react'
+import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
 import {
   Wand2,
@@ -41,7 +42,7 @@ import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useRouter } from 'next/navigation'
-import ReactMarkdown from 'react-markdown'
+const ReactMarkdown = dynamic(() => import('react-markdown'), { ssr: false })
 import { markdownToTiptap } from '@/lib/utils/markdown-to-tiptap'
 import { convertTiptapToMarkdown, parseTiptapContent } from '@/lib/utils/tiptap-to-markdown'
 import { parseArticleContent, generateSlug, type ArticleMetadata } from '@/lib/utils/parse-article-content'
@@ -156,11 +157,20 @@ export default function CreateArticlePage() {
     const total = st.total || 0
     setPipelineProgress(st.phase === 'writing' && total > 0 ? { current: Math.min(st.cursor ?? 0, total), total } : null)
   }
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   /** Pollt den Job-Status, bis er done oder error ist; liefert die Post-ID. Treibt nichts an — das tut der Cron. */
   async function followJob(jobId: string, startedAt: number): Promise<string> {
-    for (;;) {
+    while (mountedRef.current) {
       try {
         const s = await fetch(`/api/admin/article-job?jobId=${jobId}`, { credentials: 'include' })
+        if (!mountedRef.current) break
         if (s.ok) {
           const st: JobStatus = await s.json()
           applyJobStatus(st, startedAt)
@@ -176,6 +186,7 @@ export default function CreateArticlePage() {
       }
       await new Promise((r) => setTimeout(r, 3000))
     }
+    throw new Error('Abgebrochen')
   }
   const [articleContent, setArticleContent] = useState('')
   const [copied, setCopied] = useState(false)
@@ -302,27 +313,33 @@ export default function CreateArticlePage() {
   async function loadData() {
     setLoading(true)
     try {
-      // Load queue stats
-      const statsRes = await fetch('/api/admin/news-queue?action=stats')
-      if (statsRes.ok) {
-        const stats = await statsRes.json()
+      const [statsRes, distRes, digestsRes, promptRes, vocabRes] = await Promise.all([
+        fetch('/api/admin/news-queue?action=stats'),
+        fetch('/api/admin/news-queue?action=distribution'),
+        fetch('/api/admin/daily-digests', { credentials: 'include' }),
+        fetch('/api/admin/ghostwriter-prompts?active=true', { credentials: 'include' }),
+        fetch('/api/admin/vocabulary', { credentials: 'include' }),
+      ])
+
+      const [stats, dist, digestsJson, promptData, vocabData] = await Promise.all([
+        statsRes.ok ? statsRes.json() : Promise.resolve(null),
+        distRes.ok ? distRes.json() : Promise.resolve(null),
+        digestsRes.ok ? digestsRes.json() : Promise.resolve(null),
+        promptRes.ok ? promptRes.json() : Promise.resolve(null),
+        vocabRes.ok ? vocabRes.json() : Promise.resolve(null),
+      ])
+
+      if (stats) {
         setQueueStats({
           pending: stats.pending || 0,
           selected: stats.selected || 0,
           used: stats.used || 0,
           oldestSelectedAt: stats.oldestSelectedAt || null
         })
-        // Beim Laden auf die Zahl der manuell ausgewählten Items stellen
-        // (Betreiber-Vorgabe 2026-09-19) — ein kleinerer gespeicherter Wert
-        // schnitt die Auswahl sonst still ab. Ohne Auswahl bleibt der
-        // gespeicherte Wert für die Pending-Fallback-Auswahl.
         if (stats.selected > 0) setMaxQueueItems(stats.selected)
       }
 
-      // Load source distribution
-      const distRes = await fetch('/api/admin/news-queue?action=distribution')
-      if (distRes.ok) {
-        const dist = await distRes.json()
+      if (dist) {
         setSourceDistribution(
           (dist || []).map((d: { source_identifier: string; source_display_name: string | null; item_count: number; percentage_of_total: number }) => ({
             source: d.source_display_name || d.source_identifier,
@@ -332,33 +349,18 @@ export default function CreateArticlePage() {
         )
       }
 
-      // Load digests (still needed for image generation reference)
-      const digestsRes = await fetch('/api/admin/daily-digests', { credentials: 'include' })
-      if (digestsRes.ok) {
-        const { digests: digestsData } = await digestsRes.json()
-        const trimmed = (digestsData ?? []).slice(0, 5)
-        if (trimmed.length > 0) {
-          setDigests(trimmed)
-          setSelectedDigestId(trimmed[0].id)
-        }
+      const trimmed = (digestsJson?.digests ?? []).slice(0, 5)
+      if (trimmed.length > 0) {
+        setDigests(trimmed)
+        setSelectedDigestId(trimmed[0].id)
       }
 
-      // Load active ghostwriter prompt
-      const promptRes = await fetch('/api/admin/ghostwriter-prompts?active=true', { credentials: 'include' })
-      if (promptRes.ok) {
-        const promptData = await promptRes.json()
-        if (promptData && !promptData.error) {
-          setActivePrompt(promptData)
-        }
+      if (promptData && !promptData.error) {
+        setActivePrompt(promptData)
       }
 
-      // Load vocabulary
-      const vocabRes = await fetch('/api/admin/vocabulary', { credentials: 'include' })
-      if (vocabRes.ok) {
-        const vocabData = await vocabRes.json()
-        if (vocabData) {
-          setVocabulary(vocabData)
-        }
+      if (vocabData) {
+        setVocabulary(vocabData)
       }
     } catch (error) {
       console.error('Error loading data:', error)
@@ -615,9 +617,10 @@ export default function CreateArticlePage() {
 
       // Embed queue item IDs into H2 headings for stable thumbnail matching
       // This allows thumbnails to follow H2s when users reorder articles in the editor
+      let queueItemsData: Array<{ id: string; title: string; content: string | null }> = []
       if (usedQueueItemIds.length > 0) {
-        // Fetch queue item titles for matching
-        const queueItemsData = await fetchQueueItemsByIds<{ id: string; title: string; content: string | null }>(
+        // Fetch queue item titles + content once and reuse below for cover image generation
+        queueItemsData = await fetchQueueItemsByIds<{ id: string; title: string; content: string | null }>(
           usedQueueItemIds,
           'id, title, content'
         )
@@ -668,24 +671,14 @@ export default function CreateArticlePage() {
         console.log('[Queue] Items will be marked as "used" when post is published')
       }
 
-      // Trigger background image generation
-      // Priority: 1. Queue items content (new flow), 2. Digest content (legacy)
+      // Trigger background image generation reusing already-fetched queue items
       if (newPost?.id) {
-        // Fetch queue items for image generation if we have IDs
-        if (usedQueueItemIds.length > 0) {
-          const queueItems = await fetchQueueItemsByIds<{ content: string | null; title: string }>(
-            usedQueueItemIds,
-            'content, title',
-            1
-          )
-
-          if (queueItems && queueItems[0]) {
-            // Use content if available, fallback to title
-            const newsContent = queueItems[0].content || queueItems[0].title
-            if (newsContent) {
-              console.log('[Images] Triggering cover image from first queue item')
-              triggerImageGeneration(newPost.id, newsContent)
-            }
+        if (queueItemsData.length > 0) {
+          const firstItem = queueItemsData.find((q) => q.id === usedQueueItemIds[0]) ?? queueItemsData[0]
+          const newsContent = firstItem.content || firstItem.title
+          if (newsContent) {
+            console.log('[Images] Triggering cover image from first queue item')
+            triggerImageGeneration(newPost.id, newsContent)
           }
         } else if (selectedDigest?.analysis_content) {
           // Fallback to digest content (legacy)

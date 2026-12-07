@@ -8,6 +8,9 @@ export function PageTracker() {
   const pathname = usePathname()
 
   useEffect(() => {
+    if (!pathname || pathname.startsWith('/admin') || pathname.startsWith('/login')) {
+      return
+    }
     trackEvent('page_view')
   }, [pathname])
 

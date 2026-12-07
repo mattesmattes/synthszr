@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
 import { Loader2, CheckCircle2, XCircle, Trash2, RefreshCw, Eye, EyeOff, BookOpen, Languages, ExternalLink, ChevronDown, ChevronUp } from 'lucide-react'
@@ -102,8 +102,11 @@ function wordDiff(oldText: string, newText: string): DiffToken[] {
   return tokens
 }
 
-function RevisionDiff({ body, pendingBody }: { body: unknown; pendingBody: unknown }) {
-  const tokens = wordDiff(tiptapPlainText(body), tiptapPlainText(pendingBody))
+const RevisionDiff = memo(function RevisionDiff({ body, pendingBody }: { body: unknown; pendingBody: unknown }) {
+  const tokens = useMemo(
+    () => wordDiff(tiptapPlainText(body), tiptapPlainText(pendingBody)),
+    [body, pendingBody],
+  )
   return (
     <div className="rounded-md border bg-muted/40 p-3 text-sm leading-relaxed whitespace-pre-wrap">
       {tokens.map((t, idx) => {
@@ -123,7 +126,7 @@ function RevisionDiff({ body, pendingBody }: { body: unknown; pendingBody: unkno
       })}
     </div>
   )
-}
+})
 
 // --- Badges ---
 
@@ -233,7 +236,12 @@ export default function GlossaryAdminPage() {
     }
   }, [])
 
+  const termsLoadedRef = useRef(false)
+  const termsDirtyRef = useRef(false)
+
   const fetchTerms = useCallback(async () => {
+    termsLoadedRef.current = true
+    termsDirtyRef.current = false
     setLoading(true)
     setError(null)
     try {
@@ -276,8 +284,18 @@ export default function GlossaryAdminPage() {
   }, [fetchDetail])
 
   useEffect(() => {
-    fetchTerms()
-  }, [fetchTerms])
+    if (view === 'terms' && (!termsLoadedRef.current || termsDirtyRef.current)) {
+      void fetchTerms()
+    }
+  }, [view, fetchTerms])
+
+  const handleTermsChanged = useCallback(() => {
+    if (view === 'terms') {
+      void fetchTerms()
+    } else {
+      termsDirtyRef.current = true
+    }
+  }, [view, fetchTerms])
 
   // Vorschau bedarfsweise nachladen (nicht-pending Begriffe haben noch
   // keinen Detail-Fetch aus fetchTerms bekommen).
@@ -493,7 +511,7 @@ export default function GlossaryAdminPage() {
         )}
       </div>
 
-      {view === 'crawl' && <GlossaryCrawlPanel onTermsChanged={fetchTerms} />}
+      {view === 'crawl' && <GlossaryCrawlPanel onTermsChanged={handleTermsChanged} />}
 
       {view === 'terms' && (
       <>
@@ -706,7 +724,9 @@ export default function GlossaryAdminPage() {
                         Lade Vorschau...
                       </div>
                     )}
-                    {!detailLoading[term.slug] && detail && (
+                    {!detailLoading[term.slug] && detail && (() => {
+                      const bodyText = tiptapPlainText(detail.body)
+                      return (
                       <>
                         {detail.illustration_url && (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -716,15 +736,16 @@ export default function GlossaryAdminPage() {
                             className="h-32 w-auto rounded-md border object-cover"
                           />
                         )}
-                        {tiptapPlainText(detail.body) ? (
+                        {bodyText ? (
                           <div className="rounded-md border bg-muted/40 p-3 text-sm leading-relaxed whitespace-pre-wrap">
-                            {tiptapPlainText(detail.body)}
+                            {bodyText}
                           </div>
                         ) : (
                           <p className="text-sm text-muted-foreground">Kein Text vorhanden.</p>
                         )}
                       </>
-                    )}
+                      )
+                    })()}
                     {!detailLoading[term.slug] && !detail && detailErrors[term.slug] && (
                       <div className="flex items-center gap-2 text-sm text-red-600">
                         <XCircle className="h-4 w-4 shrink-0" />

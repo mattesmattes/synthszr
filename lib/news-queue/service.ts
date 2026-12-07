@@ -1002,71 +1002,74 @@ export async function getQueueStats(): Promise<{
 
   // Pure read — no longer mutates selections. (Abandoned selections are
   // recycled by the resetStuckSelectedItems() cron, not on every stats load.)
-
-  // Fetch recent items (7-day window) for pending/used/expired counts
-  // Paginate to bypass PostgREST 1000-row limit
+  // Execute lightweight HEAD count queries + single oldest-selected lookup in parallel
+  // instead of scanning 3,500+ raw rows over PostgREST pagination.
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
-  let data: Array<{ status: string; expires_at: string | null; selected_at: string | null }> = []
-  let offset = 0
-  const PAGE = 1000
-  while (true) {
-    const { data: page, error: pageErr } = await supabase
+
+  const [
+    pendingRes,
+    expiredPendingRes,
+    expiredExplicitRes,
+    usedRes,
+    skippedRes,
+    totalRes,
+    selectedCountRes,
+    oldestSelectedRes,
+  ] = await Promise.all([
+    supabase
       .from('news_queue')
-      .select('status, expires_at, selected_at')
+      .select('id', { count: 'exact', head: true })
       .gte('queued_at', sevenDaysAgo)
-      .range(offset, offset + PAGE - 1)
-    if (pageErr || !page || page.length === 0) break
-    data.push(...page)
-    if (page.length < PAGE) break
-    offset += PAGE
+      .eq('status', 'pending')
+      .or(`expires_at.is.null,expires_at.gte.${now}`),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .gte('queued_at', sevenDaysAgo)
+      .eq('status', 'pending')
+      .lt('expires_at', now),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .gte('queued_at', sevenDaysAgo)
+      .eq('status', 'expired'),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .gte('queued_at', sevenDaysAgo)
+      .eq('status', 'used'),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .gte('queued_at', sevenDaysAgo)
+      .eq('status', 'skipped'),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .gte('queued_at', sevenDaysAgo),
+    supabase
+      .from('news_queue')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'selected'),
+    supabase
+      .from('news_queue')
+      .select('selected_at')
+      .eq('status', 'selected')
+      .not('selected_at', 'is', null)
+      .order('selected_at', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ])
+
+  return {
+    pending: pendingRes.count ?? 0,
+    selected: selectedCountRes.count ?? 0,
+    used: usedRes.count ?? 0,
+    expired: (expiredPendingRes.count ?? 0) + (expiredExplicitRes.count ?? 0),
+    skipped: skippedRes.count ?? 0,
+    total: totalRes.count ?? 0,
+    oldestSelectedAt: (oldestSelectedRes.data as { selected_at?: string | null } | null)?.selected_at ?? null,
   }
-
-  // Fetch selected items separately — they must always be counted regardless
-  // of queued_at age (items may have been queued weeks ago but selected today)
-  const { data: selectedData } = await supabase
-    .from('news_queue')
-    .select('selected_at')
-    .eq('status', 'selected')
-
-  if (data.length === 0 && !selectedData?.length) {
-    return { pending: 0, selected: 0, used: 0, expired: 0, skipped: 0, total: 0, oldestSelectedAt: null }
-  }
-
-  const selectedCount = selectedData?.length || 0
-
-  const stats = {
-    pending: 0,
-    selected: selectedCount,
-    used: 0,
-    expired: 0,
-    skipped: 0,
-    total: data.length,
-    oldestSelectedAt: null as string | null
-  }
-
-  for (const item of data) {
-    // Count pending items as expired if past expiration date
-    if (item.status === 'pending' && item.expires_at && item.expires_at < now) {
-      stats.expired++
-    } else if (item.status !== 'selected') {
-      // Skip selected — already counted above from separate query
-      const status = item.status as keyof typeof stats
-      if (status in stats && typeof stats[status] === 'number') {
-        (stats[status] as number)++
-      }
-    }
-  }
-
-  // Track oldest selected_at
-  for (const item of selectedData || []) {
-    if (item.selected_at) {
-      if (!stats.oldestSelectedAt || item.selected_at < stats.oldestSelectedAt) {
-        stats.oldestSelectedAt = item.selected_at
-      }
-    }
-  }
-
-  return stats
 }
 
 /**

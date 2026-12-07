@@ -29,6 +29,9 @@ export interface PodigeeStats {
   totals: { total: number; apple: number; spotify: number }
 }
 
+const CACHE_TTL_MS = 15 * 60 * 1000
+const podigeeCache = new Map<string, { data: PodigeeStats; expiresAt: number }>()
+
 export async function GET(request: NextRequest) {
   const session = await getSession()
   if (!session) {
@@ -44,7 +47,17 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url)
   const period = (searchParams.get('period') || '7d') as Period
+  const refresh = searchParams.get('refresh') === '1'
   const days = PERIOD_DAYS[period] ?? 7
+
+  if (!refresh) {
+    const cached = podigeeCache.get(period)
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(cached.data, {
+        headers: { 'Cache-Control': 'private, max-age=300' },
+      })
+    }
+  }
 
   const to = new Date()
   const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
@@ -85,7 +98,12 @@ export async function GET(request: NextRequest) {
       { total: 0, apple: 0, spotify: 0 }
     )
 
-    return NextResponse.json({ period, days: resultDays, totals } satisfies PodigeeStats)
+    const payload: PodigeeStats = { period, days: resultDays, totals }
+    podigeeCache.set(period, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
+
+    return NextResponse.json(payload, {
+      headers: { 'Cache-Control': 'private, max-age=300' },
+    })
   } catch (error) {
     console.error('[Podigee Analytics] Error:', error)
     return NextResponse.json({ error: 'Interner Fehler' }, { status: 500 })

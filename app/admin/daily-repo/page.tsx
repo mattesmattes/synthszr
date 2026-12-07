@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useMemo } from 'react'
+import dynamic from 'next/dynamic'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
 import { Database, Calendar, Mail, FileText, Link2, Loader2, ExternalLink, Eye, Trash2, Plus, RefreshCw, StickyNote, Download, PenLine, Globe, ListTodo, Newspaper } from 'lucide-react'
@@ -12,7 +13,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { FetchProgress } from '@/components/admin/fetch-progress'
+const FetchProgress = dynamic(
+  () => import('@/components/admin/fetch-progress').then((m) => m.FetchProgress),
+  { ssr: false },
+)
 import {
   useMultiSelect,
   MultiSelectBar,
@@ -94,37 +98,11 @@ export default function DailyRepoPage() {
   async function fetchRepoSummaries() {
     setLoading(true)
 
-    // Get all unique newsletter_dates with counts
-    const res = await fetch('/api/admin/daily-repo')
-    const { items: data } = await res.json()
+    const res = await fetch('/api/admin/daily-repo?summary=1')
+    const data = await res.json()
 
-    if (res.ok && data) {
-      // Group by date
-      const summaryMap = new Map<string, RepoSummary>()
-
-      for (const item of data) {
-        const date = item.newsletter_date
-        if (!date) continue
-
-        const existing = summaryMap.get(date) || {
-          date,
-          count: 0,
-          newsletters: 0,
-          articles: 0,
-          webcrawl: 0,
-          totalChars: 0,
-        }
-
-        existing.count++
-        if (item.source_type === 'newsletter') existing.newsletters++
-        if (item.source_type === 'article') existing.articles++
-        if (item.source_type === 'webcrawl') existing.webcrawl++
-        existing.totalChars += item.content?.length || 0
-
-        summaryMap.set(date, existing)
-      }
-
-      setRepoSummaries(Array.from(summaryMap.values()))
+    if (res.ok && data?.summaries) {
+      setRepoSummaries(data.summaries)
     }
     setLoading(false)
   }
@@ -279,10 +257,13 @@ export default function DailyRepoPage() {
       setManualContent('')
       setShowManualDialog(false)
 
-      // Refresh data and navigate to the target date
-      setSelectedDate(targetDate)
+      // Refresh data and navigate to the target date (only call fetchItemsForDate directly if date didn't change)
       fetchRepoSummaries()
-      fetchItemsForDate(targetDate)
+      if (targetDate === selectedDate) {
+        fetchItemsForDate(targetDate)
+      } else {
+        setSelectedDate(targetDate)
+      }
     } catch (error) {
       console.error('Manual article save error:', error)
       toast.error('Fehler beim Speichern')
@@ -404,8 +385,9 @@ export default function DailyRepoPage() {
                 const refreshDate = webCrawlTargetDate || selectedDate
                 if (webCrawlTargetDate && webCrawlTargetDate !== selectedDate) {
                   setSelectedDate(webCrawlTargetDate)
+                } else {
+                  fetchItemsForDate(refreshDate)
                 }
-                fetchItemsForDate(refreshDate)
               }
             } catch (e) {
               console.error('Error parsing SSE:', e)
@@ -755,6 +737,7 @@ export default function DailyRepoPage() {
                             alt=""
                             width={16}
                             height={16}
+                            loading="lazy"
                             className="rounded-sm"
                             onError={(e) => {
                               // Fall back to type icon
@@ -890,8 +873,11 @@ export default function DailyRepoPage() {
               targetDate={fetchDate}
               onComplete={() => {
                 fetchRepoSummaries()
-                fetchItemsForDate(fetchDate)
-                setSelectedDate(fetchDate)
+                if (fetchDate === selectedDate) {
+                  fetchItemsForDate(fetchDate)
+                } else {
+                  setSelectedDate(fetchDate)
+                }
                 setShowFetchDialog(false)
               }}
             />

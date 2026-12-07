@@ -98,19 +98,26 @@ export async function listRecentComments(
   }
   const rows = (data ?? []) as Row[]
 
-  // Artikel je Quelle nachladen — Titel, Slug und (für die Abschnitts-
-  // Überschrift) der Content der generierten Posts.
+  // Artikel je Quelle parallel nachladen — Titel, Slug und (nur wenn mindestens
+  // ein generierter Kommentar noch keine gespeicherte Abschnitts-Überschrift
+  // hat) der Content der generierten Posts.
   type PostRow = { id: string; slug: string; title: string; content?: unknown }
   const posts = new Map<string, PostRow>()
-  for (const source of ['generated_posts', 'posts'] as const) {
-    const ids = [...new Set(rows.filter((r) => r.post_source === source).map((r) => r.post_id))]
-    if (ids.length === 0) continue
-    const { data: found } = await supabase
-      .from(source)
-      .select(source === 'generated_posts' ? 'id, slug, title, content' : 'id, slug, title')
-      .in('id', ids)
-    for (const p of (found ?? []) as unknown as PostRow[]) posts.set(`${source}:${p.id}`, p)
-  }
+  const needsContent = rows.some(
+    (r) => r.post_source === 'generated_posts' && !r.section_headline?.trim() && Boolean(r.section_anchor),
+  )
+
+  await Promise.all(
+    (['generated_posts', 'posts'] as const).map(async (source) => {
+      const ids = [...new Set(rows.filter((r) => r.post_source === source).map((r) => r.post_id))]
+      if (ids.length === 0) return
+      const { data: found } = await supabase
+        .from(source)
+        .select(source === 'generated_posts' && needsContent ? 'id, slug, title, content' : 'id, slug, title')
+        .in('id', ids)
+      for (const p of (found ?? []) as unknown as PostRow[]) posts.set(`${source}:${p.id}`, p)
+    }),
+  )
 
   return {
     hours: opts.hours,

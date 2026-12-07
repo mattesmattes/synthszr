@@ -70,36 +70,54 @@ export function AdminStatusStrip() {
 
   useEffect(() => {
     let cancelled = false
+    let lastFastAt = 0
+    let lastSlowAt = 0
 
     const loadFast = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      lastFastAt = Date.now()
       try {
         const res = await fetch('/api/admin/fetch-status')
         if (res.ok && !cancelled) setFetchStatus(await res.json())
       } catch { /* ignore */ }
     }
 
-    const loadSlow = async () => {
-      try {
-        const [g, h, c] = await Promise.all([
-          fetch('/api/gmail/status').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          fetch('/api/admin/health-status').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          fetch('/api/admin/comments/recent').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        ])
-        if (cancelled) return
-        setGmailUpdatedAt(g?.updatedAt ?? null)
-        if (h) setHealthStatus(h)
-        if (c) setCommentsData(c)
-      } catch { /* ignore */ }
+    const loadSlow = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      lastSlowAt = Date.now()
+      void fetch('/api/gmail/status?quick=1')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((g) => { if (!cancelled) setGmailUpdatedAt(g?.updatedAt ?? null) })
+        .catch(() => { if (!cancelled) setGmailUpdatedAt((prev) => prev === undefined ? null : prev) })
+
+      void fetch('/api/admin/health-status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((h) => { if (!cancelled && h) setHealthStatus(h) })
+        .catch(() => {})
+
+      void fetch('/api/admin/comments/recent')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((c) => { if (!cancelled && c) setCommentsData(c) })
+        .catch(() => {})
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) return
+      const now = Date.now()
+      if (now - lastFastAt >= 30_000) void loadFast()
+      if (now - lastSlowAt >= 2 * 60_000) loadSlow()
     }
 
     void loadFast()
-    void loadSlow()
+    loadSlow()
     const fastTimer = window.setInterval(loadFast, 60_000)
     const slowTimer = window.setInterval(loadSlow, 5 * 60_000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
     return () => {
       cancelled = true
       window.clearInterval(fastTimer)
       window.clearInterval(slowTimer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
     }
   }, [])
 

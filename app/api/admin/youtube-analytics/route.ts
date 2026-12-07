@@ -24,6 +24,9 @@ export interface YouTubeStats {
   channelTitle: string | null
 }
 
+const CACHE_TTL_MS = 15 * 60 * 1000
+const youtubeCache = new Map<string, { data: YouTubeStats; expiresAt: number }>()
+
 export async function GET(request: NextRequest) {
   const session = await getSession()
   if (!session) {
@@ -39,11 +42,21 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url)
   const period = (searchParams.get('period') || '7d') as Period
+  const refresh = searchParams.get('refresh') === '1'
   const days = PERIOD_DAYS[period] ?? 7
 
+  if (!refresh) {
+    const cached = youtubeCache.get(period)
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(cached.data, {
+        headers: { 'Cache-Control': 'private, max-age=300' },
+      })
+    }
+  }
+
   try {
-    // Fetch channel statistics (total subscribers + total views)
-    const channelUrl = `https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet&id=${channelId}&key=${apiKey}`
+    // Fetch channel statistics + contentDetails (needed for uploadsPlaylistId so we avoid 100-quota search API)
+    const channelUrl = `https://www.googleapis.com/youtube/v3/channels?part=statistics,snippet,contentDetails&id=${channelId}&key=${apiKey}`
     const channelRes = await fetch(channelUrl, { cache: 'no-store' })
 
     if (!channelRes.ok) {
@@ -147,12 +160,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({
+    const payload: YouTubeStats = {
       period,
       days: videoDays,
       totals: { views: totalViews, subscribers: totalSubscribers },
       channelTitle,
-    } satisfies YouTubeStats)
+    }
+    youtubeCache.set(period, { data: payload, expiresAt: Date.now() + CACHE_TTL_MS })
+
+    return NextResponse.json(payload, {
+      headers: { 'Cache-Control': 'private, max-age=300' },
+    })
   } catch (error) {
     console.error('[YouTube Analytics] Error:', error)
     return NextResponse.json({ error: 'Interner Fehler' }, { status: 500 })

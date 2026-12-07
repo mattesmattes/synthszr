@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { useState, useEffect, useRef, useCallback } from "react"
+import { usePathname } from "next/navigation"
 import { X, Loader2, CheckCircle2 } from "lucide-react"
 
 const COOKIE_NAME = 'synthszr_subscribed'
@@ -45,6 +46,8 @@ function getCookie(name: string): string | null {
 }
 
 export function NewsletterPopup() {
+  const pathname = usePathname()
+  const isAdminRoute = Boolean(pathname?.startsWith('/admin') || pathname?.startsWith('/login'))
   const [isVisible, setIsVisible] = useState(false)
   const [email, setEmail] = useState("")
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
@@ -57,6 +60,10 @@ export function NewsletterPopup() {
 
   // Check if popup should be shown
   useEffect(() => {
+    if (isAdminRoute) {
+      return
+    }
+
     // Don't show if already subscribed
     if (getCookie(COOKIE_NAME)) {
       return
@@ -84,7 +91,7 @@ export function NewsletterPopup() {
     }, POPUP_DELAY_MS)
 
     return () => clearTimeout(timer)
-  }, [])
+  }, [isAdminRoute])
 
   // Close on outside click
   const handleOutsideClick = useCallback((e: MouseEvent) => {

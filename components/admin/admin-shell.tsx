@@ -1,11 +1,16 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { cn } from '@/lib/utils'
 import { AdminSidebar } from './admin-sidebar'
 import { AdminFeedbackProvider } from './admin-feedback'
-import { AdminCommandPalette } from './admin-command-palette'
 import { SystemAlertBanner } from './system-alert-banner'
+
+const AdminCommandPalette = dynamic(
+  () => import('./admin-command-palette').then((m) => m.AdminCommandPalette),
+  { ssr: false },
+)
 
 /** Merkt den Zustand nur im Browser des Betreibers (Komfort, keine fachliche Einstellung). */
 const STORAGE_KEY = 'admin-sidebar-collapsed'
@@ -20,6 +25,19 @@ const STORAGE_KEY = 'admin-sidebar-collapsed'
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false)
   const [commandOpen, setCommandOpen] = useState(false)
+  const [commandLoaded, setCommandLoaded] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCommandLoaded(true)
+        setCommandOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   useEffect(() => {
     try {
@@ -52,9 +70,14 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       <AdminSidebar
         collapsed={collapsed}
         onToggle={toggle}
-        onOpenCommand={() => setCommandOpen(true)}
+        onOpenCommand={() => {
+          setCommandLoaded(true)
+          setCommandOpen(true)
+        }}
       />
-      <AdminCommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+      {commandLoaded ? (
+        <AdminCommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+      ) : null}
       {/* pt-14 auf Mobil für den festen Kopf, links Platz für die Leiste auf Desktop */}
       <main
         className={cn(

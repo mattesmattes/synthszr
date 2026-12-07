@@ -64,7 +64,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { AdminStatusStrip } from '@/components/admin/admin-status-strip'
-import { TiptapEditor } from '@/components/tiptap-editor'
+import dynamic from 'next/dynamic'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { verifyContentUrls } from '@/lib/utils/url-verifier'
 import { applySectionResult } from '@/lib/enrich/sections'
@@ -86,8 +86,19 @@ import {
   type ArticleThumbnailItem,
   type CombinedPost,
 } from '@/components/admin/posts/helpers'
-import { ViewPostDialog } from '@/components/admin/posts/view-post-dialog'
-import { EditPostImagesTab } from '@/components/admin/posts/edit-post-images-tab'
+
+const TiptapEditor = dynamic(
+  () => import('@/components/tiptap-editor').then((m) => m.TiptapEditor),
+  { ssr: false },
+)
+const ViewPostDialog = dynamic(
+  () => import('@/components/admin/posts/view-post-dialog').then((m) => m.ViewPostDialog),
+  { ssr: false },
+)
+const EditPostImagesTab = dynamic(
+  () => import('@/components/admin/posts/edit-post-images-tab').then((m) => m.EditPostImagesTab),
+  { ssr: false },
+)
 
 export default function AdminPage() {
   const confirmDialog = useConfirm()
@@ -373,26 +384,31 @@ export default function AdminPage() {
   async function fetchPosts() {
     setLoading(true)
 
-    // Fetch manual posts
-    const manualPostsRes = await fetch(
-      `/api/admin/posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at')}`,
-      { credentials: 'include' }
-    )
-    const manualPosts: Array<{
-      id: string; title: string; slug: string; excerpt: string | null
-      content: string | Record<string, unknown>; category: string | null; status: string | null; created_at: string
-    }> = manualPostsRes.ok ? await manualPostsRes.json() : []
+    const [manualPostsRes, aiPostsRes] = await Promise.all([
+      fetch(
+        `/api/admin/posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at')}`,
+        { credentials: 'include' }
+      ),
+      fetch(
+        `/api/admin/generated-posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at, word_count, ai_model')}`,
+        { credentials: 'include' }
+      ),
+    ])
 
-    // Fetch AI-generated posts
-    const aiPostsRes = await fetch(
-      `/api/admin/generated-posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at, word_count, ai_model')}`,
-      { credentials: 'include' }
-    )
-    const aiPosts: Array<{
-      id: string; title: string; slug: string | null; excerpt: string | null
-      content: string | Record<string, unknown>; category: string | null; status: string; created_at: string
-      word_count: number | null; ai_model: string | null
-    }> = aiPostsRes.ok ? await aiPostsRes.json() : []
+    const [manualPosts, aiPosts]: [
+      Array<{
+        id: string; title: string; slug: string; excerpt: string | null
+        content: string | Record<string, unknown>; category: string | null; status: string | null; created_at: string
+      }>,
+      Array<{
+        id: string; title: string; slug: string | null; excerpt: string | null
+        content: string | Record<string, unknown>; category: string | null; status: string; created_at: string
+        word_count: number | null; ai_model: string | null
+      }>,
+    ] = await Promise.all([
+      manualPostsRes.ok ? manualPostsRes.json() : Promise.resolve([]),
+      aiPostsRes.ok ? aiPostsRes.json() : Promise.resolve([]),
+    ])
 
     // Combine and normalize
     const combined: CombinedPost[] = [
@@ -483,12 +499,23 @@ export default function AdminPage() {
     }
   }
 
-  // Cheap deep-compare via JSON.stringify — TipTap content is plain JSON
-  // without functions/dates, so no need for a fuzzy-equal lib.
-  const isEditFormDirty = !!editFormSnapshot && JSON.stringify(editForm) !== JSON.stringify(editFormSnapshot)
+  function checkEditFormDirty(): boolean {
+    if (!editFormSnapshot) return false
+    if (
+      editForm.title !== editFormSnapshot.title ||
+      editForm.slug !== editFormSnapshot.slug ||
+      editForm.excerpt !== editFormSnapshot.excerpt ||
+      editForm.category !== editFormSnapshot.category ||
+      editForm.status !== editFormSnapshot.status
+    ) {
+      return true
+    }
+    if (editForm.content === editFormSnapshot.content) return false
+    return JSON.stringify(editForm.content) !== JSON.stringify(editFormSnapshot.content)
+  }
 
   function tryCloseEditDialog() {
-    if (isEditFormDirty) {
+    if (checkEditFormDirty()) {
       setShowDiscardConfirm(true)
       return
     }

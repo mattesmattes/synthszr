@@ -11,6 +11,9 @@ import { createOrGetJob } from '@/lib/glossary/jobs/service'
 import type { GlossaryCandidate } from '@/lib/glossary/types'
 import { revalidatePostPaths } from '@/lib/comments/service'
 
+const DEFAULT_GENERATED_POST_SELECT =
+  'id, digest_id, prompt_id, title, slug, excerpt, category, content, word_count, status, ai_model, cover_image_id, pending_queue_item_ids, pending_glossary_terms, created_at, updated_at'
+
 // maxDuration=300 ist raus (Umbau 2026-08-06): das war ausschliesslich fuer
 // die synchrone Begriffs-Erzeugung im PATCH-Pfad da (bis zu drei Begriffe a
 // 45-90s, also bis zu 270s direkt am 300s-Limit — der Betreiber sah einen
@@ -126,7 +129,7 @@ export async function GET(request: NextRequest) {
       if (id) {
         const { data, error } = await supabase
           .from('generated_posts')
-          .select(select || '*')
+          .select(select || DEFAULT_GENERATED_POST_SELECT)
           .eq('id', id)
           .single()
         if (error) return NextResponse.json({ error: error.message }, { status: 500 })
@@ -135,7 +138,7 @@ export async function GET(request: NextRequest) {
 
       let query = supabase
         .from('generated_posts')
-        .select(select || '*')
+        .select(select || DEFAULT_GENERATED_POST_SELECT)
         .order('created_at', { ascending: false })
       if (status) query = query.eq('status', status)
       if (limit) query = query.limit(parseInt(limit, 10))
@@ -155,24 +158,43 @@ export async function GET(request: NextRequest) {
     const { data, error } = await supabase
       .from('generated_posts')
       .select(`
-        *,
+        ${DEFAULT_GENERATED_POST_SELECT},
         digest:daily_digests(id, digest_date, analysis_content, word_count),
         prompt:ghostwriter_prompts(name)
       `)
       .order('created_at', { ascending: false })
 
-    // For each post with a digest, fetch the source items from daily_repo
-    if (data) {
-      for (const post of data) {
-        if (post.digest?.id) {
-          const { data: sources } = await supabase
-            .from('daily_repo')
-            .select('id, title, source_url, source_email, source_type, collected_at')
-            .eq('newsletter_date', post.digest.digest_date)
-            .order('collected_at', { ascending: true })
+    // Batch-load source items for all unique digest dates instead of N+1 queries
+    if (data && data.length > 0) {
+      const uniqueDates = [...new Set(
+        data
+          .map((post) => (post as { digest?: { digest_date?: string } | null }).digest?.digest_date)
+          .filter((d): d is string => Boolean(d))
+      )]
 
-          if (sources) {
-            post.digest.sources = sources
+      if (uniqueDates.length > 0) {
+        const { data: allSources } = await supabase
+          .from('daily_repo')
+          .select('id, title, source_url, source_email, source_type, collected_at, newsletter_date')
+          .in('newsletter_date', uniqueDates)
+          .order('collected_at', { ascending: true })
+
+        const sourcesByDate = new Map<string, typeof allSources>()
+        for (const s of allSources ?? []) {
+          const d = (s as { newsletter_date?: string }).newsletter_date
+          if (!d) continue
+          const arr = sourcesByDate.get(d)
+          if (arr) arr.push(s)
+          else sourcesByDate.set(d, [s])
+        }
+
+        for (const post of data) {
+          const digest = (post as { digest?: { id?: string; digest_date?: string; sources?: unknown[] } | null }).digest
+          if (digest?.id && digest.digest_date) {
+            const sources = sourcesByDate.get(digest.digest_date)
+            if (sources) {
+              digest.sources = sources
+            }
           }
         }
       }
@@ -451,6 +473,7 @@ export async function PUT(request: NextRequest) {
 
     // Check if we're publishing (need to know previous status)
     let wasPublished = false
+    let existingPostContent: unknown = undefined
     if (status === 'published') {
       const { data: currentPost, error: readError } = await supabase
         .from('generated_posts')
@@ -458,6 +481,7 @@ export async function PUT(request: NextRequest) {
         .eq('id', id)
         .single()
       wasPublished = currentPost?.status === 'published'
+      existingPostContent = currentPost?.content
       // published_at nur beim ERSTEN Übergang auf 'published' — gleiche Regel
       // wie in PATCH (Curation Phase 0, Betreiber-Vorgabe 2026-10-05). PUT
       // kannte den Vorzustand schon für Pregenerate/Translations; hier
@@ -512,13 +536,8 @@ export async function PUT(request: NextRequest) {
     // Pre-generate Stock-Synthszr when publishing (async, don't block response)
     // This requires content - if not in request, use the content already in DB
     if (status === 'published' && !wasPublished) {
-      // Get content for stock-synthszr: from request or from DB (fetched earlier for wasPublished check)
-      const contentForProcessing = content || (await supabase
-        .from('generated_posts')
-        .select('content')
-        .eq('id', id)
-        .single()
-        .then(r => r.data?.content))
+      // Get content for stock-synthszr: from request or from earlier DB read
+      const contentForProcessing = content || existingPostContent || data?.content
 
       if (contentForProcessing) {
         const contentToProcess = typeof contentForProcessing === 'string' ? contentForProcessing : JSON.stringify(contentForProcessing)

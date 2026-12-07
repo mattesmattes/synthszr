@@ -24,18 +24,14 @@ export async function GET() {
     // 04:11 Ortszeit, die Ampel meldete „kein Abruf heute" (und rechnete obendrein
     // mit festem +02:00, seit der Zeitumstellung eine Stunde daneben).
     const now = new Date()
-    const { data: sched } = await supabase.from('settings').select('value').eq('key', 'schedule_config').maybeSingle()
-    const rawTz = (sched as { value?: { timezone?: unknown } } | null)?.value?.timezone
-    const tz = isValidTimeZone(typeof rawTz === 'string' ? rawTz : null) ? (rawTz as string) : DEFAULT_SCHEDULE_TIMEZONE
-    const from = localMidnightIso(now, tz)
     const thirtyDaysAgoIso = new Date(now.getTime() - 31 * 86_400_000).toISOString()
 
-    const [{ count }, { count: processed }, marks, { data: recentPosts }] = await Promise.all([
-      supabase.from('daily_repo').select('id', { count: 'exact', head: true }).gte('collected_at', from),
-      // news_queue = was aus den Rohartikeln tatsaechlich als News herausgefiltert
-      // wurde. Diese Zahl entscheidet die Ampel, nicht die Rohmenge.
-      supabase.from('news_queue').select('id', { count: 'exact', head: true }).gte('queued_at', from),
-      supabase.from('settings').select('key, value').in('key', ['last_run_newsletter_fetch', 'last_run_webcrawl_fetch']),
+    // Read all 3 settings keys + generated_posts in parallel first, then only run the two tz-dependent count queries
+    const [settingsRes, { data: recentPosts }] = await Promise.all([
+      supabase
+        .from('settings')
+        .select('key, value')
+        .in('key', ['schedule_config', 'last_run_newsletter_fetch', 'last_run_webcrawl_fetch']),
       supabase
         .from('generated_posts')
         .select('created_at, status, title')
@@ -44,27 +40,45 @@ export async function GET() {
         .limit(120),
     ])
 
-    const val = (k: string) => {
-      const row = (marks.data ?? []).find((m) => (m as { key: string }).key === k)
-      return ((row as { value?: { timestamp?: string } } | undefined)?.value?.timestamp) ?? null
+    const settingsMap = new Map<string, unknown>()
+    for (const row of settingsRes.data ?? []) {
+      const r = row as { key: string; value: unknown }
+      settingsMap.set(r.key, r.value)
     }
 
-    return NextResponse.json({
-      ...buildFetchStatus({
-        articleCount: count ?? 0,
-        processedCount: processed ?? 0,
-        lastNewsletterFetch: val('last_run_newsletter_fetch'),
-        lastWebcrawl: val('last_run_webcrawl_fetch'),
-        now,
-        tz,
-      }),
-      pipelineHistory: buildPipelineStatusBars(
-        (recentPosts ?? []) as PipelinePostRecord[],
-        30,
-        now,
-        tz,
-      ),
-    })
+    const rawTz = (settingsMap.get('schedule_config') as { timezone?: unknown } | undefined)?.timezone
+    const tz = isValidTimeZone(typeof rawTz === 'string' ? rawTz : null) ? (rawTz as string) : DEFAULT_SCHEDULE_TIMEZONE
+    const from = localMidnightIso(now, tz)
+
+    const [{ count }, { count: processed }] = await Promise.all([
+      supabase.from('daily_repo').select('id', { count: 'exact', head: true }).gte('collected_at', from),
+      // news_queue = was aus den Rohartikeln tatsaechlich als News herausgefiltert
+      // wurde. Diese Zahl entscheidet die Ampel, nicht die Rohmenge.
+      supabase.from('news_queue').select('id', { count: 'exact', head: true }).gte('queued_at', from),
+    ])
+
+    const val = (k: string) =>
+      ((settingsMap.get(k) as { timestamp?: string } | undefined)?.timestamp) ?? null
+
+    return NextResponse.json(
+      {
+        ...buildFetchStatus({
+          articleCount: count ?? 0,
+          processedCount: processed ?? 0,
+          lastNewsletterFetch: val('last_run_newsletter_fetch'),
+          lastWebcrawl: val('last_run_webcrawl_fetch'),
+          now,
+          tz,
+        }),
+        pipelineHistory: buildPipelineStatusBars(
+          (recentPosts ?? []) as PipelinePostRecord[],
+          30,
+          now,
+          tz,
+        ),
+      },
+      { headers: { 'Cache-Control': 'private, max-age=15' } },
+    )
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unbekannter Fehler'
     console.error('[FetchStatus]', err)

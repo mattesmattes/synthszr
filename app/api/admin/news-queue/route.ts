@@ -282,8 +282,19 @@ export async function GET(request: NextRequest) {
           }
         }
 
+        // Strip full article body from the list payload to save megabytes of transfer
+        // while preserving content_length for the client's minContentLength slider
+        // (ViewItemDialog already lazy-loads full content via ?action=get-content).
+        const compactItems = (data as Array<Record<string, unknown>>).map((row) => {
+          const { content, ...rest } = row
+          return {
+            ...rest,
+            content_length: typeof content === 'string' ? content.length : null,
+          }
+        })
+
         return NextResponse.json({
-          items: data,
+          items: compactItems,
           total: count,
           limit,
           offset

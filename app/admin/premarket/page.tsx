@@ -123,7 +123,7 @@ export default function PremarketPage() {
       .catch(() => {})
   }, [])
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     setError(null)
 
@@ -134,7 +134,7 @@ export default function PremarketPage() {
       params.set('limit', String(ITEMS_PER_PAGE))
       params.set('offset', String(offset))
 
-      const res = await fetch(`/api/premarket?${params}`, { credentials: 'include' })
+      const res = await fetch(`/api/premarket?${params}`, { credentials: 'include', signal })
       const data: PremarketApiResponse = await res.json()
 
       if (!data.ok) {
@@ -146,28 +146,31 @@ export default function PremarketPage() {
         setPagination(data.pagination || null)
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
       console.error('[premarket] Fetch error:', err)
       setError('Netzwerkfehler beim Laden der Daten')
       setItems([])
       setPagination(null)
     } finally {
-      setLoading(false)
+      if (!signal?.aborted) setLoading(false)
     }
   }, [search, withSynthesis, offset])
 
   useEffect(() => {
-    fetchData()
-  }, [fetchData])
-
-  // Reset offset when search or filter changes
-  useEffect(() => {
-    setOffset(0)
-  }, [search, withSynthesis])
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void fetchData(controller.signal)
+    }, search ? 300 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [fetchData, search])
 
   const handleSearchKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') {
       setOffset(0)
-      fetchData()
+      void fetchData()
     }
   }
 
@@ -195,7 +198,10 @@ export default function PremarketPage() {
               <Input
                 placeholder="Suche nach Name, Symbol, ISIN..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setOffset(0)
+                  setSearch(e.target.value)
+                }}
                 onKeyDown={handleSearchKeyDown}
                 className="pl-10"
               />
@@ -204,7 +210,10 @@ export default function PremarketPage() {
               <Switch
                 id="with-synthesis"
                 checked={withSynthesis}
-                onCheckedChange={setWithSynthesis}
+                onCheckedChange={(checked) => {
+                  setOffset(0)
+                  setWithSynthesis(checked)
+                }}
               />
               <Label htmlFor="with-synthesis" className="text-sm cursor-pointer">
                 Nur mit AI-Synthese

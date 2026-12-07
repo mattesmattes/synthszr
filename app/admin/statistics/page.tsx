@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -253,38 +253,52 @@ export default function StatisticsPage() {
 
   const granularity = PERIOD_GRANULARITY[period]
 
-  const chartData = (stats?.events || []).map(e => ({
-    ...e,
-    label: formatDateLabel(e.date, granularity),
-  }))
+  const chartData = useMemo(
+    () =>
+      (stats?.events || []).map(e => ({
+        ...e,
+        label: formatDateLabel(e.date, granularity),
+      })),
+    [stats?.events, granularity],
+  )
 
-  const subscriberData = (stats?.subscribers.period_data || []).map(s => {
-    const byLang = s.byLanguage ?? {}
-    const totalByLang = s.totalByLanguage ?? {}
-    const flat: Record<string, number> = {}
-    for (const [code, count] of Object.entries(byLang)) flat[`new_${code}`] = count
-    for (const [code, count] of Object.entries(totalByLang)) flat[`total_${code}`] = count
-    return {
-      ...s,
-      ...flat,
-      label: formatDateLabel(s.date, granularity),
-    }
-  })
+  const subscriberData = useMemo(
+    () =>
+      (stats?.subscribers.period_data || []).map(s => {
+        const byLang = s.byLanguage ?? {}
+        const totalByLang = s.totalByLanguage ?? {}
+        const flat: Record<string, number> = {}
+        for (const [code, count] of Object.entries(byLang)) flat[`new_${code}`] = count
+        for (const [code, count] of Object.entries(totalByLang)) flat[`total_${code}`] = count
+        return {
+          ...s,
+          ...flat,
+          label: formatDateLabel(s.date, granularity),
+        }
+      }),
+    [stats?.subscribers.period_data, granularity],
+  )
   const activeSubLanguages = stats?.subscribers.active_languages ?? []
   const langPalette = ['#10B981', '#3B82F6', '#F59E0B', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#EF4444']
 
   // Map bucket date → web podcast plays for merging into Podigee chart
-  const podcastPlaysMap = new Map<string, number>()
-  for (const e of stats?.events || []) {
-    podcastPlaysMap.set(e.date, e.podcast_plays)
-  }
+  const podcastPlaysMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const e of stats?.events || []) {
+      map.set(e.date, e.podcast_plays)
+    }
+    return map
+  }, [stats?.events])
   const webPlaysTotal = stats?.totals.podcast_plays ?? 0
 
   // Map date → YouTube views for merging into podcast chart
-  const youtubeViewsMap = new Map<string, number>()
-  for (const d of youtube?.days || []) {
-    youtubeViewsMap.set(d.date, d.views)
-  }
+  const youtubeViewsMap = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const d of youtube?.days || []) {
+      map.set(d.date, d.views)
+    }
+    return map
+  }, [youtube?.days])
   const youtubeViewsTotal = youtube?.totals.views ?? 0
 
   return (
@@ -806,10 +820,10 @@ export default function StatisticsPage() {
               )}
             </CardContent>
           </Card>
-
-          <NewsPipelineDiagnostics />
         </>
       )}
+
+      <NewsPipelineDiagnostics />
 
       {/* Top-Begriffe des Lexikons. Layer statt einer weiteren Karte auf der
           Seite: 40 Zeilen wuerden die Uebersicht dominieren, und die Frage

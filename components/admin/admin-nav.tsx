@@ -83,15 +83,39 @@ export function AdminNav({ onNavigate, collapsed = false }: AdminNavProps) {
   const [pendingComments, setPendingComments] = useState(0)
   useEffect(() => {
     let cancelled = false
+    let lastFetchAt = 0
+    let activeController: AbortController | null = null
+
     const load = () => {
-      fetch('/api/admin/comments/pending-count', { credentials: 'include' })
+      if (typeof document !== 'undefined' && document.hidden) return
+      lastFetchAt = Date.now()
+      activeController?.abort()
+      const controller = new AbortController()
+      activeController = controller
+      fetch('/api/admin/comments/pending-count', {
+        credentials: 'include',
+        signal: controller.signal,
+      })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => { if (!cancelled && typeof d?.count === 'number') setPendingComments(d.count) })
         .catch(() => {})
     }
+
+    const onVisibilityChange = () => {
+      if (!document.hidden && Date.now() - lastFetchAt >= 15_000) {
+        load()
+      }
+    }
+
     load()
     const id = window.setInterval(load, 60_000)
-    return () => { cancelled = true; window.clearInterval(id) }
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    return () => {
+      cancelled = true
+      activeController?.abort()
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+    }
   }, [pathname])
 
   return (
@@ -135,6 +159,7 @@ export function AdminNav({ onNavigate, collapsed = false }: AdminNavProps) {
                     const linkEl = (
                       <Link
                         href={item.href}
+                        prefetch={false}
                         target={isExternal ? '_blank' : undefined}
                         rel={isExternal ? 'noopener noreferrer' : undefined}
                         onClick={onNavigate}

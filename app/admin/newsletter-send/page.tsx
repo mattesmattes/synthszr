@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback, useMemo, startTransition } from 'react'
+import { useEffect, useState, useCallback, useMemo, useRef, startTransition } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
 import { Send, FileText, Mail, Loader2, CheckCircle, AlertCircle, Clock, Users, History, Settings, FileEdit, Globe, AlertTriangle, Image, Megaphone, Mic, Lock, Unlock, BookOpen } from 'lucide-react'
@@ -30,11 +30,13 @@ interface NewsletterSend {
   } | null
 }
 
+const BERLIN_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' })
+
 // Berlin-day comparison so the "already sent today" lock matches the editor's
 // timezone, not the server's UTC clock — same convention as podigee-status.
 function toBerlinDateStr(value: string | Date): string {
   const date = value instanceof Date ? value : new Date(value)
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(date)
+  return BERLIN_DATE_FORMATTER.format(date)
 }
 
 interface CronSettings {
@@ -147,58 +149,42 @@ export default function NewsletterSendPage() {
   async function fetchData() {
     setLoading(true)
 
-    // Fetch published posts
-    const postsRes = await fetch('/api/admin/generated-posts?status=published&select=id,title,slug,status,created_at&limit=20')
-    if (postsRes.ok) {
-      const postsData = await postsRes.json()
-      if (postsData) {
-        setPosts(postsData)
-        if (postsData.length > 0 && !selectedPostId) {
-          setSelectedPostId(postsData[0].id)
-        }
+    const [
+      postsRes,
+      sendsRes,
+      subscribersRes,
+      settingsRes,
+      templateRes,
+      promotionRes,
+    ] = await Promise.all([
+      fetch('/api/admin/generated-posts?status=published&select=id,title,slug,status,created_at&limit=20'),
+      fetch('/api/admin/newsletter-send'),
+      fetch('/api/admin/subscribers?status=active&limit=1'),
+      fetch('/api/admin/newsletter-settings?key=cron_schedule'),
+      fetch('/api/admin/newsletter-settings?key=email_template'),
+      fetch('/api/admin/newsletter-settings?key=promotion_config'),
+    ])
+
+    const [postsData, sendsData, subData, settingsJson, templateJson, promotionJson] = await Promise.all([
+      postsRes.ok ? postsRes.json() : Promise.resolve(null),
+      sendsRes.ok ? sendsRes.json() : Promise.resolve(null),
+      subscribersRes.ok ? subscribersRes.json() : Promise.resolve(null),
+      settingsRes.ok ? settingsRes.json() : Promise.resolve(null),
+      templateRes.ok ? templateRes.json() : Promise.resolve(null),
+      promotionRes.ok ? promotionRes.json() : Promise.resolve(null),
+    ])
+
+    if (postsData) {
+      setPosts(postsData)
+      if (postsData.length > 0 && !selectedPostId) {
+        setSelectedPostId(postsData[0].id)
       }
     }
-
-    // Fetch recent sends
-    const sendsRes = await fetch('/api/admin/newsletter-send')
-    if (sendsRes.ok) {
-      const sendsData = await sendsRes.json()
-      setSends(sendsData.sends || [])
-    }
-
-    // Fetch active subscriber count
-    const subscribersRes = await fetch('/api/admin/subscribers?status=active&limit=1')
-    if (subscribersRes.ok) {
-      const subData = await subscribersRes.json()
-      setActiveSubscriberCount(subData.counts?.active || 0)
-    }
-
-    // Fetch cron settings
-    const settingsRes = await fetch('/api/admin/newsletter-settings?key=cron_schedule')
-    if (settingsRes.ok) {
-      const { setting: settingsData } = await settingsRes.json()
-      if (settingsData?.value) {
-        setCronSettings(settingsData.value as CronSettings)
-      }
-    }
-
-    // Fetch template settings
-    const templateRes = await fetch('/api/admin/newsletter-settings?key=email_template')
-    if (templateRes.ok) {
-      const { setting: templateData } = await templateRes.json()
-      if (templateData?.value) {
-        setTemplateSettings(templateData.value as EmailTemplateSettings)
-      }
-    }
-
-    // Fetch promotion config
-    const promotionRes = await fetch('/api/admin/newsletter-settings?key=promotion_config')
-    if (promotionRes.ok) {
-      const { setting: promotionData } = await promotionRes.json()
-      if (promotionData?.value) {
-        setPromotionConfig(promotionData.value as PromotionConfig)
-      }
-    }
+    if (sendsData) setSends(sendsData.sends || [])
+    if (subData) setActiveSubscriberCount(subData.counts?.active || 0)
+    if (settingsJson?.setting?.value) setCronSettings(settingsJson.setting.value as CronSettings)
+    if (templateJson?.setting?.value) setTemplateSettings(templateJson.setting.value as EmailTemplateSettings)
+    if (promotionJson?.setting?.value) setPromotionConfig(promotionJson.setting.value as PromotionConfig)
 
     setLoading(false)
   }
@@ -277,9 +263,14 @@ export default function NewsletterSendPage() {
   const checkThumbnailStatus = useCallback(async (postId: string) => {
     setCheckingThumbnails(true)
     try {
-      // Get post content
-      const postRes = await fetch(`/api/admin/generated-posts?id=${encodeURIComponent(postId)}&select=content`)
-      const post = postRes.ok ? await postRes.json() : null
+      const [postRes, thumbRes] = await Promise.all([
+        fetch(`/api/admin/generated-posts?id=${encodeURIComponent(postId)}&select=content`),
+        fetch(`/api/admin/post-images?postId=${encodeURIComponent(postId)}`),
+      ])
+      const [post, thumbData] = await Promise.all([
+        postRes.ok ? postRes.json() : Promise.resolve(null),
+        thumbRes.ok ? thumbRes.json() : Promise.resolve(null),
+      ])
 
       if (!post?.content) {
         setThumbnailStatus({ articlesInContent: 0, thumbnailsFound: 0, matched: 0, mismatched: 0, orphaned: 0, missing: 0, valid: true })
@@ -318,9 +309,6 @@ export default function NewsletterSendPage() {
       }
       traverse(content)
 
-      // Get thumbnails
-      const thumbRes = await fetch(`/api/admin/post-images?postId=${encodeURIComponent(postId)}`)
-      const thumbData = thumbRes.ok ? await thumbRes.json() : null
       const thumbnails = thumbData?.images ?? null
 
       if (!thumbnails || thumbnails.length === 0) {
@@ -380,28 +368,35 @@ export default function NewsletterSendPage() {
     }
   }, [])
 
+  const languagesCacheRef = useRef<Array<{ code: string; name: string }> | null>(null)
+
   // Check translation status for selected post
   const checkTranslationStatus = useCallback(async (postId: string) => {
     setCheckingTranslations(true)
     try {
-      // Get all active languages
-      const languagesRes = await fetch('/api/admin/languages-admin')
-      const languagesData = languagesRes.ok ? await languagesRes.json() : null
+      const [languagesData, translationsRes, queueRes] = await Promise.all([
+        languagesCacheRef.current
+          ? Promise.resolve({ languages: languagesCacheRef.current })
+          : fetch('/api/admin/languages-admin').then((r) => (r.ok ? r.json() : null)),
+        fetch(`/api/admin/content-translations?postId=${encodeURIComponent(postId)}`),
+        fetch(`/api/admin/translation-queue?postId=${encodeURIComponent(postId)}`),
+      ])
+
       const languages = (languagesData?.languages ?? null) as { code: string; name: string }[] | null
+      if (languages && languages.length > 0 && !languagesCacheRef.current) {
+        languagesCacheRef.current = languages
+      }
 
       if (!languages || languages.length === 0) {
         setTranslationStatus({ pending: 0, completed: 0, total: 0, languages: [] })
         return
       }
 
-      // Get existing translations for this post
-      const translationsRes = await fetch(`/api/admin/content-translations?postId=${encodeURIComponent(postId)}`)
-      const translationsData = translationsRes.ok ? await translationsRes.json() : null
+      const [translationsData, queueData] = await Promise.all([
+        translationsRes.ok ? translationsRes.json() : Promise.resolve(null),
+        queueRes.ok ? queueRes.json() : Promise.resolve(null),
+      ])
       const translations = (translationsData?.translations ?? null) as { language_code: string; translation_status: string }[] | null
-
-      // Get pending queue items for this post
-      const queueRes = await fetch(`/api/admin/translation-queue?postId=${encodeURIComponent(postId)}`)
-      const queueData = queueRes.ok ? await queueRes.json() : null
       const queueItems = queueData?.items ?? null
 
       const completedLanguages = new Set(

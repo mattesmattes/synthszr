@@ -127,6 +127,7 @@ export async function GET(request: NextRequest) {
     const [
       pageViews, rankingsViews, glossaryViews, stockClicks, voteClicks, podcastEv, podcastTable,
       pPageViews, pRankingsViews, pGlossaryViews, pStockClicks, pVoteClicks, pPodcastEv, pPodcastTable,
+      subNewResult, subChurnedResult, activeCountResult, activeLanguagesResult, activeByLangResult,
     ] = await Promise.all([
       ev(cur, { eq: { event_type: 'page_view' } }),
       ev(cur, { eq: { event_type: 'page_view' }, match: { path: RANKINGS_RE } }),
@@ -142,6 +143,28 @@ export async function GET(request: NextRequest) {
       ev(prev, { eq: { event_type: 'synthszr_vote_click' } }),
       ev(prev, { eq: { event_type: 'podcast_play' } }),
       daily('podcast_plays', 'played_at', prev),
+      supabase
+        .from('subscribers')
+        .select('confirmed_at, preferences')
+        .not('confirmed_at', 'is', null)
+        .gte('confirmed_at', currentStart),
+      supabase
+        .from('subscribers')
+        .select('unsubscribed_at, preferences')
+        .not('unsubscribed_at', 'is', null)
+        .gte('unsubscribed_at', currentStart),
+      supabase
+        .from('subscribers')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'active'),
+      supabase
+        .from('languages')
+        .select('code, native_name, name, is_default')
+        .eq('is_active', true),
+      supabase
+        .from('subscribers')
+        .select('preferences')
+        .eq('status', 'active'),
     ])
 
     // Generate all buckets and initialize to zero
@@ -202,32 +225,6 @@ export async function GET(request: NextRequest) {
       synthszr_vote_clicks: summe(pVoteClicks),
       podcast_plays: summe(pPodcastEv) + summe(pPodcastTable),
     }
-
-    // Subscriber data — same period window and granularity as events
-    const [subNewResult, subChurnedResult, activeCountResult, activeLanguagesResult, activeByLangResult] = await Promise.all([
-      supabase
-        .from('subscribers')
-        .select('confirmed_at, preferences')
-        .not('confirmed_at', 'is', null)
-        .gte('confirmed_at', currentStart),
-      supabase
-        .from('subscribers')
-        .select('unsubscribed_at, preferences')
-        .not('unsubscribed_at', 'is', null)
-        .gte('unsubscribed_at', currentStart),
-      supabase
-        .from('subscribers')
-        .select('id', { count: 'exact', head: true })
-        .eq('status', 'active'),
-      supabase
-        .from('languages')
-        .select('code, native_name, name, is_default')
-        .eq('is_active', true),
-      supabase
-        .from('subscribers')
-        .select('preferences')
-        .eq('status', 'active'),
-    ])
 
     const activeLanguages = activeLanguagesResult.data ?? []
     const defaultLang = activeLanguages.find(l => l.is_default)?.code ?? 'de'

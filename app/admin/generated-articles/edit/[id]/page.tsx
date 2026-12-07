@@ -545,7 +545,11 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
 
   useEffect(() => {
     async function loadPost() {
-      const res = await fetch(`/api/admin/generated-posts?id=${id}`, { credentials: 'include' })
+      const [res] = await Promise.all([
+        fetch(`/api/admin/generated-posts?id=${id}`, { credentials: 'include' }),
+        fetchArticleThumbnails(),
+        fetchCoverImages(),
+      ])
       const data = res.ok ? await res.json() : null
 
       if (data) {
@@ -568,37 +572,14 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
           fetchQueueItems(itemIds)
         }
 
-        // Lexikon-Freigabe: Kandidaten aus der Job-Phase, Vorauswahl NUR für
-        // origin='tag' UND isNewlyGenerated=false — ein frisch generierter
-        // Tag-Kandidat ist ungeprüfter LLM-Text und bekommt dieselbe offene
-        // Checkbox wie ein 'new'-Kandidat (s. glossary-approval-panel.tsx).
-        //
-        // needsGeneration ebenfalls ausgenommen (Entkopplung 2026-08-04): zu
-        // diesen Kandidaten existiert noch kein Begriff, das Bestätigen LÖST DIE
-        // ERZEUGUNG AUS (LLM-Call + Bild, bis zu ~90s pro Begriff). Vorausgewählt
-        // würde ein gewöhnliches Speichern ungefragt Kosten und Wartezeit
-        // verursachen — die Vorauswahl bleibt deshalb auf das beschränkt, was nur
-        // veröffentlicht und verlinkt wird.
         const candidates: GlossaryCandidate[] = data.pending_glossary_terms || []
         setGlossaryCandidates(candidates)
-        // ALLE vorausgewaehlt (Betreiber-Entscheidung 2026-08-05). Vorher waren
-        // frisch generierte und noch zu erzeugende Kandidaten ausgenommen — der
-        // Grund stand im Panel-Kommentar: ungepruefter LLM-Text sollte nicht
-        // ungelesen live gehen, und jede Bestaetigung mit needsGeneration kostet
-        // beim Speichern bis zu 90s. Der erste Punkt bleibt als Hinweis am
-        // Eintrag sichtbar; der zweite ist entschaerft, weil die Erzeugung jetzt
-        // ueber den Runden-Lauf im Panel laeuft statt im Speicher-Request.
         setConfirmedGlossarySlugs(candidates.map((c) => c.slug))
 
         // Load applied patterns for highlighting (pass content + ai_model for auto-redetection)
         fetchAppliedPatterns(parsedContent, data.ai_model)
 
-        // Load article thumbnails and count
-        fetchArticleThumbnails()
         setArticleCount(countArticles(parsedContent))
-
-        // Load cover images count
-        fetchCoverImages()
 
         // Initialize edit history if this is the first edit
         // This preserves the original AI-generated content for learning
@@ -1036,13 +1017,15 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
             </div>
           </div>
 
-          {/* Lexikon-Freigabe (Task 12) — rendert nichts, solange keine Kandidaten vorliegen */}
-          <GlossaryApprovalPanel
-            candidates={glossaryCandidates}
-            value={confirmedGlossarySlugs}
-            onChange={setConfirmedGlossarySlugs}
-            runAfterSave={glossaryRunTrigger}
-          />
+          {/* Lexikon-Freigabe (Task 12) — nur mounten, wenn Kandidaten vorliegen */}
+          {glossaryCandidates.length > 0 && (
+            <GlossaryApprovalPanel
+              candidates={glossaryCandidates}
+              value={confirmedGlossarySlugs}
+              onChange={setConfirmedGlossarySlugs}
+              runAfterSave={glossaryRunTrigger}
+            />
+          )}
 
           {/* Collapsible Metadata Section */}
           <Collapsible open={metadataOpen} onOpenChange={setMetadataOpen}>

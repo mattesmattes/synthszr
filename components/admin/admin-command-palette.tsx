@@ -1,6 +1,5 @@
 'use client'
 
-import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   CommandDialog,
@@ -20,17 +19,6 @@ interface AdminCommandPaletteProps {
 
 export function AdminCommandPalette({ open, onOpenChange }: AdminCommandPaletteProps) {
   const router = useRouter()
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onOpenChange])
 
   const handleSelect = (href: string, external?: boolean) => {
     onOpenChange(false)

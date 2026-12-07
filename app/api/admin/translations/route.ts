@@ -33,21 +33,58 @@ export async function GET(request: NextRequest) {
     // liess sich die Warteschlange von Hand nicht mehr anstossen — waehrend die
     // Liste darunter die pending-Eintraege korrekt zeigte, weil sie paginiert.
     // Dasselbe Cap traf am 2026-08-19 den Newsletter-Versand.
+    // Run stats pagination, page query, and both global counts in parallel
     const PAGE = 1000
-    const allQueueItems: Array<{ status: string; target_language: string }> = []
-    for (let from = 0; ; from += PAGE) {
-      const { data, error } = await supabase
-        .from('translation_queue')
-        .select('status, target_language')
-        .range(from, from + PAGE - 1)
-      if (error) {
-        console.error('[Translations] Stats fetch error:', error.message)
-        break
+    const fetchStatsRows = async () => {
+      const allQueueItems: Array<{ status: string; target_language: string }> = []
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('translation_queue')
+          .select('status, target_language')
+          .range(from, from + PAGE - 1)
+        if (error) {
+          console.error('[Translations] Stats fetch error:', error.message)
+          break
+        }
+        const page = (data ?? []) as Array<{ status: string; target_language: string }>
+        allQueueItems.push(...page)
+        if (page.length < PAGE) break
       }
-      const page = (data ?? []) as Array<{ status: string; target_language: string }>
-      allQueueItems.push(...page)
-      if (page.length < PAGE) break
+      return allQueueItems
     }
+
+    let query = supabase
+      .from('translation_queue')
+      .select('*')
+      .order('priority', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(offset, offset + limit - 1)
+
+    if (status !== 'all') {
+      query = query.eq('status', status)
+    }
+
+    if (language) {
+      query = query.eq('target_language', language)
+    }
+
+    const [
+      allQueueItems,
+      { data: queueItems, error: queueError },
+      { count: translationsCount },
+      { count: manualCount },
+    ] = await Promise.all([
+      fetchStatsRows(),
+      query,
+      supabase
+        .from('content_translations')
+        .select('*', { count: 'exact', head: true })
+        .eq('translation_status', 'completed'),
+      supabase
+        .from('content_translations')
+        .select('*', { count: 'exact', head: true })
+        .eq('is_manually_edited', true),
+    ])
 
     const stats = {
       pending: 0,
@@ -77,61 +114,44 @@ export async function GET(request: NextRequest) {
       }
     })
 
-    // Get queue items with filters
-    let query = supabase
-      .from('translation_queue')
-      .select('*')
-      .order('priority', { ascending: false })
-      .order('created_at', { ascending: false })
-      .range(offset, offset + limit - 1)
-
-    if (status !== 'all') {
-      query = query.eq('status', status)
-    }
-
-    if (language) {
-      query = query.eq('target_language', language)
-    }
-
-    const { data: queueItems, error: queueError } = await query
-
     if (queueError) {
       console.error('[Translations] Queue fetch error:', queueError)
     }
 
-    // Enrich queue items with content titles
-    const enrichedItems = await Promise.all(
-      (queueItems || []).map(async (item) => {
-        if (item.content_type === 'generated_post' && item.content_id) {
-          const { data: post } = await supabase
-            .from('generated_posts')
-            .select('id, title, slug')
-            .eq('id', item.content_id)
-            .single()
-          return { ...item, generated_posts: post }
-        } else if (item.content_type === 'static_page' && item.content_id) {
-          const { data: page } = await supabase
-            .from('static_pages')
-            .select('id, title, slug')
-            .eq('id', item.content_id)
-            .single()
-          return { ...item, static_pages: page }
-        }
-        return item
-      })
-    )
+    // Batch-enrich queue items with content titles (at most 2 .in() queries instead of N+1)
+    type ContentRef = { id: string; title: string | null; slug: string | null }
+    const postIds = [...new Set(
+      (queueItems || [])
+        .filter((i) => i.content_type === 'generated_post' && i.content_id)
+        .map((i) => i.content_id as string)
+    )]
+    const pageIds = [...new Set(
+      (queueItems || [])
+        .filter((i) => i.content_type === 'static_page' && i.content_id)
+        .map((i) => i.content_id as string)
+    )]
 
-    // Get completed translations count
-    const { count: translationsCount } = await supabase
-      .from('content_translations')
-      .select('*', { count: 'exact', head: true })
-      .eq('translation_status', 'completed')
+    const [postsRes, pagesRes] = await Promise.all([
+      postIds.length > 0
+        ? supabase.from('generated_posts').select('id, title, slug').in('id', postIds)
+        : Promise.resolve({ data: [] as ContentRef[] }),
+      pageIds.length > 0
+        ? supabase.from('static_pages').select('id, title, slug').in('id', pageIds)
+        : Promise.resolve({ data: [] as ContentRef[] }),
+    ])
 
-    // Get manually edited count
-    const { count: manualCount } = await supabase
-      .from('content_translations')
-      .select('*', { count: 'exact', head: true })
-      .eq('is_manually_edited', true)
+    const postsMap = new Map<string, ContentRef>((postsRes.data ?? []).map((p: ContentRef) => [p.id, p]))
+    const pagesMap = new Map<string, ContentRef>((pagesRes.data ?? []).map((p: ContentRef) => [p.id, p]))
+
+    const enrichedItems = (queueItems || []).map((item) => {
+      if (item.content_type === 'generated_post' && item.content_id) {
+        return { ...item, generated_posts: postsMap.get(item.content_id) ?? null }
+      }
+      if (item.content_type === 'static_page' && item.content_id) {
+        return { ...item, static_pages: pagesMap.get(item.content_id) ?? null }
+      }
+      return item
+    })
 
     return NextResponse.json({
       stats,
@@ -450,15 +470,20 @@ export async function POST(request: NextRequest) {
         if (fetchError) {
           return NextResponse.json({ error: 'Failed to fetch items', details: fetchError.message }, { status: 500 })
         }
+        const itemsWithContent = (queueItems || []).filter((q) => Boolean(q.content_id))
+        if (itemsWithContent.length > 0) {
+          await Promise.all(
+            itemsWithContent.map((q) =>
+              supabase
+                .from('content_translations')
+                .delete()
+                .eq('content_id', q.content_id)
+                .eq('content_type', q.content_type)
+                .eq('language', q.target_language),
+            ),
+          )
+        }
         for (const q of queueItems || []) {
-          if (q.content_id) {
-            await supabase
-              .from('content_translations')
-              .delete()
-              .eq('content_id', q.content_id)
-              .eq('content_type', q.content_type)
-              .eq('language', q.target_language)
-          }
           deletedIds.push(q.id)
         }
       }

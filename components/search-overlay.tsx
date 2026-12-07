@@ -1,9 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
 import { X } from 'lucide-react'
-import { HomeSearch } from './home-search'
+
+const HomeSearch = dynamic(() => import('./home-search').then((m) => m.HomeSearch), {
+  ssr: false,
+})
 
 const KNOWN_LOCALES = ['de', 'en', 'cs', 'nds', 'fr']
 

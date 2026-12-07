@@ -44,7 +44,7 @@ export async function getActiveSystemAlert(): Promise<SystemAlert | null> {
       .from('settings')
       .select('value')
       .eq('key', ALERT_KEY)
-      .single()
+      .maybeSingle()
     return (data?.value as SystemAlert) ?? null
   } catch {
     return null
