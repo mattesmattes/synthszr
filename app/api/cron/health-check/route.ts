@@ -4,6 +4,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { checkPages, evaluateHealth, shouldNotify, type HealthResult } from '@/lib/health/check'
 import { checkSharedCache, type CacheHealth } from '@/lib/health/cache-check'
 import { buildPageList } from '@/lib/health/pages'
+import {
+  HEALTH_HISTORY_SETTINGS_KEY,
+  mergeHealthHistoryDay,
+  type HealthHistoryDay,
+} from '@/lib/health/history'
 import { getResend, FROM_EMAIL, BASE_URL } from '@/lib/resend/client'
 
 export const maxDuration = 300
@@ -55,6 +60,24 @@ export async function GET(request: NextRequest) {
     const previous = (prevRow?.value ?? null) as HealthResult | null
 
     await supabase.from('settings').upsert({ key: SETTINGS_KEY, value: health }, { onConflict: 'key' })
+
+    // Best-effort 30-Tage-Verlauf für die StatusBars im Admin-Header fortschreiben.
+    try {
+      const { data: histRow } = await supabase
+        .from('settings')
+        .select('value')
+        .eq('key', HEALTH_HISTORY_SETTINGS_KEY)
+        .maybeSingle()
+      const existingHistory = Array.isArray(histRow?.value)
+        ? (histRow.value as HealthHistoryDay[])
+        : []
+      const updatedHistory = mergeHealthHistoryDay(existingHistory, health)
+      await supabase
+        .from('settings')
+        .upsert({ key: HEALTH_HISTORY_SETTINGS_KEY, value: updatedHistory }, { onConflict: 'key' })
+    } catch (histErr) {
+      console.warn('[HealthCheck] History update failed (non-fatal):', histErr)
+    }
 
     let mailed = false
     if (shouldNotify(health, previous)) {

@@ -13,6 +13,7 @@ import {
   MessageSquare,
 } from 'lucide-react'
 import type { RecentComments } from '@/lib/comments/recent'
+import { StatusBars, type StatusBarDay } from '@/components/ui/status-bars'
 import { cn } from '@/lib/utils'
 
 interface FetchStatus {
@@ -22,6 +23,7 @@ interface FetchStatus {
   lastFetchLabel: string
   lastWebcrawlLabel: string
   tz?: string
+  pipelineHistory?: StatusBarDay[]
 }
 
 interface HealthStatus {
@@ -30,6 +32,7 @@ interface HealthStatus {
   failed?: Array<{ url: string; status: number; error?: string }>
   cache?: { healthy: boolean; error?: string } | null
   checkedAt?: string
+  history?: StatusBarDay[]
 }
 
 const TOTAL_GMAIL_DAYS = 7
@@ -318,6 +321,13 @@ export function AdminStatusStrip() {
                   : 'Auffällig wenig verarbeitet — Tagesanalyse und Artikel sind gefährdet.'}
               </div>
             )}
+            {fetchStatus.pipelineHistory && fetchStatus.pipelineHistory.length > 0 && (
+              <StatusBars
+                label="Artikel-Pipeline (30 Tage)"
+                days={fetchStatus.pipelineHistory}
+                className="mt-3 border-t border-border/60 pt-3"
+              />
+            )}
           </div>
         </div>
       )}
@@ -378,6 +388,13 @@ export function AdminStatusStrip() {
             )}
             {healthStatus.state === 'unbekannt' && (
               <span className="text-xs">Verfügbarkeitsprüfung ist noch nicht gelaufen.</span>
+            )}
+            {healthStatus.history && healthStatus.history.length > 0 && (
+              <StatusBars
+                label="Verfügbarkeit (30 Tage)"
+                days={healthStatus.history}
+                className="mt-3 border-t border-border/60 pt-3"
+              />
             )}
           </div>
         </div>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { buildFetchStatus } from '@/lib/admin/fetch-status'
+import { buildPipelineStatusBars, type PipelinePostRecord } from '@/lib/health/history'
 import { DEFAULT_SCHEDULE_TIMEZONE, isValidTimeZone, localMidnightIso } from '@/lib/scheduler/clock'
 
 /**
@@ -27,13 +28,20 @@ export async function GET() {
     const rawTz = (sched as { value?: { timezone?: unknown } } | null)?.value?.timezone
     const tz = isValidTimeZone(typeof rawTz === 'string' ? rawTz : null) ? (rawTz as string) : DEFAULT_SCHEDULE_TIMEZONE
     const from = localMidnightIso(now, tz)
+    const thirtyDaysAgoIso = new Date(now.getTime() - 31 * 86_400_000).toISOString()
 
-    const [{ count }, { count: processed }, marks] = await Promise.all([
+    const [{ count }, { count: processed }, marks, { data: recentPosts }] = await Promise.all([
       supabase.from('daily_repo').select('id', { count: 'exact', head: true }).gte('collected_at', from),
       // news_queue = was aus den Rohartikeln tatsaechlich als News herausgefiltert
       // wurde. Diese Zahl entscheidet die Ampel, nicht die Rohmenge.
       supabase.from('news_queue').select('id', { count: 'exact', head: true }).gte('queued_at', from),
       supabase.from('settings').select('key, value').in('key', ['last_run_newsletter_fetch', 'last_run_webcrawl_fetch']),
+      supabase
+        .from('generated_posts')
+        .select('created_at, status, title')
+        .gte('created_at', thirtyDaysAgoIso)
+        .order('created_at', { ascending: false })
+        .limit(120),
     ])
 
     const val = (k: string) => {
@@ -41,14 +49,22 @@ export async function GET() {
       return ((row as { value?: { timestamp?: string } } | undefined)?.value?.timestamp) ?? null
     }
 
-    return NextResponse.json(buildFetchStatus({
-      articleCount: count ?? 0,
-      processedCount: processed ?? 0,
-      lastNewsletterFetch: val('last_run_newsletter_fetch'),
-      lastWebcrawl: val('last_run_webcrawl_fetch'),
-      now,
-      tz,
-    }))
+    return NextResponse.json({
+      ...buildFetchStatus({
+        articleCount: count ?? 0,
+        processedCount: processed ?? 0,
+        lastNewsletterFetch: val('last_run_newsletter_fetch'),
+        lastWebcrawl: val('last_run_webcrawl_fetch'),
+        now,
+        tz,
+      }),
+      pipelineHistory: buildPipelineStatusBars(
+        (recentPosts ?? []) as PipelinePostRecord[],
+        30,
+        now,
+        tz,
+      ),
+    })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unbekannter Fehler'
     console.error('[FetchStatus]', err)
