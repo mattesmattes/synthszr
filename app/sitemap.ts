@@ -6,7 +6,7 @@ import { fetchAllCompanyMentions } from '@/lib/companies/mention-rows'
 import { categorySlugsWithIntro } from '@/lib/rankings/category-intros'
 import { AUTHOR } from '@/lib/data/author'
 import { getPublishedTermListShared } from '@/lib/glossary/terms'
-import { getAllCanonicalStocks, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
+import { getAllCanonicalStocks, getCanonicalStockByCompany, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
 
 // ISR statt voll-dynamisch: der cookie-freie Anon-Client erlaubt Prerender +
 // stündliche Regenerierung. Wichtig für Googlebot: schlägt eine Regenerierung
@@ -34,43 +34,48 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const activeLocales = (languages?.map(l => l.code) || [DEFAULT_LOCALE])
     .filter(code => FULL_CONTENT_LOCALES.includes(code as typeof SEO_LOCALES[number]))
 
-  // Fetch all published posts (id needed to match translations)
-  const { data: posts } = await supabase
-    .from('generated_posts')
-    .select('id, slug, created_at, updated_at')
-    .eq('status', 'published')
-    .order('created_at', { ascending: false })
+  // Fetch all published posts (paginated past PostgREST 1,000-row cap)
+  const posts: Array<{ id: string; slug: string; created_at: string; updated_at: string | null }> = []
+  for (let from = 0; ; from += 1000) {
+    const { data: batch } = await supabase
+      .from('generated_posts')
+      .select('id, slug, created_at, updated_at')
+      .eq('status', 'published')
+      .order('created_at', { ascending: false })
+      .range(from, from + 999)
+    if (!batch?.length) break
+    posts.push(...batch)
+    if (batch.length < 1000) break
+  }
 
-  // Fetch completed translations for posts
-  const { data: translations } = await supabase
-    .from('content_translations')
-    .select('generated_post_id, language_code, slug')
-    .eq('translation_status', 'completed')
-
-  // Map post ID → (locale → translated slug). The translated slug is what the
-  // page actually serves under /{locale}/posts/… — previously the German slug
-  // was written into every locale's <url>, producing duplicate/404 entries.
+  // Fetch completed translations for active SEO locales (paginated past PostgREST
+  // 1,000-row cap so older/English posts are never silently dropped)
   const postTranslations = new Map<string, Map<string, string>>()
-  translations?.forEach(t => {
-    if (t.generated_post_id && t.slug) {
-      if (!postTranslations.has(t.generated_post_id)) {
-        postTranslations.set(t.generated_post_id, new Map())
+  for (let from = 0; ; from += 1000) {
+    const { data: translations } = await supabase
+      .from('content_translations')
+      .select('generated_post_id, language_code, slug')
+      .eq('translation_status', 'completed')
+      .in('language_code', activeLocales)
+      .order('generated_post_id', { ascending: true })
+      .range(from, from + 999)
+    if (!translations?.length) break
+    for (const t of translations) {
+      if (t.generated_post_id && t.slug) {
+        if (!postTranslations.has(t.generated_post_id)) {
+          postTranslations.set(t.generated_post_id, new Map())
+        }
+        postTranslations.get(t.generated_post_id)?.set(t.language_code, t.slug)
       }
-      postTranslations.get(t.generated_post_id)?.set(t.language_code, t.slug)
     }
-  })
+    if (translations.length < 1000) break
+  }
 
   // Build sitemap entries
   const sitemap: MetadataRoute.Sitemap = []
 
-  // Einstieg für Agenten und KI-Crawler (Konzept 2026-10-29): ohne Locale.
-  sitemap.push(
-    { url: `${BASE_URL}/agents/skill.md`, changeFrequency: 'monthly', priority: 0.5 },
-    { url: `${BASE_URL}/llms.txt`, changeFrequency: 'monthly', priority: 0.4 },
-  )
-
-  // Static pages - available in all active languages
-  const staticPages = ['', '/archive', '/why', '/datenschutz', '/impressum', '/contact', '/agents', '/companies', '/sources', '/glossary']
+  // Static pages - available in all active languages (/stocks and /rankings/poster included)
+  const staticPages = ['', '/archive', '/stocks', '/why', '/datenschutz', '/impressum', '/contact', '/agents', '/companies', '/sources', '/glossary', '/rankings/poster']
 
   // Static pages - each locale gets its own <url> entry with full alternates
   for (const page of staticPages) {
@@ -83,8 +88,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const locale of activeLocales) {
       sitemap.push({
         url: `${BASE_URL}/${locale}${page}`,
-        changeFrequency: page === '' ? 'daily' : 'monthly',
-        priority: page === '' ? 1 : (locale === DEFAULT_LOCALE ? 0.8 : 0.6),
+        changeFrequency: page === '' || page === '/stocks' ? 'daily' : 'monthly',
+        priority: page === '' ? 1 : (page === '/stocks' ? 0.85 : (locale === DEFAULT_LOCALE ? 0.8 : 0.6)),
         alternates: { languages: alternates },
       })
     }
@@ -166,13 +171,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     console.error('sitemap: rankings section failed', e)
   }
 
-  // Company-Detailseiten: distinct Slugs aus den Mentions veröffentlichter
-  // Posts (gleiche Quelle wie der /companies-Index). Lowercase-normalisiert —
-  // die Seite ist case-insensitiv (ilike), kanonisch ist die Kleinschreibung.
+  // Company-Detailseiten: nur Premarket / nicht-börsennotierte Unternehmen
+  // (börsennotierte Firmen leben kanonisch unter /{locale}/stocks/{slug-ticker}
+  // und werden per 301 von /companies/{slug} dorthin umgeleitet).
   try {
     const companyMentions = await fetchAllCompanyMentions(supabase)
     const companySlugs = [...new Set(
-      companyMentions.map((m) => m.company_slug.toLowerCase())
+      companyMentions
+        .map((m) => m.company_slug.toLowerCase())
+        .filter((slug) => getCanonicalStockByCompany(slug) === null)
     )]
     for (const slug of companySlugs) {
       const alternates: Record<string, string> = {
@@ -263,9 +270,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Aktienanalyse-Seiten (Synthszr Stocks): nur kanonische /{locale}/stocks/{slug-ticker}
   // für aktive SEO-Locales (de/en), exakt deckungsgleich mit availableLocales in page.tsx.
+  const stockUpdatedAt = new Map<string, Date>()
+  try {
+    const { data: stockDates } = await supabase
+      .from('stock_synthszr_cache')
+      .select('company, created_at')
+      .order('created_at', { ascending: false })
+      .limit(1000)
+    for (const row of stockDates ?? []) {
+      const k = (row.company as string | null)?.toLowerCase()
+      if (k && row.created_at && !stockUpdatedAt.has(k)) {
+        stockUpdatedAt.set(k, new Date(row.created_at))
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+
   const stockLocales = activeLocales.filter((loc) => loc === 'de' || loc === 'en')
   for (const stock of getAllCanonicalStocks()) {
     const stockPath = getCanonicalStockPath(stock)
+    const lastModified = stockUpdatedAt.get(stock.company.toLowerCase())
     const alternates: Record<string, string> = {
       'x-default': `${BASE_URL}/${DEFAULT_LOCALE}${stockPath}`,
     }
@@ -275,6 +300,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const locale of stockLocales) {
       sitemap.push({
         url: `${BASE_URL}/${locale}${stockPath}`,
+        ...(lastModified ? { lastModified } : {}),
         changeFrequency: 'weekly',
         priority: locale === DEFAULT_LOCALE ? 0.6 : 0.4,
         alternates: { languages: alternates },

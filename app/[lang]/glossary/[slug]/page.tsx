@@ -174,6 +174,8 @@ export default async function GlossaryTermPage({ params }: PageProps) {
     setName: t('glossary.index_title'),
     indexLabel: locale === 'de' ? 'Lexikon' : 'Glossary',
     updatedAt: term.updatedAt,
+    aliases: term.aliases,
+    imageUrl: term.illustrationUrl,
   })
 
   return (

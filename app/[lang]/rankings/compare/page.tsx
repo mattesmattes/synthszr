@@ -10,6 +10,7 @@ import { VendorAvatar } from '@/components/rankings/vendor-avatar'
 import { BloomLanguageSwitcher } from '@/components/bloom-language-switcher'
 import { SiteFooter } from '@/components/site-footer'
 import { RankingsBanner } from '@/components/rankings/rankings-banner'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
 export const dynamic = 'force-dynamic'
 
@@ -96,7 +97,7 @@ export default async function ComparePage({ params, searchParams }: PageProps) {
                 <td className="p-2 text-muted-foreground/70">{t('rankings.compare_vendor')}</td>
                 {products.map((p) => (
                   <td key={p.slug} className="p-2">
-                    <Link href={`/${lang}/companies/${p.vendor}`} className="hover:underline">{p.vendor}</Link>
+                    <Link href={getCompanyHref(p.vendor, lang)} className="hover:underline">{p.vendor}</Link>
                   </td>
                 ))}
               </tr>

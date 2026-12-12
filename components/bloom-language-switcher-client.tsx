@@ -91,7 +91,7 @@ export function BloomLanguageSwitcherClient({
               Trennstriche wie unten. */}
           <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
           <Link
-            href={currentLocale === 'de' ? '/' : `/${currentLocale}`}
+            href={`/${currentLocale}`}
             aria-label="Home"
             className="flex-shrink-0"
           >
@@ -167,7 +167,7 @@ export function BloomLanguageSwitcherClient({
           „Language" und „Search" verschwimmt. */}
       <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
       <Link
-        href={currentLocale === 'de' ? '/' : `/${currentLocale}`}
+        href={`/${currentLocale}`}
         aria-label="Home"
         className="flex-shrink-0"
       >

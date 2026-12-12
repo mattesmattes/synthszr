@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { StockSynthszrLayer } from './stock-synthszr-layer'
 import { StockQuotePopover } from './stock-quote-popover'
 import { PremarketSynthszrLayer } from './premarket-synthszr-layer'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 import { cn } from '@/lib/utils'
 
 type Rating = 'BUY' | 'HOLD' | 'SELL'
@@ -76,8 +77,7 @@ export function CompanyTableRow({ company, locale = 'de' }: CompanyTableRowProps
     }
   }
 
-  // Immer locale-präfixiert — /companies/... ohne Präfix kostet einen 307-Hop.
-  const companyHref = `/${locale || 'de'}/companies/${company.slug}`
+  const companyHref = getCompanyHref(company.slug, locale || 'de')
 
   return (
     <>

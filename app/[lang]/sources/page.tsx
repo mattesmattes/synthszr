@@ -27,9 +27,12 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { lang } = await params
+  const isDe = lang === 'de'
   return generateLocalizedMetadata({
-    title: 'Quellen — Synthszr',
-    description: 'Newsletter-Quellen für die tägliche Analyse',
+    title: isDe ? 'Quellen — Synthszr' : 'Sources — Synthszr',
+    description: isDe
+      ? 'Newsletter-Quellen für die tägliche Analyse'
+      : 'Curated newsletter and tech sources powering Synthszr daily synthesis.',
     path: '/sources',
     locale: lang as LanguageCode,
   })

@@ -29,7 +29,7 @@ interface PageProps {
 
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { lang } = await params
-  const { category, group } = await searchParams
+  const { category: rawCategory, group: rawGroup } = await searchParams
   const locale = lang as LanguageCode
   const [translations, categories] = await Promise.all([
     getTranslations(locale),
@@ -37,21 +37,22 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   ])
   const t = (key: string) => translations[key] ?? key
   const nameBySlug = new Map(categories.map((c) => [c.slug, c.name]))
+  const category = rawCategory && nameBySlug.has(rawCategory) ? rawCategory : undefined
+  const groupObj = rawGroup ? groupBySlug(rawGroup) : undefined
+  const group = groupObj ? groupObj.slug : undefined
 
-  // Facetten (?category/?group) sind eigenständige Ansichten: eigener Title +
-  // self-canonical auf die Facetten-URL. ?sort ist eine reine Duplikat-Ansicht
-  // und taucht bewusst NICHT im canonical auf.
+  // Facetten (?category/?group) sind eigenständige Ansichten nur für validierte Slugs:
+  // Ungültige Query-Strings dürfen nie ein Self-Canonical erhalten (Soft-404-Crawl-Trap).
   let path = '/rankings'
   let title = t('rankings.meta.title')
   let description = t('rankings.meta.description')
   if (category) {
-    path = `/rankings?category=${category}`
+    path = `/rankings?category=${encodeURIComponent(category)}`
     title = `${translations[`rankings.cat.${category}`] ?? nameBySlug.get(category) ?? category} — Synthszr Charts`
-    // Kategorie-spezifische Meta-Description aus dem Landingpage-Intro.
     description = getCategoryIntro(category, locale)?.summary ?? description
   } else if (group) {
-    path = `/rankings?group=${group}`
-    title = `${translations[`rankings.group.${group}`] ?? groupBySlug(group)?.name ?? group} — Synthszr Charts`
+    path = `/rankings?group=${encodeURIComponent(group)}`
+    title = `${translations[`rankings.group.${group}`] ?? groupObj?.name ?? group} — Synthszr Charts`
   }
 
   return generateLocalizedMetadata({
@@ -59,6 +60,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
     description,
     path,
     locale,
+    noIndex: Boolean((rawCategory && !category) || (rawGroup && !group)),
   })
 }
 
@@ -78,35 +80,38 @@ export default async function RankingsPage({ params, searchParams }: PageProps) 
   ReactDOM.preconnect('https://t1.gstatic.com')
 
   const { lang } = await params
-  const { category, group, sort } = await searchParams
+  const { category: rawCategory, group: rawGroup, sort } = await searchParams
 
-  // Aktive Meta-Gruppe: explizit per ?group, sonst aus der gewählten Kategorie abgeleitet.
-  const activeGroupSlug = group ?? (category ? groupForCategory(category) : null)
+  // Aktive Meta-Gruppe: explizit per ?group (nur gültige Slugs), sonst aus gültiger Kategorie abgeleitet.
+  const validGroup = rawGroup ? groupBySlug(rawGroup) : undefined
+  const activeGroupSlug = validGroup ? validGroup.slug : (rawCategory ? groupForCategory(rawCategory) : null)
   const activeGroup = activeGroupSlug ? groupBySlug(activeGroupSlug) : undefined
 
   const [ranked, categories, translations] = await Promise.all([
     getRankedProductsShared({
-      // Harter Cut: max. 50 pro Kategorie (kein Aufklappen), 100 in der
-      // Gesamtansicht. Long-Tail-Produktseiten bleiben über die Sitemap und
-      // Related-Products-Module erreichbar.
-      limit: category ? 50 : 100,
+      limit: rawCategory ? 50 : 100,
       minMentions: 2,
-      category,
-      categoryIn: !category && activeGroup ? activeGroup.categories : undefined,
+      category: rawCategory,
+      categoryIn: !rawCategory && activeGroup ? activeGroup.categories : undefined,
     }),
     getActiveCategories(),
     getTranslations(lang as LanguageCode),
   ])
+  const nameBySlug = new Map(categories.map((c) => [c.slug, c.name]))
+  const category = rawCategory && nameBySlug.has(rawCategory) ? rawCategory : undefined
   // Standard: nach Momentum (rank). Optional: nach Unternehmen (vendor), dann Score.
   const products = sort === 'vendor'
     ? [...ranked].sort((a, b) => a.vendor.localeCompare(b.vendor) || b.score - a.score)
     : ranked
+  const activeCategoryLabel = category ? (translations[`rankings.cat.${category}`] ?? nameBySlug.get(category) ?? category) : null
+  const chartName = activeCategoryLabel ? `${activeCategoryLabel} — Synthszr Charts` : 'Synthszr Charts'
+  const chartUrl = category ? `${SITE_URL}/${lang}/rankings?category=${encodeURIComponent(category)}` : `${SITE_URL}/${lang}/rankings`
   // ItemList = Rich-Result-Chance für "AI Ranking"-Queries. Top 25 reicht —
   // Google braucht die Struktur, nicht die volle Liste.
   const itemListLd = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
-    name: 'Synthszr Charts',
+    name: chartName,
     itemListOrder: 'https://schema.org/ItemListOrderAscending',
     numberOfItems: products.length,
     itemListElement: products.slice(0, 25).map((p, i) => ({
@@ -121,24 +126,17 @@ export default async function RankingsPage({ params, searchParams }: PageProps) 
   const datasetLd = {
     '@context': 'https://schema.org',
     '@type': 'Dataset',
-    name: 'Synthszr Charts',
-    description: translations['rankings.meta.description'] ?? 'Tägliches Momentum-Ranking der AI-Produkte.',
-    url: `${SITE_URL}/${lang}/rankings`,
-    creator: { '@type': 'Organization', name: 'Synthszr', url: `${SITE_URL}/de` },
+    name: chartName,
+    description: (category ? getCategoryIntro(category, lang as LanguageCode)?.summary : undefined) ?? translations['rankings.meta.description'] ?? 'Tägliches Momentum-Ranking der AI-Produkte.',
+    url: chartUrl,
+    inLanguage: lang,
+    creator: { '@id': `${SITE_URL}/#organization`, '@type': 'Organization', name: 'Synthszr', url: SITE_URL },
     isAccessibleForFree: true,
-    // license: von Google als empfohlenes Dataset-Feld gefuehrt; die Search
-    // Console hat sein Fehlen am 2026-08-21 gemeldet. Fuer den Zweck dieses
-    // Markups — die Charts als ZITIERFAEHIGE Quelle fuer Google Dataset Search
-    // und AI-Engines auszuweisen — ist es das entscheidende Feld: ohne
-    // Lizenzangabe ist die Nachnutzung rechtlich unklar. CC BY 4.0 erlaubt die
-    // Weiterverwendung unter Namensnennung, was genau die gewuenschte
-    // Gegenleistung ist (Zitat mit Quelle).
     license: 'https://creativecommons.org/licenses/by/4.0/',
-    keywords: ['AI products', 'AI ranking', 'LLM', 'AI tools', 'momentum'],
+    keywords: ['AI products', 'AI ranking', 'LLM', 'AI tools', 'momentum', ...(activeCategoryLabel ? [activeCategoryLabel] : [])],
   }
   const t = (key: string) => translations[key] ?? key
   const catName = (slug: string, fallback: string) => translations[`rankings.cat.${slug}`] ?? fallback
-  const nameBySlug = new Map(categories.map((c) => [c.slug, c.name]))
   // Kategorie-Landingpage: SEO-Fließtext statt generischem Intro.
   const catIntro = category ? getCategoryIntro(category, lang) : null
 

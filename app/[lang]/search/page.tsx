@@ -10,6 +10,7 @@ import { checkRateLimit, getClientIPFromHeaders, rateLimiters } from '@/lib/rate
 import { BloomLanguageSwitcher } from '@/components/bloom-language-switcher'
 import { SiteFooter } from '@/components/site-footer'
 import { HighlightedText } from '@/components/highlighted-text'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
 // Suche ist query-abhängig → immer frisch, nicht prerendern/cachen.
 export const dynamic = 'force-dynamic'
@@ -154,7 +155,7 @@ export default async function SearchPage({ params, searchParams }: PageProps) {
             <ul className="flex flex-wrap gap-2">
               {data.companies.map((c) => (
                 <li key={`${c.type}:${c.slug}`}>
-                  <Link href={`/${locale}/companies/${encodeURIComponent(c.slug.toLowerCase())}`} className="inline-flex items-center gap-2 rounded border border-border px-3 py-1.5 text-sm hover:bg-secondary transition-colors">
+                  <Link href={getCompanyHref(c.slug, locale)} className="inline-flex items-center gap-2 rounded border border-border px-3 py-1.5 text-sm hover:bg-secondary transition-colors">
                     <HighlightedText text={c.name} query={query} />
                     <span className="text-[10px] font-mono uppercase text-muted-foreground tracking-wider">{c.type === 'public' ? 'Public' : 'Premarket'}</span>
                   </Link>

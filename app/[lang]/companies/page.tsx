@@ -24,11 +24,14 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { lang } = await params
+  const locale = lang as LanguageCode
   return generateLocalizedMetadata({
     title: 'Companies — Synthszr',
-    description: 'Alle erwähnten Unternehmen mit Synthszr-Bewertungen',
+    description: locale === 'de'
+      ? 'Alle erwähnten Unternehmen (Börse & Pre-IPO) mit Synthszr-Bewertungen.'
+      : 'All tracked public and premarket AI companies with Synthszr ratings and coverage.',
     path: '/companies',
-    locale: lang as LanguageCode,
+    locale,
   })
 }
 
@@ -67,21 +70,31 @@ export default async function CompaniesPage({ params }: PageProps) {
 
   // Sort alphabetically
   const companies = Array.from(companyMap.values())
-    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    .sort((a, b) => a.name.localeCompare(b.name, locale))
 
-  const breadcrumbLd = {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${locale}` },
-      { '@type': 'ListItem', position: 2, name: 'Companies' },
-    ],
-  }
+  const companiesLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: 'Companies — Synthszr',
+      url: `${SITE_URL}/${locale}/companies`,
+      inLanguage: locale,
+      publisher: { '@id': `${SITE_URL}/#organization`, '@type': 'Organization', name: 'Synthszr', url: SITE_URL },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${locale}` },
+        { '@type': 'ListItem', position: 2, name: 'Companies' },
+      ],
+    },
+  ]
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <main className="mx-auto max-w-3xl px-6 py-12 md:py-20">
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(companiesLd) }} />
         <Link
           href={`/${locale}`}
           className="mb-8 inline-flex items-center gap-2 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
@@ -91,7 +104,15 @@ export default async function CompaniesPage({ params }: PageProps) {
         </Link>
 
         <div className="mb-12 border-b border-border pb-8">
-          <h1 className="text-3xl font-bold tracking-tight">{t['companies.title']}</h1>
+          <div className="flex flex-wrap items-baseline justify-between gap-4">
+            <h1 className="text-3xl font-bold tracking-tight">{t['companies.title']}</h1>
+            <Link
+              href={`/${locale}/stocks`}
+              className="font-mono text-xs underline underline-offset-4 text-muted-foreground hover:text-foreground"
+            >
+              {locale === 'de' ? 'Aktien-Screener (Synthszr Stocks) →' : 'Stock Screener (Synthszr Stocks) →'}
+            </Link>
+          </div>
           <p className="mt-2 text-muted-foreground">
             {t['companies.description'].replace('{count}', String(companies.length))}
           </p>

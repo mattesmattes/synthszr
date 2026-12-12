@@ -22,6 +22,7 @@ import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
 import { LOCALE_STRINGS } from '@/lib/i18n/config'
 import { SITE_URL, safeJsonLd } from '@/lib/seo/site'
 import { canonicalVendor, vendorDisplayName } from '@/lib/rankings/vendor-canonical'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
 // ISR statt force-dynamic: Daten ändern sich nur per täglichem Cron. Kein
 // generateStaticParams → kein Build-time-Prerender (das war der Grund für das
@@ -100,14 +101,25 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   // Kein aggregateRating/offers: Momentum-Score ist kein Review — erfundene
   // Rating-Markups riskieren Manual Actions.
+  const productUrl = `${SITE_URL}/${lang}/rankings/${p.slug}`
   const productLd = {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: p.canonicalName,
-    url: `${SITE_URL}/${lang}/rankings/${p.slug}`,
+    mainEntityOfPage: productUrl,
+    url: productUrl,
+    inLanguage: lang,
     ...(p.description ? { description: p.description } : {}),
+    ...(p.version ? { softwareVersion: p.version } : {}),
+    ...(p.releasedAt ? { datePublished: p.releasedAt } : {}),
+    ...(p.lastSeen ? { dateModified: p.lastSeen } : {}),
     ...(p.category ? { applicationCategory: p.category.name } : {}),
-    publisher: { '@type': 'Organization', name: companyName },
+    ...(p.features.length > 0 ? { featureList: p.features.map((f) => `${f.dimension}: ${f.value}`) } : {}),
+    publisher: {
+      '@type': 'Organization',
+      name: companyName,
+      url: `${SITE_URL}${getCompanyHref(companyVendor, lang)}`,
+    },
   }
   const crumbs = [
     { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${lang}` },
@@ -161,7 +173,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
             )}
           </div>
           <p className="text-muted-foreground text-xs mt-0.5">
-            <Link href={`/${lang}/companies/${companyVendor}`} className="hover:underline">{companyName}</Link>
+            <Link href={getCompanyHref(companyVendor, lang)} className="hover:underline">{companyName}</Link>
             {p.version && <> · v{p.version}</>}
             {p.qualifier && <> · {p.qualifier}</>}
             {p.releasedAt && <> · {t('rankings.since')} {p.releasedAt}</>}
@@ -190,7 +202,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
       {/* Sentiment */}
       {p.sentiment && (
         <div className="mb-6">
-          <h2 className="text-lg font-semibold mb-2">Tonalität</h2>
+          <h2 className="text-lg font-semibold mb-2">{lang === 'de' ? 'Tonalität' : 'Sentiment'}</h2>
           <span className={`inline-block px-3 py-1 rounded-full text-sm font-semibold ${sentimentClass(p.sentiment.score)}`}>
             {p.sentiment.label}
             {p.sentiment.score != null && <span className="opacity-70"> · {p.sentiment.score > 0 ? '+' : ''}{p.sentiment.score.toFixed(2)}</span>}

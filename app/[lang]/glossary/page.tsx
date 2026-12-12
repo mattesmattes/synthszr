@@ -61,8 +61,11 @@ export default async function GlossaryIndexPage({ params }: PageProps) {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'DefinedTermSet',
-    name: 'Synthszr Lexikon',
+    name: locale === 'de' ? 'Synthszr Lexikon' : 'Synthszr AI Glossary',
+    description: t('glossary.index_intro'),
+    inLanguage: locale,
     url: `${SITE_URL}/${lang}/glossary`,
+    publisher: { '@id': `${SITE_URL}/#organization`, '@type': 'Organization', name: 'Synthszr', url: SITE_URL },
     hasDefinedTerm: terms.map((term) => ({
       '@type': 'DefinedTerm',
       name: term.canonicalName,

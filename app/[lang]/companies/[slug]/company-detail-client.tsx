@@ -58,6 +58,7 @@ interface CompanyDetailClientProps {
   articles: ArticleInfo[]
   locale?: string
   translations?: Record<string, string>
+  hasSsrAnalysis?: boolean
 }
 
 const defaultTranslations: Record<string, string> = {
@@ -66,13 +67,14 @@ const defaultTranslations: Record<string, string> = {
   'companies.premarket_label': 'Pre-IPO Unternehmen',
 }
 
-export function CompanyDetailClient({ company, articles, locale, translations }: CompanyDetailClientProps) {
+export function CompanyDetailClient({ company, articles, locale, translations, hasSsrAnalysis = false }: CompanyDetailClientProps) {
   const t = translations || defaultTranslations
   const [ratingData, setRatingData] = useState<RatingData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!hasSsrAnalysis)
   const [showLayer, setShowLayer] = useState(false)
 
   useEffect(() => {
+    if (hasSsrAnalysis) return
     async function fetchRating() {
       try {
         if (company.type === 'public') {
@@ -130,7 +132,7 @@ export function CompanyDetailClient({ company, articles, locale, translations }:
     }
 
     fetchRating()
-  }, [company.slug, company.type])
+  }, [company.slug, company.type, hasSsrAnalysis])
 
   const formatDate = (date: string) => {
     return new Date(date).toLocaleDateString('de-DE', {
@@ -166,8 +168,8 @@ export function CompanyDetailClient({ company, articles, locale, translations }:
         )}
       </div>
 
-      {/* Analysis Summary Box */}
-      {loading ? (
+      {/* Analysis Summary Box (skipped when SSR PremarketSynthesisBlock already renders full analysis) */}
+      {!hasSsrAnalysis && (loading ? (
         <div className="mb-8 rounded-lg p-5 bg-[#ffffff] shadow-sm animate-pulse">
           <div className="h-5 w-40 bg-muted rounded mb-3" />
           <div className="space-y-2">
@@ -216,7 +218,7 @@ export function CompanyDetailClient({ company, articles, locale, translations }:
             Detailed analysis here →
           </button>
         </div>
-      ) : null}
+      ) : null)}
 
       {/* Articles List */}
       <div className="space-y-4">

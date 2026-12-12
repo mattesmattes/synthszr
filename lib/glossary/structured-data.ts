@@ -25,6 +25,8 @@ interface GlossaryJsonLdInput {
   indexLabel: string
   /** ISO-Zeitstempel der letzten Änderung, oder null. */
   updatedAt: string | null
+  aliases?: string[]
+  imageUrl?: string | null
 }
 
 export function buildGlossaryJsonLd({
@@ -35,11 +37,14 @@ export function buildGlossaryJsonLd({
   setName,
   indexLabel,
   updatedAt,
+  aliases,
+  imageUrl,
 }: GlossaryJsonLdInput): Array<Record<string, unknown>> {
   const termUrl = `${SITE_URL}/${lang}/glossary/${slug}`
   const indexUrl = `${SITE_URL}/${lang}/glossary`
 
   const publisher = {
+    '@id': `${SITE_URL}/#organization`,
     '@type': 'Organization',
     name: 'Synthszr',
     url: SITE_URL,
@@ -49,9 +54,14 @@ export function buildGlossaryJsonLd({
     {
       '@context': 'https://schema.org',
       '@type': 'DefinedTerm',
+      '@id': `${termUrl}#term`,
       name,
+      ...(aliases && aliases.length > 0 ? { alternateName: aliases } : {}),
+      termCode: slug,
       description: summary,
       url: termUrl,
+      inLanguage: lang,
+      ...(imageUrl ? { image: imageUrl } : {}),
       inDefinedTermSet: {
         '@type': 'DefinedTermSet',
         name: setName,
@@ -82,6 +92,7 @@ export function buildGlossaryJsonLd({
       name,
       dateModified: updatedAt,
       inLanguage: lang,
+      mainEntity: { '@id': `${termUrl}#term` },
       publisher,
     })
   }

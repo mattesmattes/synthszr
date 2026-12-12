@@ -41,23 +41,43 @@ export default async function AuthorPage({ params }: PageProps) {
   const { jobTitle, bio } = authorI18n(locale)
   const url = `${SITE_URL}/${locale}/author/${AUTHOR.slug}`
 
-  // Person-Schema (E-E-A-T): benannter Herausgeber mit Verknüpfung zu LinkedIn
-  // und der Synthszr-Organisation.
-  const personLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Person',
-    name: AUTHOR.name,
-    url,
-    jobTitle,
-    description: bio.join(' '),
-    knowsAbout: AUTHOR.knowsAbout,
-    sameAs: [AUTHOR.linkedin],
-    worksFor: { '@type': 'Organization', name: 'Synthszr', url: `${SITE_URL}/de` },
-  }
+  const knowsAbout = locale === 'de'
+    ? AUTHOR.knowsAbout
+    : ['Artificial Intelligence', 'Digital Transformation', 'Business', 'Design', 'Technology']
+
+  // ProfilePage + Person-Schema (Google ProfilePage Rich Result & E-E-A-T).
+  const authorLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url,
+      inLanguage: locale,
+      mainEntity: {
+        '@type': 'Person',
+        name: AUTHOR.name,
+        url,
+        jobTitle,
+        description: bio.join(' '),
+        knowsAbout,
+        sameAs: [AUTHOR.linkedin],
+        worksFor: { '@id': `${SITE_URL}/#organization`, '@type': 'Organization', name: 'Synthszr', url: SITE_URL },
+      },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${locale}` },
+        { '@type': 'ListItem', position: 2, name: AUTHOR.name },
+      ],
+    },
+  ]
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(personLd) }} />
+      {authorLd.map((block, i) => (
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(block) }} />
+      ))}
       <div className="min-h-screen bg-background text-foreground">
         <main className="mx-auto w-[704px] max-w-full px-6 py-12 md:py-20">
           <Link

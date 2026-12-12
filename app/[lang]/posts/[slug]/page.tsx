@@ -1,6 +1,6 @@
 import { Suspense } from "react"
 import ReactDOM from "react-dom"
-import { notFound } from "next/navigation"
+import { notFound, permanentRedirect } from "next/navigation"
 import Link from "next/link"
 import { getImageProps } from "next/image"
 import { createAnonClient, createAdminClient } from "@/lib/supabase/admin"
@@ -23,7 +23,9 @@ import { SITE_URL, safeJsonLd } from "@/lib/seo/site"
 import { listPublishedComments, readerCommentsOnly, type PostSource } from "@/lib/comments/service"
 import { skillUrl } from "@/lib/agents/discovery"
 import { AgentReplyButton } from "@/components/comments/agent-reply-button"
-import { AUTHOR } from "@/lib/data/author"
+import { AUTHOR, EDITED_BY_LABEL } from "@/lib/data/author"
+import { getCompanyHref } from "@/lib/stock-synthszr/slug"
+import { PODCAST_APPLE, PODCAST_SPOTIFY } from "@/lib/podcast/platform-links"
 import type { LanguageCode } from "@/lib/types"
 import type { Metadata } from "next"
 
@@ -118,15 +120,26 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       if (translationBySlug?.generated_post_id) {
         const { data: parentPost } = await supabase
           .from('generated_posts')
-          .select('id')
+          .select('id, cover_image_id, created_at')
           .eq('id', translationBySlug.generated_post_id)
           .eq('status', 'published')
           .maybeSingle()
 
         if (parentPost) {
+          let coverImageUrl: string | null = null
+          if (parentPost.cover_image_id) {
+            const { data: coverImage } = await supabase
+              .from('post_images')
+              .select('image_url')
+              .eq('id', parentPost.cover_image_id)
+              .single()
+            coverImageUrl = coverImage?.image_url || null
+          }
           post = {
             title: translationBySlug.title || '',
-            excerpt: translationBySlug.excerpt
+            excerpt: translationBySlug.excerpt,
+            cover_image_url: coverImageUrl,
+            created_at: parentPost.created_at,
           }
           postId = translationBySlug.generated_post_id
         }
@@ -135,6 +148,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 
   // If we found a post by original slug and locale is not German, get translated metadata
+  // while preserving cover_image_url and created_at!
   if (post && postId && locale !== 'de') {
     const { data: translation } = await supabase
       .from('content_translations')
@@ -146,8 +160,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
     if (translation) {
       post = {
+        ...post,
         title: translation.title || post.title,
-        excerpt: translation.excerpt ?? post.excerpt
+        excerpt: translation.excerpt ?? post.excerpt,
       }
     }
   }
@@ -156,11 +171,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     return { title: 'Not Found' }
   }
 
-  // Per-locale paths: every locale has its own (translated) slug. Without
-  // this, hreflang pointed all locales at the requested slug — and the German
-  // slug under /en/ got a self-canonical, creating an indexable duplicate of
-  // the translated-slug URL.
+  // Per-locale paths: every locale has its own (translated) slug.
   let pathByLocale: Partial<Record<LanguageCode, string>> | undefined
+  let availableLocales: LanguageCode[] = ['de']
   if (postId) {
     const [{ data: origPost }, { data: slugRows }] = await Promise.all([
       supabase
@@ -175,17 +188,22 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         .eq('translation_status', 'completed'),
     ])
     pathByLocale = { de: `/posts/${origPost?.slug || slug}` }
+    const locSet = new Set<LanguageCode>(['de'])
     for (const row of slugRows || []) {
       if (row.slug) {
-        pathByLocale[row.language_code as LanguageCode] = `/posts/${row.slug}`
+        const loc = row.language_code as LanguageCode
+        pathByLocale[loc] = `/posts/${row.slug}`
+        locSet.add(loc)
       }
     }
+    availableLocales = Array.from(locSet)
   }
 
   const metadata = generateLocalizedMetadata({
     title: `${post.title} — Synthszr`,
     description: post.excerpt ? cleanMetaDescription(post.excerpt) : undefined,
     path: `/posts/${slug}`,
+    availableLocales,
     pathByLocale,
     locale: locale,
     ogImage: post.cover_image_url || undefined,
@@ -279,27 +297,34 @@ export default async function PostPage({ params }: PageProps) {
       let translatedTitle = aiPost.title
       let translatedExcerpt = aiPost.excerpt
       let translatedContent = originalContent
+      let translatedSlug: string | null = null
       let hasTranslation = false
 
       if (locale !== 'de') {
         const { data: translation } = await supabase
           .from('content_translations')
-          .select('title, excerpt, content')
+          .select('title, excerpt, content, slug')
           .eq('generated_post_id', aiPost.id)
           .eq('language_code', locale)
           .eq('translation_status', 'completed')
           .single()
 
         if (translation) {
+          // Canonicalize German slug on non-DE locale via 301 to the translated slug
+          if (translation.slug && translation.slug !== slug) {
+            permanentRedirect(`/${locale}/posts/${translation.slug}`)
+          }
           translatedTitle = translation.title || aiPost.title
           translatedExcerpt = translation.excerpt ?? aiPost.excerpt
           translatedContent = translation.content as Record<string, unknown> || originalContent
+          translatedSlug = translation.slug || null
           hasTranslation = true
         }
       }
 
       post = {
         ...aiPost,
+        slug: translatedSlug || aiPost.slug || aiPost.id,
         title: translatedTitle,
         excerpt: translatedExcerpt,
         category: aiPost.category || 'AI & Tech',
@@ -317,16 +342,21 @@ export default async function PostPage({ params }: PageProps) {
     notFound()
   }
 
-  // Load the post's Apple episode URL for the cover podcast badge
+  // Load the post's podcast episode metadata (MP3, duration, Apple URL) for badges + schema
   const adminDb = createAdminClient()
   const { data: pp } = await adminDb
     .from('post_podcasts')
-    .select('apple_episode_url')
+    .select('apple_episode_url, audio_url, duration_seconds')
     .eq('post_id', post.id)
-    .not('apple_episode_url', 'is', null)
+    .eq('status', 'completed')
+    .order('locale', { ascending: locale === 'de' })
     .limit(1)
     .maybeSingle()
   const appleEpisodeUrl = pp?.apple_episode_url ?? null
+  const audioUrl = pp?.audio_url ?? null
+  const durationSeconds = typeof pp?.duration_seconds === 'number' && pp.duration_seconds > 0
+    ? pp.duration_seconds
+    : null
 
   // Erwähnte Unternehmen für den Block über der Newsletter-Box. Nutzt den schon
   // vorhandenen adminDb: post_company_mentions ist RLS-gesperrt, und ein zweiter
@@ -360,7 +390,7 @@ export default async function PostPage({ params }: PageProps) {
   // Get newer post (next)
   const { data: newerPosts } = await supabase
     .from("generated_posts")
-    .select("slug, title, created_at")
+    .select("id, slug, title, created_at")
     .eq("status", "published")
     .gt("created_at", currentDate)
     .order("created_at", { ascending: true })
@@ -369,14 +399,35 @@ export default async function PostPage({ params }: PageProps) {
   // Get older post (previous)
   const { data: olderPosts } = await supabase
     .from("generated_posts")
-    .select("slug, title, created_at")
+    .select("id, slug, title, created_at")
     .eq("status", "published")
     .lt("created_at", currentDate)
     .order("created_at", { ascending: false })
     .limit(1)
 
-  const newerPost: AdjacentPost | null = newerPosts?.[0] || null
-  const olderPost: AdjacentPost | null = olderPosts?.[0] || null
+  let newerPost: AdjacentPost | null = newerPosts?.[0] || null
+  let olderPost: AdjacentPost | null = olderPosts?.[0] || null
+
+  if (locale !== 'de') {
+    const adjIds = [newerPosts?.[0]?.id, olderPosts?.[0]?.id].filter((id): id is string => Boolean(id))
+    if (adjIds.length > 0) {
+      const { data: adjTrs } = await supabase
+        .from('content_translations')
+        .select('generated_post_id, slug, title')
+        .eq('language_code', locale)
+        .eq('translation_status', 'completed')
+        .in('generated_post_id', adjIds)
+      const adjMap = new Map((adjTrs || []).map((r) => [r.generated_post_id, r]))
+      if (newerPosts?.[0]) {
+        const tr = adjMap.get(newerPosts[0].id)
+        if (tr?.slug) newerPost = { slug: tr.slug, title: tr.title || newerPosts[0].title, created_at: newerPosts[0].created_at }
+      }
+      if (olderPosts?.[0]) {
+        const tr = adjMap.get(olderPosts[0].id)
+        if (tr?.slug) olderPost = { slug: tr.slug, title: tr.title || olderPosts[0].title, created_at: olderPosts[0].created_at }
+      }
+    }
+  }
 
   const formatDateWithWeekday = (date: string) => {
     return formatUpdateDate(date, locale)
@@ -399,21 +450,18 @@ export default async function PostPage({ params }: PageProps) {
     .sort()
     .pop()
 
+  const canonicalPostUrl = `${SITE_URL}/${locale}/posts/${post.slug}`
+
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Article',
     headline: post.title,
-    mainEntityOfPage: `${SITE_URL}/${locale}/posts/${slug}`,
+    mainEntityOfPage: canonicalPostUrl,
+    inLanguage: locale,
+    isAccessibleForFree: true,
+    ...(post.category && { articleSection: post.category }),
     datePublished: post.created_at,
     ...(dateModified && { dateModified }),
-    // Engagement-Markup NUR aus hochintegren Signalen: verifizierte
-    // Abonnenten-Kommentare. Die anonymen Barometer-Klicks (take_feedback) sind
-    // per Design ein UI-Signal ohne Identität — trivial fälschbar (Cookie
-    // löschen → neue Stimme) — und wandern deshalb NIE ins Schema-Markup. Ein
-    // aufblasbarer LikeAction-Zähler wäre genau das spammy-structured-markup,
-    // das ein Manual-Action-Risiko trägt (Review-Befund 3/9). BEWUSST KEIN
-    // aggregateRating: Article ist für Review-Snippets nicht zugelassen, und
-    // rankings/[slug]/page.tsx:101 dokumentiert dasselbe Risiko.
     ...((commentCount ?? 0) > 0 && {
       commentCount: commentCount,
       comment: schemaComments.slice(0, 20).map((c) => ({
@@ -428,13 +476,26 @@ export default async function PostPage({ params }: PageProps) {
         userInteractionCount: commentCount,
       },
     }),
-    author: { '@type': 'Person', name: AUTHOR.name, url: `${SITE_URL}/${locale}/author/${AUTHOR.slug}` },
+    author: {
+      '@type': 'Person',
+      name: AUTHOR.name,
+      url: `${SITE_URL}/${locale}/author/${AUTHOR.slug}`,
+      sameAs: [AUTHOR.linkedin],
+    },
     publisher: {
+      '@id': `${SITE_URL}/#organization`,
       '@type': 'Organization',
       name: 'Synthszr',
-      url: `${SITE_URL}/de`,
+      url: SITE_URL,
       logo: { '@type': 'ImageObject', url: `${SITE_URL}/apple-touch-icon.png` },
     },
+    ...(mentionedCompanies.length > 0 && {
+      mentions: mentionedCompanies.map((c) => ({
+        '@type': 'Organization',
+        name: c.name,
+        url: `${SITE_URL}${getCompanyHref(c.slug, locale)}`,
+      })),
+    }),
     ...(post.excerpt && { description: post.excerpt }),
     ...(post.cover_image_url && { image: post.cover_image_url }),
   }
@@ -449,16 +510,26 @@ export default async function PostPage({ params }: PageProps) {
     ],
   }
 
-  // Podcast-Folge als strukturierte Daten — nur wenn eine Episode existiert.
-  const podcastLd = appleEpisodeUrl
+  // Podcast-Folge als strukturierte Daten — sobald Audio-MP3 oder Apple-Episode existiert.
+  const podcastLd = (audioUrl || appleEpisodeUrl)
     ? {
         '@context': 'https://schema.org',
         '@type': 'PodcastEpisode',
         name: post.title,
-        url: appleEpisodeUrl,
+        ...(post.excerpt && { description: post.excerpt }),
+        url: appleEpisodeUrl || canonicalPostUrl,
         datePublished: post.created_at,
-        partOfSeries: { '@type': 'PodcastSeries', name: 'Synthszr' },
-        associatedMedia: { '@type': 'MediaObject', contentUrl: appleEpisodeUrl },
+        inLanguage: locale,
+        ...(durationSeconds && { duration: `PT${durationSeconds}S` }),
+        partOfSeries: {
+          '@type': 'PodcastSeries',
+          name: 'Synthszr',
+          url: SITE_URL,
+          sameAs: [PODCAST_APPLE.url, PODCAST_SPOTIFY.url],
+        },
+        associatedMedia: audioUrl
+          ? { '@type': 'AudioObject', contentUrl: audioUrl, encodingFormat: 'audio/mpeg' }
+          : { '@type': 'AudioObject', contentUrl: appleEpisodeUrl },
       }
     : null
 
@@ -561,9 +632,19 @@ export default async function PostPage({ params }: PageProps) {
           )}
 
           <header className="mb-12 border-b border-border pb-8">
-            <div className="mb-4">
+            <div className="mb-4 flex flex-wrap items-center gap-3">
               <span className="inline-block px-2 py-1 font-mono text-xs font-medium text-black bg-neon-yellow">
                 {formatDateWithWeekday(post.created_at)}
+              </span>
+              <span className="font-mono text-xs text-muted-foreground">
+                {EDITED_BY_LABEL[locale] ?? EDITED_BY_LABEL.de}{' '}
+                <Link
+                  href={`/${locale}/author/${AUTHOR.slug}`}
+                  rel="author"
+                  className="underline decoration-border underline-offset-4 hover:text-foreground"
+                >
+                  {AUTHOR.name}
+                </Link>
               </span>
             </div>
             <h1 className="text-3xl font-bold tracking-tight md:text-2xl">{post.title}</h1>

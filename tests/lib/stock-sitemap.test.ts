@@ -4,10 +4,18 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'order', 'in']) {
+      for (const m of ['select', 'eq', 'order', 'in', 'limit']) {
         chain[m] = vi.fn(() => chain)
       }
+      let currentRangeFrom = 0
+      chain.range = vi.fn((from: number) => {
+        currentRangeFrom = from
+        return chain
+      })
       chain.then = (resolve: (v: unknown) => void) => {
+        if (currentRangeFrom > 0) {
+          return resolve({ data: [], error: null })
+        }
         if (table === 'languages') {
           return resolve({ data: [{ code: 'de' }, { code: 'en' }], error: null })
         }

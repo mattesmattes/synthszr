@@ -1,3 +1,5 @@
+import { AUTHOR } from '@/lib/data/author'
+import { SITE_URL } from '@/lib/seo/site'
 import { cleanMetaDescription } from '@/lib/i18n/metadata'
 import type { ResolvedStockIdentifiers } from '@/lib/data/stock-identifiers'
 import type { StockSynthszrResult } from '@/lib/stock-synthszr/types'
@@ -143,4 +145,71 @@ export function buildStockJsonLd(input: {
     ...(extraIdentifiers.length > 0 ? { identifier: extraIdentifiers } : {}),
     url: canonicalUrl,
   }
+}
+
+/**
+ * Vollständiges Schema-Markup für `/[lang]/stocks/[ticker]`:
+ * `AnalysisNewsArticle` (mit `about: Corporation`, `author`, `publisher`, `citation`)
+ * plus `BreadcrumbList` passend zur sichtbaren Navigation.
+ */
+export function buildStockPageJsonLd(input: {
+  name: string
+  identifiers: ResolvedStockIdentifiers
+  canonicalUrl: string
+  locale: LanguageCode
+  data: StockSynthszrResult | null
+  createdAt: string | null
+}): Array<Record<string, unknown>> {
+  const { name, identifiers, canonicalUrl, locale, data, createdAt } = input
+  const corporation = buildStockJsonLd({ name, identifiers, canonicalUrl })
+  const description = buildStockMetaDescription({
+    name,
+    identifiers,
+    data,
+    createdAt,
+    locale,
+  })
+  const citations = (data?.sources || [])
+    .filter((src): src is string => typeof src === 'string' && src.trim().length > 0)
+    .slice(0, 12)
+    .map((src) => (src.startsWith('http') ? src : `https://${src}`))
+
+  const articleLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'AnalysisNewsArticle',
+    headline: buildStockSeoTitle({ name, identifiers, locale }),
+    description,
+    mainEntityOfPage: canonicalUrl,
+    url: canonicalUrl,
+    inLanguage: locale,
+    isAccessibleForFree: true,
+    ...(createdAt ? { datePublished: createdAt, dateModified: createdAt } : {}),
+    author: {
+      '@type': 'Person',
+      name: AUTHOR.name,
+      url: `${SITE_URL}/${locale}/author/${AUTHOR.slug}`,
+      sameAs: [AUTHOR.linkedin],
+    },
+    publisher: {
+      '@id': `${SITE_URL}/#organization`,
+      '@type': 'Organization',
+      name: 'Synthszr',
+      url: SITE_URL,
+      logo: { '@type': 'ImageObject', url: `${SITE_URL}/apple-touch-icon.png` },
+    },
+    about: corporation,
+    ...(citations.length > 0 ? { citation: citations } : {}),
+  }
+
+  const breadcrumbLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${locale}` },
+      { '@type': 'ListItem', position: 2, name: 'Stocks', item: `${SITE_URL}/${locale}/stocks` },
+      { '@type': 'ListItem', position: 3, name },
+    ],
+  }
+
+  return [articleLd, breadcrumbLd]
 }

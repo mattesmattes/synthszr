@@ -1,12 +1,16 @@
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { CompanyDetailClient } from './company-detail-client'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
 import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies'
-import { getCompanyMentions, getTranslatedArticlesByPost, type CompanyMentionRow } from '@/lib/companies/company-page-data'
+import { getCanonicalStockByCompany, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
+import { getVendorSynthesis } from '@/lib/rankings/vendor-synthesis'
+import { PremarketSynthesisBlock } from '@/components/rankings/premarket-synthesis-block'
+import { getCompanyMentions, getTranslatedArticlesByPost, getTranslatedSlugsByPost, type CompanyMentionRow } from '@/lib/companies/company-page-data'
 import { VendorProducts } from '@/components/rankings/vendor-products'
+import { SiteFooter } from '@/components/site-footer'
 import { SITE_URL, safeJsonLd } from '@/lib/seo/site'
 import type { LanguageCode } from '@/lib/types'
 import type { Metadata } from 'next'
@@ -53,6 +57,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // Next liefert Dynamic-Params percent-encoded ("Hugging%20Face") — ohne
   // Decode 404en alle Company-Slugs mit Leerzeichen (~105 Premarket-Firmen).
   const slug = decodeURIComponent(rawSlug)
+  const locale = lang as LanguageCode
+
+  const canonicalStock = getCanonicalStockByCompany(slug)
+  if (canonicalStock) {
+    return generateLocalizedMetadata({
+      title: `${canonicalStock.company} — Synthszr Stocks`,
+      path: getCanonicalStockPath(canonicalStock),
+      locale,
+      availableLocales: ['de', 'en'],
+    })
+  }
 
   // Firmenname aus den (gecachten) Erwähnungen — derselbe Cache-Eintrag wie die
   // Seite selbst, also keine zusätzliche Abfrage.
@@ -60,10 +75,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
   return generateLocalizedMetadata({
     title: `${companyName} — Synthszr`,
-    description: `Alle Artikel und Synthszr-Bewertungen zu ${companyName}`,
+    description: locale === 'de'
+      ? `Alle Artikel und Premarket-Synthszr-Bewertungen zu ${companyName}`
+      : `All Synthszr articles and premarket analysis for ${companyName}`,
     // Canonical = Sitemap-kanonische Kleinschreibung, egal welche Case-Variante aufgerufen wird.
     path: `/companies/${encodeURIComponent(slug.toLowerCase())}`,
-    locale: lang as LanguageCode,
+    locale,
   })
 }
 
@@ -92,13 +109,23 @@ export default async function CompanyDetailPage({ params }: PageProps) {
   // Decode 404en alle Company-Slugs mit Leerzeichen (~105 Premarket-Firmen).
   const slug = decodeURIComponent(rawSlug)
   const locale = lang as LanguageCode
+
+  // Konsolidierung Option 1: börsennotierte Firmen leben kanonisch unter /{lang}/stocks/{slug-ticker}
+  const canonicalStock = getCanonicalStockByCompany(slug)
+  if (canonicalStock) {
+    permanentRedirect(`/${locale}${getCanonicalStockPath(canonicalStock)}`)
+  }
+
   const t = await getTranslations(locale)
 
   // Resolve slug case-insensitively against known companies
   const knownCompany = resolveCompanyBySlug(slug)
 
-  // Company mentions with article-level detail (case-insensitive slug match)
-  const typedMentions = await loadMentions(slug)
+  // Company mentions + SSR premarket synthesis in parallel
+  const [typedMentions, premarketSyn] = await Promise.all([
+    loadMentions(slug),
+    getVendorSynthesis(slug),
+  ])
 
   // 404 only if the slug is not a known company at all
   if (typedMentions.length === 0 && !knownCompany) {
@@ -111,23 +138,23 @@ export default async function CompanyDetailPage({ params }: PageProps) {
     ? { name: firstMention.company_name, slug: firstMention.company_slug, type: firstMention.company_type }
     : knownCompany!
 
-  // For non-German locales, use the translated headline + excerpt per article
-  // instead of the German originals stored in post_company_mentions. Je Post
-  // und Sprache gecacht und zwischen allen Firmen geteilt — vorher lud jeder
-  // Render den vollen übersetzten Inhalt aller Posts (OpenAI/en: 8 MB).
-  const translatedArticlesByPost = locale !== 'de'
-    ? await getTranslatedArticlesByPost(Array.from(new Set(typedMentions.map((m) => m.post.id))), locale)
-    : new Map<string, { headline: string; excerpt: string }[]>()
+  const uniquePostIds = Array.from(new Set(typedMentions.map((m) => m.post.id)))
+  const [translatedByPost, translatedSlugsByPost] = locale !== 'de'
+    ? await Promise.all([
+        getTranslatedArticlesByPost(uniquePostIds, locale),
+        getTranslatedSlugsByPost(uniquePostIds, locale),
+      ])
+    : [new Map<string, { headline: string; excerpt: string }[]>(), new Map<string, string>()]
 
-  // Build articles list from mentions, preferring translated headline/excerpt when available
+  // Build articles list from mentions, preferring translated slug, headline, excerpt when available
   const articles: ArticleInfo[] = typedMentions
     .filter((m) => m.article_headline)
     .map((m) => {
       const idx = m.article_index ?? 0
-      const translated = translatedArticlesByPost.get(m.post.id)?.[idx]
+      const translated = translatedByPost.get(m.post.id)?.[idx]
       return {
         postId: m.post.id,
-        postSlug: m.post.slug || m.post.id,
+        postSlug: translatedSlugsByPost.get(m.post.id) || m.post.slug || m.post.id,
         postCreatedAt: m.post.created_at,
         articleIndex: idx,
         headline: translated?.headline || m.article_headline || m.post.title,
@@ -136,6 +163,7 @@ export default async function CompanyDetailPage({ params }: PageProps) {
     })
     .sort((a, b) => new Date(b.postCreatedAt).getTime() - new Date(a.postCreatedAt).getTime())
 
+  const canonicalCompanyUrl = `${SITE_URL}/${locale}/companies/${encodeURIComponent(company.slug.toLowerCase())}`
   const breadcrumbLd = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
@@ -148,8 +176,15 @@ export default async function CompanyDetailPage({ params }: PageProps) {
 
   const organizationLd = {
     '@context': 'https://schema.org',
-    '@type': 'Organization',
-    name: company.name,
+    '@type': 'WebPage',
+    name: `${company.name} — Synthszr`,
+    url: canonicalCompanyUrl,
+    inLanguage: locale,
+    about: {
+      '@type': 'Organization',
+      name: company.name,
+    },
+    publisher: { '@id': `${SITE_URL}/#organization`, '@type': 'Organization', name: 'Synthszr', url: SITE_URL },
   }
 
   return (
@@ -157,6 +192,13 @@ export default async function CompanyDetailPage({ params }: PageProps) {
       <main className="mx-auto max-w-3xl px-6 py-12 md:py-20">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumbLd) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(organizationLd) }} />
+        <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+          <Link href={`/${locale}`} className="hover:text-foreground">Synthszr</Link>
+          <span>/</span>
+          <Link href={`/${locale}/companies`} className="hover:text-foreground">Companies</Link>
+          <span>/</span>
+          <span className="text-foreground">{company.name}</span>
+        </nav>
         <Link
           href={`/${locale}/companies`}
           className="mb-8 inline-flex items-center gap-2 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
@@ -165,7 +207,21 @@ export default async function CompanyDetailPage({ params }: PageProps) {
           {t['companies.all_companies']}
         </Link>
 
-        <CompanyDetailClient company={company} articles={articles} locale={locale} translations={t} />
+        <CompanyDetailClient
+          company={company}
+          articles={articles}
+          locale={locale}
+          translations={t}
+          hasSsrAnalysis={Boolean(premarketSyn)}
+        />
+
+        {premarketSyn && (
+          <PremarketSynthesisBlock
+            company={premarketSyn.company}
+            synthesis={premarketSyn.synthesis}
+            locale={locale}
+          />
+        )}
 
         <VendorProducts
           lang={locale}
@@ -174,13 +230,7 @@ export default async function CompanyDetailPage({ params }: PageProps) {
         />
       </main>
 
-      <footer className="border-t border-border">
-        <div className="mx-auto max-w-3xl px-6 py-8">
-          <Link href={`/${locale}/companies`} className="font-mono text-xs text-muted-foreground transition-colors hover:text-foreground">
-            ← {t['companies.back_to_companies']}
-          </Link>
-        </div>
-      </footer>
+      <SiteFooter locale={locale} />
     </div>
   )
 }

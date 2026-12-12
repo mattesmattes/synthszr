@@ -7,6 +7,7 @@ import { getTranslations } from '@/lib/i18n/get-translations'
 import type { LanguageCode } from '@/lib/types'
 import type { ActiveLanguage } from '@/lib/i18n/active-languages'
 import { agentReadingCopy } from '@/lib/agents/reading'
+import { AUTHOR } from '@/lib/data/author'
 
 /** Vollständiger Seiten-Footer (wie auf /home): Newsletter-Anmeldung + Brand-Footer
  *  mit Sprach-Switcher und rechtlichen Links. */
@@ -26,6 +27,9 @@ export async function SiteFooter({ locale, showNewsletter = true, languages }: {
               <Link href={`/${locale}/rankings`} className="hover:text-accent transition-colors">
                 Charts
               </Link>
+              <Link href={`/${locale}/stocks`} className="hover:text-accent transition-colors">
+                Stocks
+              </Link>
               <Link href={`/${locale}/companies`} className="hover:text-accent transition-colors">
                 Companies
               </Link>
@@ -35,6 +39,9 @@ export async function SiteFooter({ locale, showNewsletter = true, languages }: {
               <a href={`/${locale}/sources`} className="hover:text-accent transition-colors">
                 {t['footer.sources'] || 'Sources'}
               </a>
+              <Link href={`/${locale}/author/${AUTHOR.slug}`} className="hover:text-accent transition-colors">
+                {AUTHOR.name}
+              </Link>
               <Link href={`/${locale}/agents`} className="hover:text-accent transition-colors">
                 {agentReadingCopy(locale).navLabel}
               </Link>

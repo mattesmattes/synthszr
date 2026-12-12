@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 import type { CompanyMentionRef } from '@/lib/companies/recent-posts'
 
 /**
@@ -37,7 +38,7 @@ export function PostCompanies({
         {companies.map((company) => (
           <li key={company.slug} className="text-sm">
             <Link
-              href={`/${lang}/companies/${company.slug}`}
+              href={getCompanyHref(company.slug, lang)}
               className="text-foreground/80 hover:text-foreground hover:underline"
             >
               {company.name}

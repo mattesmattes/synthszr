@@ -9,7 +9,7 @@ import { createAnonClient, createAdminClient } from "@/lib/supabase/admin"
 import { getTranslations } from "@/lib/i18n/get-translations"
 import { generateLocalizedMetadata } from "@/lib/i18n/metadata"
 import { LOCALE_STRINGS } from "@/lib/i18n/config"
-import { safeJsonLd } from "@/lib/seo/site"
+import { SITE_URL, safeJsonLd } from "@/lib/seo/site"
 import type { LanguageCode } from "@/lib/types"
 import type { CoverAnimationConfig } from "@/lib/types/cover-animation"
 import type { Metadata } from "next"
@@ -250,9 +250,17 @@ export default async function Page({ params }: PageProps) {
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
     name: 'Synthszr',
-    url: 'https://www.synthszr.com',
+    url: `${SITE_URL}/${locale}`,
+    inLanguage: locale,
     description: t['meta.description'] || 'Exploring the intersection of business, design and technology in the age of AI',
+    publisher: { '@id': `${SITE_URL}/#organization` },
+    potentialAction: {
+      '@type': 'SearchAction',
+      target: `${SITE_URL}/${locale}/search?q={search_term_string}`,
+      'query-input': 'required name=search_term_string',
+    },
   }
 
   return (

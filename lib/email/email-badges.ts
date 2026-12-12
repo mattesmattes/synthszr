@@ -3,6 +3,7 @@ import { isExcludedCompanyName } from '@/lib/data/company-exclusions'
 import { getCategoryCappedProducts } from '@/lib/rankings/leaderboard'
 import { isAutolinkStopword } from '@/lib/rankings/product-exclusions'
 import { escapeAttr, escapeHtml } from './tiptap-html-renderer'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
 export const RATING_STYLES = {
   BUY: 'background-color: #00FF00; color: #000; padding: 2px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; text-decoration: none;',
@@ -170,7 +171,7 @@ export function injectCompanyLinksIntoHtml(
 ): string {
   if (companies.length === 0) return paraHtml
 
-  const localePath = locale && locale !== 'de' ? `/${locale}` : ''
+  const effectiveLocale = locale || 'de'
   const sorted = [...companies].sort((a, b) => b.displayName.length - a.displayName.length)
   const linked = new Set<string>()
   const parts = paraHtml.split(/(<[^>]+>)/g)
@@ -188,7 +189,7 @@ export function injectCompanyLinksIntoHtml(
       const escaped = company.displayName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       text = text.replace(new RegExp(`\\b${escaped}\\b`, 'i'), match => {
         linked.add(company.apiName)
-        const href = `${baseUrl}${localePath}/companies/${company.apiName}`
+        const href = `${baseUrl}${getCompanyHref(company.apiName, effectiveLocale)}`
         return `<a href="${href}" style="color: inherit; text-decoration: underline;">${match}</a>`
       })
     }

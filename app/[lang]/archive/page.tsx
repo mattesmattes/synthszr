@@ -7,6 +7,7 @@ export const revalidate = 300
 import { ArrowLeft } from "lucide-react"
 import { getTranslations } from "@/lib/i18n/get-translations"
 import { generateLocalizedMetadata } from "@/lib/i18n/metadata"
+import { SITE_URL, safeJsonLd } from "@/lib/seo/site"
 import { LOCALE_STRINGS } from "@/lib/i18n/config"
 import type { LanguageCode } from "@/lib/types"
 import type { Metadata } from "next"
@@ -42,26 +43,74 @@ export default async function ArchivePage({ params }: PageProps) {
   const t = await getTranslations(locale)
   const supabase = createAnonClient()
 
-  // Fetch manual posts
-  const { data: manualPosts } = await supabase
-    .from("posts")
-    .select("id, title, slug, excerpt, category, created_at")
-    .eq("published", true)
-    .order("created_at", { ascending: false })
+  // Fetch manual posts (only shown on German edition — they have no translations)
+  const { data: manualPosts } = locale === 'de'
+    ? await supabase
+        .from("posts")
+        .select("id, title, slug, excerpt, category, created_at")
+        .eq("published", true)
+        .order("created_at", { ascending: false })
+    : { data: [] as CombinedPost[] }
 
-  // Fetch AI-generated posts that are published
-  const { data: aiPosts } = await supabase
-    .from("generated_posts")
-    .select("id, title, slug, excerpt, category, created_at")
-    .eq("status", "published")
-    .order("created_at", { ascending: false })
+  // Fetch AI-generated posts that are published (paginated)
+  const aiPosts: Array<{ id: string; title: string; slug: string | null; excerpt: string | null; category: string | null; created_at: string }> = []
+  for (let from = 0; ; from += 1000) {
+    const { data: batch } = await supabase
+      .from("generated_posts")
+      .select("id, title, slug, excerpt, category, created_at")
+      .eq("status", "published")
+      .order("created_at", { ascending: false })
+      .range(from, from + 999)
+    if (!batch?.length) break
+    aiPosts.push(...batch)
+    if (batch.length < 1000) break
+  }
 
-  // Parse AI posts
-  const parsedAiPosts: CombinedPost[] = (aiPosts || []).map(post => ({
-    ...post,
-    slug: post.slug || post.id,
-    category: post.category || 'AI & Tech',
-  }))
+  // For non-German locales, map completed translations so titles, excerpts and
+  // URLs strictly use localized slugs instead of leaking German slugs onto /en/archive.
+  const translationMap = new Map<string, { title: string; slug: string; excerpt: string | null }>()
+  if (locale !== 'de' && aiPosts.length > 0) {
+    for (let from = 0; ; from += 1000) {
+      const { data: trBatch } = await supabase
+        .from("content_translations")
+        .select("generated_post_id, title, slug, excerpt")
+        .eq("language_code", locale)
+        .eq("translation_status", "completed")
+        .not("slug", "is", null)
+        .range(from, from + 999)
+      if (!trBatch?.length) break
+      for (const tr of trBatch) {
+        if (tr.generated_post_id && tr.slug) {
+          translationMap.set(tr.generated_post_id, {
+            title: tr.title,
+            slug: tr.slug,
+            excerpt: tr.excerpt,
+          })
+        }
+      }
+      if (trBatch.length < 1000) break
+    }
+  }
+
+  const parsedAiPosts: CombinedPost[] = aiPosts.flatMap(post => {
+    if (locale !== 'de') {
+      const tr = translationMap.get(post.id)
+      if (!tr) return []
+      return [{
+        id: post.id,
+        title: tr.title || post.title,
+        slug: tr.slug,
+        excerpt: tr.excerpt ?? post.excerpt,
+        category: post.category || 'AI & Tech',
+        created_at: post.created_at,
+      }]
+    }
+    return [{
+      ...post,
+      slug: post.slug || post.id,
+      category: post.category || 'AI & Tech',
+    }]
+  })
 
   // Combine and sort all posts (newest first)
   const posts: CombinedPost[] = [
@@ -92,8 +141,28 @@ export default async function ArchivePage({ params }: PageProps) {
 
   const sortedGroups = Object.entries(groupedPosts).sort((a, b) => b[0].localeCompare(a[0]))
 
+  const archiveLd = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: `${t['archive.title'] || 'Archiv'} — Synthszr`,
+      url: `${SITE_URL}/${locale}/archive`,
+      inLanguage: locale,
+      isPartOf: { '@type': 'WebSite', name: 'Synthszr', url: `${SITE_URL}/${locale}` },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Synthszr', item: `${SITE_URL}/${locale}` },
+        { '@type': 'ListItem', position: 2, name: t['archive.title'] || 'Archiv' },
+      ],
+    },
+  ]
+
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: safeJsonLd(archiveLd) }} />
       <main className="mx-auto max-w-3xl px-6 py-12 md:py-20">
         <Link
           href={`/${locale}`}

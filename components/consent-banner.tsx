@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { usePathname } from 'next/navigation'
+import Link from 'next/link'
 import { Settings, ChevronDown, ChevronUp } from 'lucide-react'
 import {
   hasConsent,
@@ -71,12 +72,15 @@ export function ConsentBanner() {
               <p className="mt-1 text-sm text-muted-foreground">
                 We use cookies and similar technologies to improve the website
                 and analyze the user experience.{' '}
-                <a
-                  href="/datenschutz"
+                <Link
+                  href={(() => {
+                    const seg = pathname?.split('/').filter(Boolean)[0]
+                    return seg && /^(de|en|fr|cs|nds)$/.test(seg) ? `/${seg}/datenschutz` : '/de/datenschutz'
+                  })()}
                   className="underline underline-offset-2 hover:text-foreground"
                 >
                   Privacy Policy
-                </a>
+                </Link>
               </p>
             </div>
           </div>

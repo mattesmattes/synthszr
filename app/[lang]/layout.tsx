@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { notFound } from 'next/navigation'
 import { I18nProvider } from '@/lib/i18n/context'
 import { getTranslations } from '@/lib/i18n/get-translations'
-import { ALL_LOCALES } from '@/lib/i18n/config'
+import { ALL_LOCALES, PUBLIC_LOCALES } from '@/lib/i18n/config'
 import type { LanguageCode } from '@/lib/types'
 
 interface LocaleLayoutProps {
@@ -13,7 +13,7 @@ interface LocaleLayoutProps {
 export default async function LocaleLayout({ children, params }: LocaleLayoutProps) {
   const { lang } = await params
 
-  // Validate locale
+  // Validate locale (inactive locales are redirected by middleware except /agents)
   if (!ALL_LOCALES.includes(lang as LanguageCode)) {
     notFound()
   }
@@ -23,13 +23,12 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
 
   return (
     <I18nProvider locale={locale} translations={translations}>
-      <script dangerouslySetInnerHTML={{ __html: `document.documentElement.lang="${locale}"` }} />
       {children}
     </I18nProvider>
   )
 }
 
-// Generate static params for all locales
+// Generate static params only for active public locales (avoid prerendering 5 inactive locales)
 export function generateStaticParams() {
-  return ALL_LOCALES.map((lang) => ({ lang }))
+  return PUBLIC_LOCALES.map((lang) => ({ lang }))
 }

@@ -178,6 +178,32 @@ export async function getTranslatedArticlesByPost(postIds: string[], locale: str
   return map
 }
 
+/** Übersetzte Post-Slugs je Post-ID (ein leichter Batch-Query ohne TipTap-JSON). */
+export async function getTranslatedSlugsByPost(postIds: string[], locale: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  if (postIds.length === 0 || locale === 'de') return map
+  try {
+    const { data, error } = await createAdminClient()
+      .from('content_translations')
+      .select('generated_post_id, slug')
+      .eq('language_code', locale)
+      .eq('translation_status', 'completed')
+      .in('generated_post_id', postIds)
+    if (error) {
+      console.warn('[companies] Slugs nicht ladbar:', error.message)
+      return map
+    }
+    for (const row of data ?? []) {
+      if (row.generated_post_id && row.slug) {
+        map.set(row.generated_post_id, row.slug)
+      }
+    }
+  } catch (err) {
+    console.warn('[companies] Slug-Batch fehlgeschlagen:', err instanceof Error ? err.message : err)
+  }
+  return map
+}
+
 /**
  * Nach dem Schreiben von Erwähnungen bzw. Übersetzungen aufrufen. Außerhalb
  * eines Next-Requests (Skripte) wirft revalidateTag — dann greift die TTL.

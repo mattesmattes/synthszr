@@ -3,6 +3,7 @@
 import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies'
 import { COMPANY_ALIASES } from '@/lib/data/company-aliases'
 import { isExcludedCompanyName } from '@/lib/data/company-exclusions'
+import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
 export interface BatchQuoteResult {
   company: string
@@ -582,7 +583,7 @@ function injectLinksIntoTextNode(textNode: Text, linkData: CompanyLinkData, loca
       fragment.appendChild(document.createTextNode(text.slice(lastIndex, match.start)))
     }
     const link = document.createElement('a')
-    link.href = `/${locale}/companies/${match.entry.apiName}`
+    link.href = getCompanyHref(match.entry.apiName, locale)
     link.textContent = text.slice(match.start, match.end)
     link.className = 'text-foreground underline hover:text-foreground/70'
     fragment.appendChild(link)

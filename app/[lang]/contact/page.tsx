@@ -34,7 +34,7 @@ const DEFAULT_CONTENT = {
       type: 'paragraph',
       content: [
         { type: 'text', text: 'Vollständige Firmen- und Registerangaben stehen im ' },
-        { type: 'text', text: 'Impressum', marks: [{ type: 'link', attrs: { href: '/impressum' } }] },
+        { type: 'text', text: 'Impressum', marks: [{ type: 'link', attrs: { href: '/de/impressum' } }] },
         { type: 'text', text: '.' },
       ],
     },
@@ -43,10 +43,13 @@ const DEFAULT_CONTENT = {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { lang } = await params
+  const isDe = lang === 'de'
 
   return generateLocalizedMetadata({
-    title: 'Kontakt | Synthszr',
-    description: 'Kontakt zu Synthszr — Fragen, Presseanfragen und Feedback.',
+    title: isDe ? 'Kontakt | Synthszr' : 'Contact | Synthszr',
+    description: isDe
+      ? 'Kontakt zu Synthszr — Fragen, Presseanfragen und Feedback.'
+      : 'Contact Synthszr — questions, press inquiries and feedback.',
     path: '/contact',
     locale: lang as LanguageCode,
   })

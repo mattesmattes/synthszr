@@ -8,6 +8,7 @@ import { PageTracker } from "@/components/analytics/page-tracker"
 import { SearchOverlay } from "@/components/search-overlay"
 import { THEME_INIT_SCRIPT } from "@/lib/theme/script"
 import { safeJsonLd } from "@/lib/seo/site"
+import { PODCAST_APPLE, PODCAST_SPOTIFY } from "@/lib/podcast/platform-links"
 import "./globals.css"
 
 const ibmPlexSerif = IBM_Plex_Serif({
@@ -70,11 +71,22 @@ export const metadata: Metadata = {
 const orgLd = {
   '@context': 'https://schema.org',
   '@type': 'Organization',
+  '@id': 'https://www.synthszr.com/#organization',
   name: 'Synthszr',
-  description: 'Tägliche News-Synthese zu KI: Business, Design und Technologie. AI-generierte Tagesposts, Synthszr Charts (Momentum-Ranking von AI-Produkten) und Company-Analysen.',
+  legalName: 'OH-SO Digital GmbH',
+  description: 'Daily AI-news synthesis across business, design, UX, and tech — plus Synthszr Charts (daily AI product momentum) and Synthszr Stocks / Premarket ratings.',
   url: 'https://www.synthszr.com',
-  logo: 'https://www.synthszr.com/apple-touch-icon.png',
-  sameAs: ['https://www.linkedin.com/in/mattes/'],
+  logo: {
+    '@type': 'ImageObject',
+    url: 'https://www.synthszr.com/apple-touch-icon.png',
+    width: 180,
+    height: 180,
+  },
+  sameAs: [
+    'https://www.linkedin.com/in/mattes/',
+    PODCAST_APPLE.url,
+    PODCAST_SPOTIFY.url,
+  ],
   contactPoint: {
     '@type': 'ContactPoint',
     email: 'hi@oh-so.com',

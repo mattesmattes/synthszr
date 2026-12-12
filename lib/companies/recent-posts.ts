@@ -20,6 +20,7 @@
  * Artikel- oder Aktienseite deswegen auf 500 zu schicken wäre falsch.
  */
 import type { SupabaseClient } from '@supabase/supabase-js'
+import type { LanguageCode } from '@/lib/types'
 
 export interface CompanyPostRef {
   slug: string
@@ -34,7 +35,7 @@ export interface CompanyMentionRef {
 }
 
 interface JoinedRow {
-  post?: { slug?: string; title?: string; created_at?: string } | null
+  post?: { id?: string; slug?: string; title?: string; created_at?: string } | null
 }
 
 /**
@@ -68,12 +69,13 @@ export async function getRecentPostsForCompany(
   supabase: SupabaseClient,
   companySlug: string,
   limit: number,
+  locale: LanguageCode | string = 'de',
 ): Promise<CompanyPostRef[]> {
   const { data, error } = await supabase
     .from('post_company_mentions')
     // !inner statt eines normalen Joins: ohne das liefert PostgREST auch Zeilen,
     // deren Post den status-Filter NICHT erfüllt, mit post = null.
-    .select('company_slug, post:generated_posts!inner(slug, title, created_at, status)')
+    .select('company_slug, post:generated_posts!inner(id, slug, title, created_at, status)')
     .ilike('company_slug', companySlug)
     .eq('post.status', 'published')
     .order('created_at', { ascending: false })
@@ -85,15 +87,37 @@ export async function getRecentPostsForCompany(
   }
 
   const seen = new Set<string>()
-  const out: CompanyPostRef[] = []
+  const picked: Array<{ id?: string; slug: string; title: string; createdAt: string }> = []
   for (const row of data as unknown as JoinedRow[]) {
     const post = row.post
     if (!post?.slug || seen.has(post.slug)) continue
     seen.add(post.slug)
-    out.push({ slug: post.slug, title: post.title ?? post.slug, createdAt: post.created_at ?? '' })
-    if (out.length === limit) break
+    picked.push({ id: post.id, slug: post.slug, title: post.title ?? post.slug, createdAt: post.created_at ?? '' })
+    if (picked.length === limit) break
   }
-  return out
+
+  if (locale !== 'de' && picked.length > 0) {
+    const ids = picked.map((p) => p.id).filter((id): id is string => Boolean(id))
+    if (ids.length > 0) {
+      const { data: translations } = await supabase
+        .from('content_translations')
+        .select('generated_post_id, slug, title')
+        .eq('language_code', locale)
+        .eq('translation_status', 'completed')
+        .in('generated_post_id', ids)
+      const byId = new Map((translations ?? []).map((t) => [t.generated_post_id, t]))
+      return picked.map((p) => {
+        const tr = p.id ? byId.get(p.id) : undefined
+        return {
+          slug: tr?.slug || p.slug,
+          title: tr?.title || p.title,
+          createdAt: p.createdAt,
+        }
+      })
+    }
+  }
+
+  return picked.map(({ slug, title, createdAt }) => ({ slug, title, createdAt }))
 }
 
 /**

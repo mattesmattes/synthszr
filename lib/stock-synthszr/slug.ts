@@ -156,6 +156,38 @@ export function getCanonicalStockPath(stock: CanonicalStock): string {
 }
 
 /**
+ * Gibt das kanonische Link-Ziel für eine Firma zurück:
+ * - Börsennotierte Firmen (`COMPANY_TICKERS`) → `/${locale}/stocks/${canonicalSlug}`
+ * - Premarket / nicht-börsennotierte Firmen → `/${locale}/companies/${slug}`
+ */
+export function getCompanyHref(companySlug: string, locale: string): string {
+  const stock = getCanonicalStockByCompany(companySlug)
+  if (stock) {
+    return `/${locale}${getCanonicalStockPath(stock)}`
+  }
+  return `/${locale}/companies/${encodeURIComponent(companySlug.trim().toLowerCase())}`
+}
+
+/**
+ * Prüft einen Pfad ohne Locale-Prefix (`/companies/[slug]`) und liefert bei
+ * börsennotierten Firmen den kanonischen Aktienpfad (`/stocks/[slug-ticker]`)
+ * für einen Edge-301-Redirect.
+ */
+export function getCompanyToStockRedirectPath(pathWithoutLocale: string): string | null {
+  const match = pathWithoutLocale.match(/^\/companies\/([^/]+)\/?$/)
+  if (!match) return null
+  let decoded = match[1]
+  try {
+    decoded = decodeURIComponent(match[1])
+  } catch {
+    // malformed encoding → unverändert prüfen
+  }
+  const stock = getCanonicalStockByCompany(decoded)
+  if (!stock) return null
+  return getCanonicalStockPath(stock)
+}
+
+/**
  * Prüft einen Pfad ohne Locale-Prefix (z. B. `/stocks/0700`) und liefert bei
  * Bedarf den kanonischen Pfad (`/stocks/tencent-0700`) für einen 301-Redirect.
  */

@@ -1,9 +1,15 @@
+import type { Metadata } from 'next'
 import {
   Shield, AlertTriangle, Lock, Globe, Server, Database,
   Mic, Brain, Radio, Music, Newspaper, BookOpen, Languages, TrendingUp,
   PenTool, ListTodo, Mail, Layers, BarChart3, Clock, Megaphone,
   Search, Bot, Workflow, Send, Inbox
 } from 'lucide-react'
+
+export const metadata: Metadata = {
+  title: 'Architecture (Internal) — Synthszr',
+  robots: { index: false, follow: false },
+}
 
 export default function ArchitecturePage() {
   return (

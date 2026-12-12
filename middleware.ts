@@ -4,7 +4,7 @@ import { verifySession } from '@/lib/auth/session-store'
 import { createClient } from '@supabase/supabase-js'
 import { PUBLIC_LOCALES } from '@/lib/i18n/config'
 import { wantsMarkdown } from '@/lib/seo/markdown-negotiation'
-import { getStockRedirectPath } from '@/lib/stock-synthszr/slug'
+import { getStockRedirectPath, getCompanyToStockRedirectPath } from '@/lib/stock-synthszr/slug'
 
 const SESSION_COOKIE_NAME = 'synthszr_session'
 const LOCALE_COOKIE_NAME = 'synthszr_locale'
@@ -272,7 +272,8 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   // Case 1: URL has a locale prefix
   if (urlLocale) {
     const pathWithoutLocale = pathname.slice(`/${urlLocale}`.length) || '/'
-    const canonicalStockPath = getStockRedirectPath(pathWithoutLocale)
+    const canonicalStockPath =
+      getStockRedirectPath(pathWithoutLocale) ?? getCompanyToStockRedirectPath(pathWithoutLocale)
 
     // Check if locale is active
     // This fully translated static guide is available in all supported locales,
@@ -326,6 +327,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     // Google reads as "personalized, don't index".
     const response = NextResponse.next()
     response.headers.set('x-locale', urlLocale)
+    response.headers.set('Content-Language', urlLocale)
     const pathAfterLocale = pathname.slice(urlLocale.length + 1) || '/'
     const isPrivateOrTokenRoute =
       pathAfterLocale === '/referral' ||
@@ -354,9 +356,11 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     DEFAULT_LOCALE
 
   // Redirect to localized URL (307 temporary — destination depends on cookie locale).
-  // Bei nicht-kanonischen Stock-URLs ohne Locale (/stocks/0700) direkt auf den
-  // kanonischen Slug weiterleiten, damit kein zweiter Hop entsteht.
-  const canonicalStockWithoutLocale = getStockRedirectPath(pathname)
+  // Bei nicht-kanonischen Stock-URLs (/stocks/0700) oder börsennotierten
+  // Firmen-URLs (/companies/nvidia) ohne Locale direkt auf den kanonischen
+  // Aktien-Slug weiterleiten, damit kein zweiter Hop entsteht.
+  const canonicalStockWithoutLocale =
+    getStockRedirectPath(pathname) ?? getCompanyToStockRedirectPath(pathname)
   const targetPath = canonicalStockWithoutLocale ?? (pathname === '/' ? '' : pathname)
   const localizedUrl = new URL(`/${preferredLocale}${targetPath}`, request.url)
   // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
