@@ -4,6 +4,7 @@ import { verifySession } from '@/lib/auth/session-store'
 import { createClient } from '@supabase/supabase-js'
 import { PUBLIC_LOCALES } from '@/lib/i18n/config'
 import { wantsMarkdown } from '@/lib/seo/markdown-negotiation'
+import { getStockRedirectPath } from '@/lib/stock-synthszr/slug'
 
 const SESSION_COOKIE_NAME = 'synthszr_session'
 const LOCALE_COOKIE_NAME = 'synthszr_locale'
@@ -270,15 +271,31 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
 
   // Case 1: URL has a locale prefix
   if (urlLocale) {
+    const pathWithoutLocale = pathname.slice(`/${urlLocale}`.length) || '/'
+    const canonicalStockPath = getStockRedirectPath(pathWithoutLocale)
+
     // Check if locale is active
     // This fully translated static guide is available in all supported locales,
     // even when that locale's daily news edition is not active.
     const isAgentGuide = pathname === `/${urlLocale}/agents`
     if (!activeLanguages.has(urlLocale) && !isAgentGuide) {
-      // Redirect to default locale (301 permanent)
-      const pathWithoutLocale = pathname.replace(`/${urlLocale}`, '') || '/'
-      const redirectUrl = new URL(`/${DEFAULT_LOCALE}${pathWithoutLocale}`, request.url)
+      // Redirect to default locale (301 permanent) — bei veralteter Stock-URL
+      // direkt auf den kanonischen Slug, um einen doppelten Redirect-Hop zu vermeiden.
+      const targetPath = canonicalStockPath ?? (pathWithoutLocale === '/' ? '' : pathWithoutLocale)
+      const redirectUrl = new URL(`/${DEFAULT_LOCALE}${targetPath}`, request.url)
       // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
+      redirectUrl.search = request.nextUrl.search
+      const redirectRes = NextResponse.redirect(redirectUrl, 301)
+      if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {
+        redirectRes.headers.set('Cache-Control', 'private, no-store')
+      }
+      return redirectRes
+    }
+
+    // 301-Redirect von alten/nicht-kanonischen Stock-URLs (z. B. /en/stocks/0700)
+    // auf die kanonische SEO-URL (/en/stocks/tencent-0700).
+    if (canonicalStockPath) {
+      const redirectUrl = new URL(`/${urlLocale}${canonicalStockPath}`, request.url)
       redirectUrl.search = request.nextUrl.search
       const redirectRes = NextResponse.redirect(redirectUrl, 301)
       if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {
@@ -336,8 +353,12 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     geoLocale ??
     DEFAULT_LOCALE
 
-  // Redirect to localized URL (307 temporary — destination depends on cookie locale)
-  const localizedUrl = new URL(`/${preferredLocale}${pathname === '/' ? '' : pathname}`, request.url)
+  // Redirect to localized URL (307 temporary — destination depends on cookie locale).
+  // Bei nicht-kanonischen Stock-URLs ohne Locale (/stocks/0700) direkt auf den
+  // kanonischen Slug weiterleiten, damit kein zweiter Hop entsteht.
+  const canonicalStockWithoutLocale = getStockRedirectPath(pathname)
+  const targetPath = canonicalStockWithoutLocale ?? (pathname === '/' ? '' : pathname)
+  const localizedUrl = new URL(`/${preferredLocale}${targetPath}`, request.url)
   // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
   localizedUrl.search = request.nextUrl.search
   const response = NextResponse.redirect(localizedUrl, 307)

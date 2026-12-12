@@ -6,6 +6,7 @@ import { fetchAllCompanyMentions } from '@/lib/companies/mention-rows'
 import { categorySlugsWithIntro } from '@/lib/rankings/category-intros'
 import { AUTHOR } from '@/lib/data/author'
 import { getPublishedTermListShared } from '@/lib/glossary/terms'
+import { getAllCanonicalStocks, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
 
 // ISR statt voll-dynamisch: der cookie-freie Anon-Client erlaubt Prerender +
 // stündliche Regenerierung. Wichtig für Googlebot: schlägt eine Regenerierung
@@ -258,6 +259,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   } catch (e) {
     console.error('sitemap: glossary section failed', e)
+  }
+
+  // Aktienanalyse-Seiten (Synthszr Stocks): nur kanonische /{locale}/stocks/{slug-ticker}
+  // für aktive SEO-Locales (de/en), exakt deckungsgleich mit availableLocales in page.tsx.
+  const stockLocales = activeLocales.filter((loc) => loc === 'de' || loc === 'en')
+  for (const stock of getAllCanonicalStocks()) {
+    const stockPath = getCanonicalStockPath(stock)
+    const alternates: Record<string, string> = {
+      'x-default': `${BASE_URL}/${DEFAULT_LOCALE}${stockPath}`,
+    }
+    for (const locale of stockLocales) {
+      alternates[locale] = `${BASE_URL}/${locale}${stockPath}`
+    }
+    for (const locale of stockLocales) {
+      sitemap.push({
+        url: `${BASE_URL}/${locale}${stockPath}`,
+        changeFrequency: 'weekly',
+        priority: locale === DEFAULT_LOCALE ? 0.6 : 0.4,
+        alternates: { languages: alternates },
+      })
+    }
   }
 
   return sitemap

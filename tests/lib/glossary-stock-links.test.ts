@@ -48,14 +48,22 @@ function plain(node: unknown): string {
 }
 
 describe('injectStockLinks', () => {
-  it('verlinkt einen börsennotierten Firmennamen auf seinen Ticker', () => {
+  it('verlinkt einen börsennotierten Firmennamen auf seinen kanonischen Slug', () => {
     const result = injectStockLinks(doc('Nvidia baut die Chips dafür.'), 'de')
-    expect(links(result)).toEqual([{ text: 'Nvidia', href: '/de/stocks/nvda' }])
+    expect(links(result)).toEqual([{ text: 'Nvidia', href: '/de/stocks/nvidia-nvda' }])
   })
 
   it('nutzt das Sprachsegment der gerenderten Seite', () => {
     const result = injectStockLinks(doc('Nvidia baut die Chips dafür.'), 'en')
-    expect(links(result)[0].href).toBe('/en/stocks/nvda')
+    expect(links(result)[0].href).toBe('/en/stocks/nvidia-nvda')
+  })
+
+  it('verlinkt asiatische numerische Ticker sprechend (Tencent → tencent-0700) und vermeidet Doppelungen (SAP → sap)', () => {
+    const result = injectStockLinks(doc('Tencent und SAP bauen Cloud-Dienste.'), 'en')
+    expect(links(result)).toEqual([
+      { text: 'Tencent', href: '/en/stocks/tencent-0700' },
+      { text: 'SAP', href: '/en/stocks/sap' },
+    ])
   })
 
   it('verliert keinen Text beim Aufspalten des Knotens', () => {
@@ -85,7 +93,7 @@ describe('injectStockLinks', () => {
     // Reihenfolge deaktiviert (per Gegenprobe geprüft) fällt der Test.
     const result = injectStockLinks(doc('Nvidia und Microsoft arbeiten zusammen.'), 'de')
     const hrefs = links(result).map((l) => l.href).sort()
-    expect(hrefs).toEqual(['/de/stocks/msft', '/de/stocks/nvda'])
+    expect(hrefs).toEqual(['/de/stocks/microsoft-msft', '/de/stocks/nvidia-nvda'])
   })
 
   it('verlinkt eine NICHT börsennotierte Firma nicht', () => {
@@ -122,7 +130,7 @@ describe('injectStockLinks', () => {
 
   it('trifft keinen Namen, der Teil eines längeren Wortes ist', () => {
     const result = injectStockLinks(doc('Die Applikation läuft stabil.'), 'de')
-    expect(links(result).map((l) => l.href)).not.toContain('/de/stocks/aapl')
+    expect(links(result).map((l) => l.href)).not.toContain('/de/stocks/apple-aapl')
   })
 
   it('lässt ein Dokument ohne Firmennamen unverändert', () => {
@@ -157,12 +165,12 @@ describe('injectStockLinks — Wortgrenzen', () => {
   it('verlinkt den Namen weiterhin, wenn ein Satzzeichen folgt', () => {
     // Die Grenze darf nicht so streng werden, dass nur noch Leerzeichen zählen.
     const result = injectStockLinks(doc('Das kam von Intel.'), 'de')
-    expect(links(result).map((l) => l.href)).toEqual(['/de/stocks/intc'])
+    expect(links(result).map((l) => l.href)).toEqual(['/de/stocks/intel-intc'])
   })
 
   it('verlinkt den Namen weiterhin mit Bindestrich-Anschluss', () => {
     // "Nvidia-Chips" ist eine legitime Nennung der Firma.
     const result = injectStockLinks(doc('Die Nvidia-Chips sind knapp.'), 'de')
-    expect(links(result).map((l) => l.href)).toEqual(['/de/stocks/nvda'])
+    expect(links(result).map((l) => l.href)).toEqual(['/de/stocks/nvidia-nvda'])
   })
 })

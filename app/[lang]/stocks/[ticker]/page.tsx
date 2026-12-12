@@ -1,7 +1,13 @@
 import { Suspense } from 'react'
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import type { Metadata } from 'next'
-import { COMPANY_TICKERS } from '@/lib/data/company-tickers'
+import { getCanonicalStockPath, resolveStockParam } from '@/lib/stock-synthszr/slug'
+import { getStockIdentifiers } from '@/lib/data/stock-identifiers'
+import {
+  buildStockJsonLd,
+  buildStockMetaDescription,
+  buildStockSeoTitle,
+} from '@/lib/stock-synthszr/seo'
 import { getVendorStockSynthszr } from '@/lib/rankings/vendor-stock-synthesis'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
@@ -26,24 +32,6 @@ export async function generateStaticParams() {
   return []
 }
 
-/**
- * Ticker → Firmenschlüssel. COMPANY_TICKERS bildet Firma → Ticker ab, hier wird
- * die Richtung gedreht.
- *
- * Mehrere Firmennamen können auf denselben Ticker zeigen ("google" und
- * "alphabet" beide auf GOOGL). Der ERSTE Treffer gewinnt und ist damit die
- * kanonische Firma für diesen Ticker — das hält /de/stocks/googl stabil, statt
- * es von der Objektreihenfolge abhängig zu machen, und der Loader liefert für
- * beide Schlüssel dieselbe Analyse.
- */
-function companyForTicker(ticker: string): string | null {
-  const upper = ticker.trim().toUpperCase()
-  for (const [company, { symbol }] of Object.entries(COMPANY_TICKERS)) {
-    if (symbol.toUpperCase() === upper) return company
-  }
-  return null
-}
-
 interface PageProps {
   params: Promise<{ lang: string; ticker: string }>
 }
@@ -51,21 +39,23 @@ interface PageProps {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { lang, ticker } = await params
   const locale = lang as LanguageCode
-  const company = companyForTicker(ticker)
-  if (!company) return { title: 'Not found' }
+  const resolved = resolveStockParam(ticker)
+  if (!resolved) return { title: 'Not found' }
 
-  const stock = await getVendorStockSynthszr(company)
-  const name = stock?.company ?? company
-  const symbol = ticker.toUpperCase()
+  const stock = await getVendorStockSynthszr(resolved.company)
+  const name = stock?.company ?? resolved.company
+  const identifiers = getStockIdentifiers(resolved.symbol, resolved.exchange)
 
   return generateLocalizedMetadata({
-    title: locale === 'de'
-      ? `${name} (${symbol}) — Aktienanalyse | Synthszr Stocks`
-      : `${name} (${symbol}) — Stock Analysis | Synthszr Stocks`,
-    description: locale === 'de'
-      ? `KI-gestützte Analyse zu ${name}: Bewertung, Zusammenfassung, Handlungsideen und Gegenargumente.`
-      : `AI-assisted analysis of ${name}: rating, summary, action ideas and counterarguments.`,
-    path: `/stocks/${ticker.toLowerCase()}`,
+    title: buildStockSeoTitle({ name, identifiers, locale }),
+    description: buildStockMetaDescription({
+      name,
+      identifiers,
+      data: stock?.data ?? null,
+      createdAt: stock?.createdAt ?? null,
+      locale,
+    }),
+    path: getCanonicalStockPath(resolved),
     locale,
     availableLocales: ['de', 'en'],
   })
@@ -74,31 +64,35 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function StockPage({ params }: PageProps) {
   const { lang, ticker } = await params
   const locale = lang as LanguageCode
-  const company = companyForTicker(ticker)
+  const resolved = resolveStockParam(ticker)
   // Unbekannter Ticker → 404. Die Route ist bewusst auf COMPANY_TICKERS
   // beschränkt: für alles andere existiert keine Analyse, und eine leere Seite
   // wäre schlechter als ein ehrlicher 404.
-  if (!company) notFound()
+  if (!resolved) notFound()
 
-  const stock = await getVendorStockSynthszr(company)
+  // Fallback-Redirect (primär übernimmt middleware.ts den echten HTTP 301).
+  if (!resolved.isCanonical) {
+    permanentRedirect(`/${lang}${getCanonicalStockPath(resolved)}`)
+  }
+
+  const stock = await getVendorStockSynthszr(resolved.company)
   if (!stock) notFound()
 
   const translations = await getTranslations(locale)
   const t = (key: string) => translations[key] ?? key
-  const symbol = ticker.toUpperCase()
+  const identifiers = getStockIdentifiers(resolved.symbol, resolved.exchange)
+  const canonicalUrl = `${SITE_URL}/${lang}${getCanonicalStockPath(resolved)}`
 
   // Die letzten Artikel, in denen die Firma vorkam. service_role, weil
   // post_company_mentions RLS-gesperrt ist — mit dem anon-Key käme still null
   // zurück und der Block wäre unsichtbar, ohne Fehler.
   const recentPosts = await getRecentPostsForCompany(createAdminClient(), stock.companyKey, 7)
 
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Corporation',
+  const jsonLd = buildStockJsonLd({
     name: stock.company,
-    tickerSymbol: symbol,
-    url: `${SITE_URL}/${lang}/stocks/${ticker.toLowerCase()}`,
-  }
+    identifiers,
+    canonicalUrl,
+  })
 
   return (
     <>
@@ -110,9 +104,45 @@ export default async function StockPage({ params }: PageProps) {
 
         <StocksBanner />
 
-        <h1 className="mb-6 text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="mb-2 text-2xl font-bold tracking-tight sm:text-3xl">
           {locale === 'de' ? 'Unternehmens-Analyse' : 'Company analysis'}: {stock.company}
         </h1>
+
+        <p className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            Ticker:{' '}
+            <span className="font-mono font-medium text-foreground/85">
+              {identifiers.primaryTicker}
+            </span>
+            {identifiers.rawSymbol !== identifiers.primaryTicker && (
+              <> ({identifiers.rawSymbol})</>
+            )}
+          </span>
+          {identifiers.adr && (
+            <span>
+              US-ADR:{' '}
+              <span className="font-mono font-medium text-foreground/85">
+                {identifiers.adr}
+              </span>
+            </span>
+          )}
+          {identifiers.altTickers.length > 0 && (
+            <span>
+              {locale === 'de' ? 'Weitere Ticker' : 'Other listings'}:{' '}
+              <span className="font-mono font-medium text-foreground/85">
+                {identifiers.altTickers.join(', ')}
+              </span>
+            </span>
+          )}
+          {identifiers.isin && (
+            <span>
+              ISIN:{' '}
+              <span className="font-mono font-medium text-foreground/85">
+                {identifiers.isin}
+              </span>
+            </span>
+          )}
+        </p>
 
         {/* Derselbe Block wie auf den Ranking-Produktseiten — Vote, Zusammenfassung,
             Handlungsideen, Gegenargumente, Quellen. Er lädt Kurs und (falls

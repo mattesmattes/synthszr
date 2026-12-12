@@ -23,6 +23,7 @@ import { KNOWN_COMPANIES } from '@/lib/data/companies'
 import { COMPANY_TICKERS } from '@/lib/data/company-tickers'
 import { EXCLUDED_COMPANY_NAMES } from '@/lib/data/company-exclusions'
 import { matchWholeWordInText } from '@/lib/glossary/mentions'
+import { getCanonicalStockBySymbol, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
 
 /** Höchstens so viele Firmen pro Erklärtext verlinken. Ein Lexikoneintrag soll
  *  einen Begriff erklären, nicht zur Linkliste werden — dieselbe Erwägung wie
@@ -107,12 +108,16 @@ export function injectStockLinks(content: unknown, lang: string): unknown {
       const before = text.slice(0, hit.start)
       const after = text.slice(hit.end)
       const marks = Array.isArray(n.marks) ? n.marks : []
+      const canonical = getCanonicalStockBySymbol(company.ticker)
+      const stockPath = canonical
+        ? getCanonicalStockPath(canonical)
+        : `/stocks/${company.ticker.toLowerCase()}`
       const linkNode = {
         ...n,
         text: hit.matched,
         marks: [...marks, {
           type: 'link',
-          attrs: { href: `/${lang}/stocks/${company.ticker.toLowerCase()}`, target: null },
+          attrs: { href: `/${lang}${stockPath}`, target: null },
         }],
       }
       // Der Rest hinter dem Treffer wird weiter durchsucht (rekursiv), der Teil
