@@ -61,6 +61,7 @@ export const IMAGE_USE_CASES = new Set(['image_generation'])
 
 const FAVORITE_MODEL_PREFIXES = [
   'google/gemini-3-pro-image',
+  'google/gemini-nano-banana-3',
   'openai/gpt-image-2',
 ]
 

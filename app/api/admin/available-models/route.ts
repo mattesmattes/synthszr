@@ -30,7 +30,7 @@ const GOOGLE_TEXT_INCLUDE = /^gemini-/
 // Exclude non-text-generation models from text-model lists
 const ANTHROPIC_EXCLUDE = /haiku-3|claude-3-/i
 const OPENAI_TEXT_EXCLUDE = /embedding|moderation|tts|whisper|dall-e|davinci|babbage|realtime|image|audio|transcribe|search/i
-const GOOGLE_TEXT_EXCLUDE = /embedding|aqa|vision-only|imagen|preview|audio|image|tts|computer-use|latest$/i
+const GOOGLE_TEXT_EXCLUDE = /embedding|aqa|vision-only|imagen|nano-banana|preview|audio|image|tts|computer-use|latest$/i
 
 type ProviderId = 'anthropic' | 'openai' | 'google'
 
@@ -42,6 +42,13 @@ const CURATED_IMAGE_MODELS: ModelInfo[] = [
   {
     id: 'google/gemini-3-pro-image',
     name: 'Gemini 3 Pro Image',
+    provider: 'google',
+    pricing: { input: 0, output: 0 },
+    category: 'image',
+  },
+  {
+    id: 'google/gemini-nano-banana-3',
+    name: 'Gemini Nano Banana 3',
     provider: 'google',
     pricing: { input: 0, output: 0 },
     category: 'image',
