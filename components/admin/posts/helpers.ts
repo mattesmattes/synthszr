@@ -21,6 +21,7 @@ export interface ArticleThumbnailItem {
   image_url?: string
   source_text?: string
   generation_model?: string
+  error_message?: string | null
 }
 
 export const AI_MODEL_LABELS: Record<string, { label: string; color: string }> = {

@@ -140,7 +140,9 @@ export default function AdminPage() {
   const [articleThumbnails, setArticleThumbnails] = useState<ArticleThumbnailItem[]>([])
   const [articleCount, setArticleCount] = useState(0)
   const [generatingThumbnails, setGeneratingThumbnails] = useState(false)
-  const [regeneratingThumbnailIndex, setRegeneratingThumbnailIndex] = useState<number | null>(null)
+  const [regeneratingThumbnailIndices, setRegeneratingThumbnailIndices] = useState<Set<number>>(() => new Set())
+  // Remember transient model id per article index across parallel fetchArticleThumbnails() refreshes
+  const thumbnailModelsRef = useRef<Record<number, string>>({})
   // Live progress for the per-article batch loop. Null when idle.
   const [thumbnailProgress, setThumbnailProgress] = useState<{ current: number; total: number } | null>(null)
   // Last image-generation model used in this session (transient — shown
@@ -187,16 +189,32 @@ export default function AdminPage() {
       const res = await fetch(`/api/generate-article-thumbnails?postId=${postId}`, { credentials: 'include' })
       if (res.ok) {
         const data = await res.json()
-        setArticleThumbnails(data.thumbnails || [])
+        const rows = (data.thumbnails || []) as ArticleThumbnailItem[]
+        setArticleThumbnails(
+          rows.map(t => ({
+            ...t,
+            generation_model: t.generation_model || thumbnailModelsRef.current[t.article_index],
+          }))
+        )
       }
     } catch (err) {
       console.error('[Thumbnails] Failed to fetch:', err)
     }
   }
 
-  // Regenerate a single article thumbnail
+  // Helper to mark/unmark an article index as actively regenerating
+  function setThumbnailIndexActive(articleIndex: number, active: boolean) {
+    setRegeneratingThumbnailIndices(prev => {
+      const next = new Set(prev)
+      if (active) next.add(articleIndex)
+      else next.delete(articleIndex)
+      return next
+    })
+  }
+
+  // Regenerate a single article thumbnail (independent per-card state so multiple clicks run concurrently)
   async function regenerateSingleThumbnail(postId: string, articleIndex: number, headline: string) {
-    setRegeneratingThumbnailIndex(articleIndex)
+    setThumbnailIndexActive(articleIndex, true)
     if (currentImageModel) setLastThumbnailModel(currentImageModel)
     try {
       // Delete existing thumbnail for this index
@@ -213,29 +231,35 @@ export default function AdminPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        signal: AbortSignal.timeout(90_000),
         body: JSON.stringify({
           postId,
           articles: [{ index: articleIndex, text: headline.slice(0, 300), vote: null }],
         }),
       })
-      if (res.ok) {
-        const data = await res.json().catch(() => null)
-        await fetchArticleThumbnails(postId)
-        // Merge transient generation_model from the response into the
-        // freshly fetched thumbnails so the admin can see which provider
-        // produced this regeneration.
-        const usedModel = data?.results?.find((r: { index: number; model?: string }) => r.index === articleIndex)?.model
-        if (usedModel) {
-          setArticleThumbnails(prev =>
-            prev.map(t => t.article_index === articleIndex ? { ...t, generation_model: usedModel } : t)
-          )
-          setLastThumbnailModel(usedModel)
-        }
+      const data = await res.json().catch(() => null)
+      const r = data?.results?.find((item: { index: number }) => item.index === articleIndex) as
+        | { index: number; success?: boolean; model?: string; error?: string }
+        | undefined
+
+      if (r?.model) {
+        thumbnailModelsRef.current[articleIndex] = r.model
+        setLastThumbnailModel(r.model)
+      }
+
+      await fetchArticleThumbnails(postId)
+
+      if (!res.ok || !r?.success) {
+        const errMsg = r?.error || data?.error || `HTTP ${res.status}`
+        toast.error(`Thumbnail ${articleIndex + 1} fehlgeschlagen: ${errMsg}`)
       }
     } catch (err) {
       console.error('[Thumbnails] Regenerate single failed:', err)
+      const errMsg = err instanceof Error ? err.message : 'Unbekannter Fehler'
+      toast.error(`Thumbnail ${articleIndex + 1} fehlgeschlagen: ${errMsg}`)
+      await fetchArticleThumbnails(postId).catch(() => {})
     } finally {
-      setRegeneratingThumbnailIndex(null)
+      setThumbnailIndexActive(articleIndex, false)
     }
   }
 
@@ -248,6 +272,7 @@ export default function AdminPage() {
         credentials: 'include',
       })
       if (res.ok) {
+        thumbnailModelsRef.current = {}
         setArticleThumbnails([])
       }
     } catch (err) {
@@ -255,9 +280,9 @@ export default function AdminPage() {
     }
   }
 
-  // Generate article thumbnails — one HTTP request per article so a
-  // single hanging connection never exceeds the Vercel edge-proxy idle
-  // timeout (~60-90s). Sequential to respect provider rate limits.
+  // Generate article thumbnails — bounded concurrency pool (CONCURRENCY = 3)
+  // so a 10-article batch finishes ~3x faster without hitting rate limits or
+  // Vercel edge-proxy timeouts (~60-90s).
   async function generateArticleThumbnails(postId: string, content: Record<string, unknown>) {
     setGeneratingThumbnails(true)
     if (currentImageModel) setLastThumbnailModel(currentImageModel)
@@ -290,26 +315,29 @@ export default function AdminPage() {
     }
 
     // Up-front clear so the per-request server doesn't see stale 'completed'
-    // rows and skip them. (The single-batch path used to do this implicitly.)
+    // rows and skip them.
     try {
       await fetch(`/api/generate-article-thumbnails?postId=${postId}`, {
         method: 'DELETE',
         credentials: 'include',
       })
+      thumbnailModelsRef.current = {}
+      setArticleThumbnails([])
     } catch (err) {
       console.error('[Thumbnails] Pre-clean failed (continuing):', err)
     }
 
-    const MAX_ATTEMPTS = 3
+    const CONCURRENCY = 3
+    const MAX_ATTEMPTS = 2
+    let nextCursor = 0
+    let done = 0
     setThumbnailProgress({ current: 0, total: articles.length })
-    try {
-      let done = 0
-      for (const article of articles) {
-        // Small breather between images so we don't hammer OpenAI's
-        // image endpoint and trigger 429s on retry.
-        if (done > 0) await new Promise(resolve => setTimeout(resolve, 800))
-        console.log(`[Thumbnails] Starting article ${done + 1}/${articles.length} (index ${article.index})`)
-        let succeeded = false
+
+    const runOneArticle = async (article: { index: number; text: string; vote: null }) => {
+      setThumbnailIndexActive(article.index, true)
+      let succeeded = false
+      let lastErr: string | undefined
+      try {
         for (let attempt = 1; attempt <= MAX_ATTEMPTS && !succeeded; attempt++) {
           try {
             // Retry needs a clean slate: previous attempt may have left
@@ -325,43 +353,65 @@ export default function AdminPage() {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               credentials: 'include',
+              signal: AbortSignal.timeout(90_000),
               body: JSON.stringify({ postId, articles: [article] }),
             })
             const data = await res.json().catch(() => null)
-            const r = data?.results?.[0] as { success?: boolean; model?: string; imageUrl?: string } | undefined
+            const r = data?.results?.[0] as
+              | { success?: boolean; model?: string; imageUrl?: string; error?: string; nonRetryable?: boolean }
+              | undefined
+
+            if (r?.model) {
+              thumbnailModelsRef.current[article.index] = r.model
+              setLastThumbnailModel(r.model)
+            }
 
             if (res.ok && r?.success && r?.imageUrl) {
               succeeded = true
               await fetchArticleThumbnails(postId)
-              if (r.model) {
-                setArticleThumbnails(prev =>
-                  prev.map(t => t.article_index === article.index
-                    ? { ...t, generation_model: r.model }
-                    : t
-                  )
-                )
-                setLastThumbnailModel(r.model)
-              }
-            } else {
-              console.warn(`[Thumbnails] Article ${article.index} attempt ${attempt}/${MAX_ATTEMPTS} did not return an image, retrying…`)
+              break
             }
+
+            lastErr = r?.error || data?.error || `HTTP ${res.status}`
+            if (r?.nonRetryable || res.status === 400 || res.status === 401 || res.status === 403) {
+              console.warn(`[Thumbnails] Article ${article.index} non-retryable error: ${lastErr}`)
+              break
+            }
+            console.warn(`[Thumbnails] Article ${article.index} attempt ${attempt}/${MAX_ATTEMPTS} failed (${lastErr})`)
           } catch (err) {
-            console.error(`[Thumbnails] Article ${article.index} attempt ${attempt}/${MAX_ATTEMPTS} failed:`, err)
+            lastErr = err instanceof Error ? err.message : 'Unbekannter Fehler'
+            console.error(`[Thumbnails] Article ${article.index} attempt ${attempt}/${MAX_ATTEMPTS} threw:`, err)
           }
 
-          // Backoff before next attempt (skip after the last)
           if (!succeeded && attempt < MAX_ATTEMPTS) {
-            await new Promise(resolve => setTimeout(resolve, attempt * 1500))
+            await new Promise(resolve => setTimeout(resolve, attempt * 1200))
           }
         }
+
         if (!succeeded) {
-          console.error(`[Thumbnails] Article ${article.index} gave up after ${MAX_ATTEMPTS} attempts`)
-          // Refresh anyway so the failed-state row shows in the grid
+          console.error(`[Thumbnails] Article ${article.index} failed: ${lastErr}`)
           await fetchArticleThumbnails(postId).catch(() => {})
         }
+      } finally {
+        setThumbnailIndexActive(article.index, false)
         done++
         setThumbnailProgress({ current: done, total: articles.length })
       }
+    }
+
+    try {
+      const workerCount = Math.min(CONCURRENCY, articles.length)
+      const workers = Array.from({ length: workerCount }, async (_, workerIdx) => {
+        if (workerIdx > 0) {
+          await new Promise(resolve => setTimeout(resolve, workerIdx * 250))
+        }
+        while (nextCursor < articles.length) {
+          const article = articles[nextCursor++]
+          if (!article) break
+          await runOneArticle(article)
+        }
+      })
+      await Promise.all(workers)
     } finally {
       setGeneratingThumbnails(false)
       setThumbnailProgress(null)
@@ -489,6 +539,8 @@ export default function AdminPage() {
     setEditForm(initialForm)
     setEditFormSnapshot(initialForm)
     // Fetch article thumbnails and count for AI posts
+    thumbnailModelsRef.current = {}
+    setLastThumbnailModel(null)
     if (post.source === 'ai') {
       const count = countArticles(post.content)
       setArticleCount(count)
@@ -1372,7 +1424,7 @@ export default function AdminPage() {
                   articleCount={articleCount}
                   articleThumbnails={articleThumbnails}
                   generatingThumbnails={generatingThumbnails}
-                  regeneratingThumbnailIndex={regeneratingThumbnailIndex}
+                  regeneratingThumbnailIndices={regeneratingThumbnailIndices}
                   thumbnailProgress={thumbnailProgress}
                   lastThumbnailModel={lastThumbnailModel}
                   currentImageModel={currentImageModel}

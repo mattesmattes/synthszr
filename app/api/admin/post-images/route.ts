@@ -35,13 +35,19 @@ export async function DELETE(request: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
 
-  const { postId, statuses } = await request.json()
+  const { postId, statuses, imageTypes, excludeArticleThumbnails } = await request.json()
   if (!postId) return NextResponse.json({ error: 'postId erforderlich' }, { status: 400 })
 
   const supabase = createAdminClient()
   let query = supabase.from('post_images').delete().eq('post_id', postId)
   if (Array.isArray(statuses) && statuses.length > 0) {
     query = query.in('generation_status', statuses)
+  }
+  if (Array.isArray(imageTypes) && imageTypes.length > 0) {
+    query = query.in('image_type', imageTypes)
+  } else if (excludeArticleThumbnails !== false) {
+    // Cover cleanup must never delete in-flight or failed article_thumbnail rows
+    query = query.or('image_type.is.null,image_type.neq.article_thumbnail')
   }
   const { error } = await query
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

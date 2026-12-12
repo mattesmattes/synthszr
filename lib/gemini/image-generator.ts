@@ -193,7 +193,7 @@ async function generateImageOpenAI(
   console.log(`[OpenAI Images] Generating with ${modelId} (fast=${fast})...`)
 
   const { default: OpenAI } = await import('openai')
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 60_000 })
 
   // gpt-image-* returns b64_json by default; only dall-e-* needs the
   // response_format param (gpt-image rejects it as unknown parameter).
@@ -241,75 +241,138 @@ async function generateImageOpenAI(
 }
 
 /**
- * Generate image with Google models via Vercel AI SDK / AI Gateway.
- * Used for gemini-X-image variants.
+ * Returns true for permanent image-generation failures (safety filter,
+ * exhausted billing/credits, auth/config errors, HTTP 400/401/403) that
+ * should abort immediately without wasting retry attempts.
  */
-async function generateImageGoogleSDK(model: string, prompt: string): Promise<GenerateImageResult> {
+export function isNonRetryableImageError(message: string): boolean {
+  const lower = (message || '').toLowerCase()
+  return (
+    lower.includes('safety_violations') ||
+    lower.includes('rejected by the safety system') ||
+    lower.includes('content_policy_violation') ||
+    lower.includes('no credits remaining') ||
+    lower.includes('insufficient_quota') ||
+    lower.includes('invalid_api_key') ||
+    lower.includes('not configured') ||
+    /\b(400|401|403)\b/.test(lower)
+  )
+}
+
+/**
+ * Builds providerOptions.google tailored to the selected Google image model.
+ * For Nano Banana 3, fast=true uses thinkingLevel:'minimal' (~4x fewer
+ * reasoning tokens) and imageConfig matching the target aspectRatio.
+ */
+export function buildGoogleImageProviderOptions(
+  model: string,
+  fast: boolean,
+  aspectRatio: 'square' | 'landscape'
+): Record<string, unknown> {
+  const isNanoBanana = /nano-banana/i.test(model)
+  const isGemini3Image = /gemini-3-pro-image/i.test(model)
+
+  const opts: Record<string, unknown> = {
+    responseModalities: isNanoBanana ? ['IMAGE'] : ['TEXT', 'IMAGE'],
+  }
+
+  if (isNanoBanana || isGemini3Image) {
+    opts.imageConfig = {
+      aspectRatio: aspectRatio === 'square' ? '1:1' : '16:9',
+      imageSize: '1K',
+    }
+  }
+
+  if (fast) {
+    if (isNanoBanana) {
+      opts.thinkingConfig = { thinkingLevel: 'minimal' }
+    } else if (isGemini3Image) {
+      opts.thinkingConfig = { thinkingLevel: 'low' }
+    }
+  }
+
+  return opts
+}
+
+/**
+ * Generate image with Google models via Vercel AI SDK / AI Gateway.
+ * Used for gemini-X-image / nano-banana variants.
+ */
+async function generateImageGoogleSDK(
+  model: string,
+  prompt: string,
+  fast: boolean = false,
+  aspectRatio: 'square' | 'landscape' = 'square'
+): Promise<GenerateImageResult> {
   const generateText = await getGenerateText()
   if (!generateText) {
     return { success: false, error: 'AI SDK not loaded' }
   }
 
-  console.log(`[Google Images] Generating with ${model}...`)
+  const googleOpts = buildGoogleImageProviderOptions(model, fast, aspectRatio)
+  console.log(`[Google Images] Generating with ${model} (fast=${fast}, aspectRatio=${aspectRatio})...`)
+  const t0 = Date.now()
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const result = await generateText({
-    model: model as any,
-    providerOptions: {
-      google: {
-        responseModalities: ['TEXT', 'IMAGE'],
-      },
-    },
-    messages: [
-      {
-        role: 'user',
-        content: [{ type: 'text' as const, text: prompt }],
-      },
-    ],
-  })
-
-  const imageFile = result.files?.[0]
-  if (imageFile && imageFile.base64) {
-    try {
-      const imgBuffer = Buffer.from(imageFile.base64, 'base64')
-      const metadata = await sharp(imgBuffer).metadata()
-      console.log(`[Google Images] Image generated: ${metadata.width}x${metadata.height} (${metadata.format})`)
-    } catch {
-      console.log('[Google Images] Image generated (could not read dimensions)')
-    }
-
+  try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let mimeType = (imageFile as any).mimeType || (imageFile as any).mediaType
-    if (!mimeType || mimeType === 'undefined') {
-      if (imageFile.base64.startsWith('iVBORw0KGgo')) mimeType = 'image/png'
-      else if (imageFile.base64.startsWith('/9j/')) mimeType = 'image/jpeg'
-      else mimeType = 'image/png'
+    const result = await generateText({
+      model: model as any,
+      abortSignal: AbortSignal.timeout(60_000),
+      providerOptions: {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        google: googleOpts as any,
+      },
+      messages: [
+        {
+          role: 'user',
+          content: [{ type: 'text' as const, text: prompt }],
+        },
+      ],
+    })
+
+    const elapsedSec = ((Date.now() - t0) / 1000).toFixed(2)
+    const imageFile = result.files?.[0]
+    if (imageFile && imageFile.base64) {
+      try {
+        const imgBuffer = Buffer.from(imageFile.base64, 'base64')
+        const metadata = await sharp(imgBuffer).metadata()
+        console.log(`[Google Images] Image generated in ${elapsedSec}s: ${metadata.width}x${metadata.height} (${metadata.format})`)
+      } catch {
+        console.log(`[Google Images] Image generated in ${elapsedSec}s (could not read dimensions)`)
+      }
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let mimeType = (imageFile as any).mimeType || (imageFile as any).mediaType
+      if (!mimeType || mimeType === 'undefined') {
+        if (imageFile.base64.startsWith('iVBORw0KGgo')) mimeType = 'image/png'
+        else if (imageFile.base64.startsWith('/9j/')) mimeType = 'image/jpeg'
+        else mimeType = 'image/png'
+      }
+
+      return {
+        success: true,
+        imageBase64: imageFile.base64,
+        mimeType: mimeType || 'image/png',
+        model: model.startsWith('google/') ? model : `google/${model}`,
+      }
     }
 
-    return {
-      success: true,
-      imageBase64: imageFile.base64,
-      mimeType: mimeType || 'image/png',
-      model: model.startsWith('google/') ? model : `google/${model}`,
-    }
+    console.log(`[Google Images] No image in response after ${elapsedSec}s. Text:`, result.text?.slice(0, 200))
+    return { success: false, error: 'No image generated in response' }
+  } catch (error) {
+    const elapsedSec = ((Date.now() - t0) / 1000).toFixed(2)
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`[Google Images] Error after ${elapsedSec}s:`, message)
+    return { success: false, error: message }
   }
-
-  console.log('[Google Images] No image in response. Text:', result.text?.slice(0, 200))
-  return { success: false, error: 'No image generated in response' }
 }
 
 /**
  * Route to the right image-generation provider based on the configured
  * model in /admin/settings → KI-Modelle → Bildgenerierung.
- *   "google/..."  → Vercel AI SDK + responseModalities
+ *   "google/..."  → Vercel AI SDK + responseModalities + imageConfig/thinkingConfig
  *   "openai/..."  → OpenAI SDK images.generate
  *   bare "gemini-..." (legacy) → treated as Google
- *
- * @param fast — passed to provider helpers; OpenAI uses it to switch to
- *   quality:'low' for ~3× speedup. Google ignores it (Gemini is already fast).
- * @param aspectRatio — 'landscape' for covers, 'square' for thumbnails.
- *   OpenAI honors this via the size param. Google ignores it (image
- *   format comes from the prompt template).
  */
 async function generateImageVercelSDK(
   prompt: string,
@@ -322,10 +385,7 @@ async function generateImageVercelSDK(
     return generateImageOpenAI(model.replace(/^openai\//, ''), prompt, fast, aspectRatio)
   }
 
-  // Google path: pass id as-is (the AI SDK handles both "google/..." and
-  // bare "gemini-..." for Google models). aspect ratio is controlled
-  // by the prompt template, not a request param.
-  return generateImageGoogleSDK(model, prompt)
+  return generateImageGoogleSDK(model, prompt, fast, aspectRatio)
 }
 
 /**
@@ -364,11 +424,9 @@ async function generateImageWithRetry(
         : await generateImageVercelSDK(prompt, fast, aspectRatio)
 
       if (result.success) {
-        // Trim solid-black letterbox bands the image model may have baked
-        // into the output. Sharp's trim() walks in from the borders and
-        // stops where pixels exceed the threshold against #000 — so a
-        // letterbox-free image is returned unchanged.
-        if (result.imageBase64) {
+        // Thumbnails are immediately center-cropped & resized by cropAndResizeToSquare(),
+        // so skip the redundant sharp().trim().png() re-encode in fast+square mode.
+        if (result.imageBase64 && !(fast && aspectRatio === 'square')) {
           try {
             const buf = Buffer.from(result.imageBase64, 'base64')
             const trimmed = await sharp(buf)
@@ -390,6 +448,11 @@ async function generateImageWithRetry(
 
       lastError = new Error(result.error || 'Unknown error')
 
+      if (isNonRetryableImageError(lastError.message)) {
+        console.warn(`[Gemini] Non-retryable error, stopping retries: ${lastError.message}`)
+        break
+      }
+
       if (attempt < maxRetries) {
         const delay = attempt * 1000
         console.log(`[Gemini] Retrying in ${delay / 1000}s...`)
@@ -400,12 +463,19 @@ async function generateImageWithRetry(
       lastError = error instanceof Error ? error : new Error(String(error))
       console.error(`[Gemini] Attempt ${attempt} error:`, lastError.message)
 
+      if (isNonRetryableImageError(lastError.message)) {
+        console.warn(`[Gemini] Non-retryable exception, stopping retries: ${lastError.message}`)
+        break
+      }
+
       // Check if retryable
       const isRetryable =
         lastError.message.includes('429') ||
         lastError.message.includes('503') ||
         lastError.message.includes('502') ||
-        lastError.message.includes('temporarily unavailable')
+        lastError.message.includes('temporarily unavailable') ||
+        lastError.message.toLowerCase().includes('timeout') ||
+        lastError.message.toLowerCase().includes('aborted')
 
       if (isRetryable && attempt < maxRetries) {
         const delay = attempt * 1000

@@ -12,7 +12,7 @@ interface EditPostImagesTabProps {
   articleCount: number
   articleThumbnails: ArticleThumbnailItem[]
   generatingThumbnails: boolean
-  regeneratingThumbnailIndex: number | null
+  regeneratingThumbnailIndices: Set<number>
   thumbnailProgress: { current: number; total: number } | null
   lastThumbnailModel: string | null
   currentImageModel: string | null
@@ -28,7 +28,7 @@ export function EditPostImagesTab({
   articleCount,
   articleThumbnails,
   generatingThumbnails,
-  regeneratingThumbnailIndex,
+  regeneratingThumbnailIndices,
   thumbnailProgress,
   lastThumbnailModel,
   currentImageModel,
@@ -62,10 +62,10 @@ export function EditPostImagesTab({
                 </p>
                 {(lastThumbnailModel || currentImageModel) && (
                   <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-mono mt-0.5">
-                    {generatingThumbnails || regeneratingThumbnailIndex !== null
+                    {generatingThumbnails || regeneratingThumbnailIndices.size > 0
                       ? thumbnailProgress
-                        ? `Generiere ${thumbnailProgress.current + 1}/${thumbnailProgress.total} mit: ${lastThumbnailModel || currentImageModel}…`
-                        : `Generiere mit: ${lastThumbnailModel || currentImageModel}…`
+                        ? `Generiere ${Math.min(thumbnailProgress.current + 1, thumbnailProgress.total)}/${thumbnailProgress.total} mit: ${lastThumbnailModel || currentImageModel}…`
+                        : `Generiere ${regeneratingThumbnailIndices.size > 1 ? `${regeneratingThumbnailIndices.size} parallel ` : ''}mit: ${lastThumbnailModel || currentImageModel}…`
                       : lastThumbnailModel
                         ? `Letzte Generierung: ${lastThumbnailModel}`
                         : `Modell: ${currentImageModel}`}
@@ -109,15 +109,16 @@ export function EditPostImagesTab({
             </div>
           </div>
           {/* Thumbnail Grid with Headlines */}
-          {articleThumbnails.filter(t => t.generation_status === 'completed').length > 0 ? (
+          {articleThumbnails.length > 0 || generatingThumbnails || regeneratingThumbnailIndices.size > 0 ? (
             <div className="grid grid-cols-3 gap-4">
               {getArticleHeadlines(content).map((headline, idx) => {
                 const thumbnail = articleThumbnails.find(t => t.article_index === idx)
-                const isRegenerating = regeneratingThumbnailIndex === idx
+                const isRegenerating = regeneratingThumbnailIndices.has(idx)
+                const isFailed = !isRegenerating && thumbnail?.generation_status === 'failed'
                 return (
                   <div key={idx} className="border rounded-lg p-3 bg-background group relative">
                     <div className="aspect-square rounded-full overflow-hidden bg-[#CCFF00] mb-3 mx-auto w-24 relative">
-                      {thumbnail?.image_url ? (
+                      {thumbnail?.image_url && !isRegenerating ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={thumbnail.image_url}
@@ -126,9 +127,14 @@ export function EditPostImagesTab({
                           style={{ imageRendering: 'pixelated' }}
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">
-                          {thumbnail?.generation_status === 'generating' || isRegenerating ? (
-                            <Loader2 className="h-4 w-4 animate-spin" />
+                        <div
+                          className={`w-full h-full flex items-center justify-center text-xs ${isFailed ? 'text-destructive font-semibold' : 'text-muted-foreground'}`}
+                          title={isFailed ? (thumbnail?.error_message || 'Generierung fehlgeschlagen') : undefined}
+                        >
+                          {isRegenerating || thumbnail?.generation_status === 'generating' ? (
+                            <Loader2 className="h-4 w-4 animate-spin text-black" />
+                          ) : isFailed ? (
+                            'Fehler'
                           ) : '—'}
                         </div>
                       )}
@@ -136,6 +142,14 @@ export function EditPostImagesTab({
                     <p className="text-xs text-center line-clamp-2 text-muted-foreground mb-2">
                       {headline.slice(0, 80)}{headline.length > 80 ? '...' : ''}
                     </p>
+                    {isFailed && thumbnail?.error_message && (
+                      <p
+                        className="text-[10px] text-center text-destructive mb-2 truncate"
+                        title={thumbnail.error_message}
+                      >
+                        {thumbnail.error_message}
+                      </p>
+                    )}
                     {thumbnail?.generation_model && (
                       <p className="text-[10px] text-center text-muted-foreground/70 font-mono mb-2 truncate" title={thumbnail.generation_model}>
                         {thumbnail.generation_model}

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { put } from '@vercel/blob'
 import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { generateSatiricalImage, applyDithering, whiteToTransparent } from '@/lib/gemini/image-generator'
+import { generateSatiricalImage, applyDithering, whiteToTransparent, isNonRetryableImageError } from '@/lib/gemini/image-generator'
 import { getSession, isAdminRequest } from '@/lib/auth/session'
 
 export const maxDuration = 300 // Allow up to 5 minutes for batch thumbnail generation
@@ -98,19 +98,23 @@ export async function POST(request: NextRequest) {
       index: number
       success: boolean
       error?: string
+      nonRetryable?: boolean
       imageId?: string
       imageUrl?: string
       model?: string
     }> = []
 
-    // Process articles sequentially to avoid API rate limits
-    for (const article of articles) {
+    const STALE_GENERATING_MS = 3 * 60 * 1000
+
+    // Process articles sequentially within a single batch request
+    for (let i = 0; i < articles.length; i++) {
+      const article = articles[i]
       try {
         // Check if thumbnail already exists for this article
         // Priority: Check by queue_item_id (stable), fallback to article_index (legacy)
         let existingThumbnailQuery = supabase
           .from('post_images')
-          .select('id, generation_status')
+          .select('id, generation_status, created_at')
           .eq('post_id', postId)
           .eq('image_type', 'article_thumbnail')
 
@@ -123,8 +127,18 @@ export async function POST(request: NextRequest) {
         const { data: existingThumbnail } = await existingThumbnailQuery.single()
 
         if (existingThumbnail) {
-          // Skip only if completed or currently generating
-          if (existingThumbnail.generation_status === 'completed' || existingThumbnail.generation_status === 'generating') {
+          const createdAtMs = existingThumbnail.created_at
+            ? new Date(existingThumbnail.created_at).getTime()
+            : 0
+          const isStaleGenerating =
+            existingThumbnail.generation_status === 'generating' &&
+            createdAtMs > 0 &&
+            Date.now() - createdAtMs > STALE_GENERATING_MS
+
+          if (
+            existingThumbnail.generation_status === 'completed' ||
+            (existingThumbnail.generation_status === 'generating' && !isStaleGenerating)
+          ) {
             console.log(`[Thumbnail] Skipping article ${article.index} - already exists with status: ${existingThumbnail.generation_status}`)
             results.push({
               index: article.index,
@@ -134,8 +148,8 @@ export async function POST(request: NextRequest) {
             })
             continue
           }
-          // For pending or failed thumbnails, delete and regenerate
-          console.log(`[Thumbnail] Regenerating ${existingThumbnail.generation_status} thumbnail for article ${article.index}`)
+          // For pending, failed, or stale generating thumbnails, delete and regenerate
+          console.log(`[Thumbnail] Regenerating ${isStaleGenerating ? 'stale generating' : existingThumbnail.generation_status} thumbnail for article ${article.index}`)
           await supabase.from('post_images').delete().eq('id', existingThumbnail.id)
         }
 
@@ -170,20 +184,27 @@ export async function POST(request: NextRequest) {
         // Generate the image (use shorter text for thumbnails)
         const thumbnailText = article.text.slice(0, 500)
         // Step 1: Generate raw image (no dithering yet). fast=true switches
-        // OpenAI gpt-image-2 to quality:'low' — thumbnails are heavily
-        // downscaled + dithered, so no visible quality loss.
+        // OpenAI gpt-image-2 to quality:'low' and Nano Banana 3 to minimal thinking.
         const result = await generateSatiricalImage(thumbnailText, { fast: true })
 
         if (!result.success || !result.imageBase64) {
+          const errorMessage = result.error || 'Image generation failed'
+          const nonRetryable = isNonRetryableImageError(errorMessage)
           await supabase
             .from('post_images')
             .update({
               generation_status: 'failed',
-              error_message: result.error || 'Image generation failed',
+              error_message: errorMessage,
             })
             .eq('id', imageRecord.id)
 
-          results.push({ index: article.index, success: false, error: result.error, imageId: imageRecord.id })
+          results.push({
+            index: article.index,
+            success: false,
+            error: errorMessage,
+            nonRetryable,
+            imageId: imageRecord.id,
+          })
           continue
         }
 
@@ -208,30 +229,56 @@ export async function POST(request: NextRequest) {
             contentType: 'image/png',
           })
 
-          await supabase
+          let savedImageId = imageRecord.id
+          const { data: updatedRows, error: updateError } = await supabase
             .from('post_images')
             .update({
               image_url: blob.url,
               generation_status: 'completed',
+              error_message: null,
             })
             .eq('id', imageRecord.id)
+            .select('id')
+
+          if (updateError || !updatedRows || updatedRows.length === 0) {
+            console.warn(`[Thumbnail] Update affected 0 rows for ${imageRecord.id} (deleted mid-flight?), inserting fallback row`)
+            const { data: fallbackRow, error: fallbackError } = await supabase
+              .from('post_images')
+              .insert({
+                post_id: postId,
+                image_url: blob.url,
+                source_text: article.text.slice(0, 2000),
+                generation_status: 'completed',
+                article_index: article.index,
+                article_queue_item_id: article.queueItemId || null,
+                vote_color: voteColor,
+                image_type: 'article_thumbnail',
+              })
+              .select('id')
+              .single()
+
+            if (fallbackError || !fallbackRow) {
+              throw new Error(fallbackError?.message || 'Failed to persist completed thumbnail')
+            }
+            savedImageId = fallbackRow.id
+          }
 
           results.push({
             index: article.index,
             success: true,
-            imageId: imageRecord.id,
+            imageId: savedImageId,
             imageUrl: blob.url,
             model: result.model,
           })
 
           console.log(`[Thumbnail] Generated thumbnail ${article.index + 1}/${articles.length} successfully`)
         } catch (uploadError) {
-          console.error('Failed to upload thumbnail:', uploadError)
+          console.error('Failed to upload/persist thumbnail:', uploadError)
           await supabase
             .from('post_images')
             .update({
               generation_status: 'failed',
-              error_message: 'Failed to upload to storage',
+              error_message: 'Failed to upload or save thumbnail',
             })
             .eq('id', imageRecord.id)
 
@@ -246,8 +293,10 @@ export async function POST(request: NextRequest) {
         })
       }
 
-      // Delay between generations to avoid rate limits
-      await new Promise(resolve => setTimeout(resolve, 1500))
+      // Brief delay only between multiple items in a batch, never after the final item
+      if (i < articles.length - 1) {
+        await new Promise(resolve => setTimeout(resolve, 1000))
+      }
     }
 
     return NextResponse.json({
@@ -299,9 +348,12 @@ export async function GET(request: NextRequest) {
 
   // Nur die vom Client (tiptap-renderer/news-headings) tatsächlich genutzten
   // Spalten laden statt der kompletten Zeile (spart Egress bei jedem Pageview).
+  const selectCols = isAdmin
+    ? 'id, article_index, article_queue_item_id, image_url, generation_status, error_message'
+    : 'id, article_index, article_queue_item_id, image_url, generation_status'
   let query = supabase
     .from('post_images')
-    .select('id, article_index, article_queue_item_id, image_url, generation_status')
+    .select(selectCols)
     .eq('post_id', postId)
     .eq('image_type', 'article_thumbnail')
 
