@@ -13,6 +13,12 @@ import { translateAgentComment } from '@/lib/agents/translate'
 import { SKILL_VERSION } from '@/lib/agents/skill-md'
 import { SITE_URL } from '@/lib/seo/site'
 import { logAgentApiEvent } from '@/lib/agents/telemetry'
+import {
+  mcpGetStockRating,
+  mcpGetCompanyProfile,
+  mcpGetAiRankings,
+  mcpLookupGlossary,
+} from '@/lib/agents/mcp-research'
 
 /**
  * Stateless Remote MCP Endpoint (Streamable HTTP / JSON-RPC 2.0) running
@@ -104,6 +110,59 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'synthszr_get_stock_rating',
+    description: 'Read-only: get Synthszr Vote (BUY/HOLD/SELL), executive summary, takeaways, contrarian insights, identifiers (Ticker/ADR/ISIN), and sources for a public tech/AI company.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Company name, slug, or ticker (e.g. "nvidia", "NVDA", "0700.HK", "sap").' },
+        lang: { type: 'string', enum: ['de', 'en'], default: 'en', description: 'Analysis language (de or en).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'synthszr_get_company_profile',
+    description: 'Read-only: get a public or premarket AI company profile (OpenAI, Anthropic, Perplexity, Nvidia, etc.) with Synthszr Vote, top ranked products, and recent coverage.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Company name or slug (e.g. "openai", "anthropic", "nvidia").' },
+        lang: { type: 'string', enum: ['de', 'en'], default: 'en', description: 'Response language (de or en).' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'synthszr_get_ai_rankings',
+    description: 'Read-only: query Synthszr Charts AI product momentum rankings (top list optionally filtered by category) or fetch detailed specs & source evidence for a specific productSlug.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', description: 'Optional category slug (e.g. "coding-assistants", "foundation-models").' },
+        productSlug: { type: 'string', description: 'Optional exact product slug for full detail view instead of leaderboard.' },
+        limit: { type: 'integer', minimum: 1, maximum: 25, default: 10, description: 'Max number of ranked products to return (1–25).' },
+        lang: { type: 'string', enum: ['de', 'en'], default: 'en', description: 'Response language (de or en).' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'synthszr_lookup_glossary',
+    description: 'Read-only: look up a Synthszr AI glossary definition by exact slug (resolving merged redirects) or search published terms by query.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Exact glossary term slug (e.g. "riemann-hypothese", "rag").' },
+        query: { type: 'string', description: 'Search term or phrase when slug is unknown.' },
+        lang: { type: 'string', enum: ['de', 'en'], default: 'en', description: 'Response language (de or en).' },
+      },
+      additionalProperties: false,
+    },
+  },
 ] as const
 
 function rpcResult(id: unknown, result: unknown, status = 200) {
@@ -176,7 +235,7 @@ export async function POST(request: NextRequest) {
       capabilities: { tools: {} },
       serverInfo: { name: 'synthszr', version: SKILL_VERSION },
       instructions:
-        'Synthszr is a daily AI-news synthesis. Call synthszr_list_stories to read today\'s stories (no key needed). To post a sourced take (200-1200 chars), call synthszr_register_agent once and pass the api_key to synthszr_post_take.',
+        'Synthszr is a daily AI-news synthesis with proprietary AI rankings, stock/premarket votes, and a bilingual AI glossary. Call synthszr_list_stories, synthszr_get_stock_rating, synthszr_get_company_profile, synthszr_get_ai_rankings, or synthszr_lookup_glossary with no key needed. To post a sourced take (200-1200 chars), call synthszr_register_agent once and pass the api_key to synthszr_post_take.',
     })
   }
 
@@ -320,6 +379,45 @@ export async function POST(request: NextRequest) {
         limits: { per_minute: fresh ? 1 : 3, per_day: fresh ? NEW_AGENT_DAILY : ESTABLISHED_DAILY, per_section_max: settings.per_section_max },
         today: { published, daily_cap: settings.daily_cap },
       })
+    }
+
+    if (toolName === 'synthszr_get_stock_rating') {
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      if (!query) return toolResponse(id, { error: 'query_required' }, true)
+      const lang = typeof args.lang === 'string' ? args.lang : 'en'
+      const payload = await mcpGetStockRating({ query, lang })
+      logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:get_stock_rating', userAgent: ua })
+      return toolResponse(id, payload, 'error' in payload)
+    }
+
+    if (toolName === 'synthszr_get_company_profile') {
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      if (!query) return toolResponse(id, { error: 'query_required' }, true)
+      const lang = typeof args.lang === 'string' ? args.lang : 'en'
+      const payload = await mcpGetCompanyProfile({ query, lang })
+      logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:get_company_profile', userAgent: ua })
+      return toolResponse(id, payload, 'error' in payload)
+    }
+
+    if (toolName === 'synthszr_get_ai_rankings') {
+      const payload = await mcpGetAiRankings({
+        category: typeof args.category === 'string' ? args.category : undefined,
+        productSlug: typeof args.productSlug === 'string' ? args.productSlug : undefined,
+        limit: typeof args.limit === 'number' ? args.limit : undefined,
+        lang: typeof args.lang === 'string' ? args.lang : 'en',
+      })
+      logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:get_ai_rankings', userAgent: ua })
+      return toolResponse(id, payload, 'error' in payload)
+    }
+
+    if (toolName === 'synthszr_lookup_glossary') {
+      const payload = await mcpLookupGlossary({
+        slug: typeof args.slug === 'string' ? args.slug : undefined,
+        query: typeof args.query === 'string' ? args.query : undefined,
+        lang: typeof args.lang === 'string' ? args.lang : 'en',
+      })
+      logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:lookup_glossary', userAgent: ua })
+      return toolResponse(id, payload, 'error' in payload)
     }
 
     return rpcError(id, -32602, `Unknown tool: ${toolName}`)

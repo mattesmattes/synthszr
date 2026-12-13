@@ -1,9 +1,10 @@
 import { Suspense } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import type { Metadata } from 'next'
 import { getGlossaryTerm } from '@/lib/glossary/detail'
+import { resolveSlugRedirect } from '@/lib/seo/slug-redirects'
 import { renderStaticArticleHtml } from '@/lib/tiptap/render-static-html'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
@@ -68,13 +69,17 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   // "Lexikon" stand bis 2026-08-04 auch im englischen Titel. index_title traegt
   // die Uebersetzung schon ("Synthszr Lexikon" / "Synthszr Glossary"), sie war
   // hier nur nicht benutzt.
-  const tMeta = await getTranslations(locale)
-  const setName = tMeta['glossary.index_title'] ?? 'Synthszr Lexikon'
+  const deTitle =
+    term.canonicalName.length <= 32
+      ? `Was ist ${term.canonicalName}? Definition & Praxis | Synthszr`
+      : `${term.canonicalName}: Definition & einfach erklärt | Synthszr`
+  const enTitle =
+    term.canonicalName.length <= 32
+      ? `What is ${term.canonicalName}? Definition & Examples | Synthszr`
+      : `${term.canonicalName}: Definition & Guide | Synthszr`
 
   return generateLocalizedMetadata({
-    title: locale === 'de'
-      ? `${term.canonicalName} — einfach erklärt | ${setName}`
-      : `${term.canonicalName} — explained | ${setName}`,
+    title: locale === 'de' ? deTitle : enTitle,
     // Gekuerzt statt volles summary: an Prod gemessen waren es 280 Zeichen,
     // Google zeigt rund 155 und schnitt selbst ab — mitten im Satz.
     description: shortenForMeta(term.summary),
@@ -109,7 +114,13 @@ export default async function GlossaryTermPage({ params }: PageProps) {
   ])
 
   const term = await getGlossaryTerm(slug, lang)
-  if (!term) notFound()
+  if (!term) {
+    const redirectTo = await resolveSlugRedirect('glossary', slug)
+    if (redirectTo && redirectTo !== slug) {
+      permanentRedirect(`/${lang}/glossary/${redirectTo}`)
+    }
+    notFound()
+  }
 
   const translations = await getTranslations(locale)
   const t = (key: string) => translations[key] ?? key

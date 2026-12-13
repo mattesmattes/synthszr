@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { mentionHash } from '@/lib/rankings/mention'
+import { upsertSlugRedirects } from '@/lib/seo/slug-redirects'
 
 // Kern-Produkte, deren Sub-Funktionen (family beginnt mit dem Kern) zusammengeführt werden.
 const CORES = [
@@ -18,6 +19,27 @@ export async function mergeProductsInto(supabase: Sb, toId: string, fromIds: str
   return mergeInto(supabase, toId, fromIds)
 }
 async function mergeInto(supabase: Sb, toId: string, fromIds: string[]): Promise<void> {
+  if (fromIds.length === 0) return
+  const { data: slugRows } = await supabase
+    .from('products')
+    .select('id, slug')
+    .in('id', [toId, ...fromIds])
+  const slugById = new Map((slugRows ?? []).map((r) => [r.id as string, r.slug as string]))
+  const toSlug = slugById.get(toId)
+  if (toSlug) {
+    const redirectEntries = fromIds
+      .map((fromId) => slugById.get(fromId))
+      .filter((fromSlug): fromSlug is string => Boolean(fromSlug && fromSlug !== toSlug))
+      .map((fromSlug) => ({ entityType: 'ranking' as const, fromSlug, toSlug }))
+    if (redirectEntries.length > 0) {
+      try {
+        await upsertSlugRedirects(supabase, redirectEntries)
+      } catch (err) {
+        console.warn('[consolidate] slug_redirects upsert failed:', err instanceof Error ? err.message : err)
+      }
+    }
+  }
+
   const { data: tm } = await supabase.from('product_mentions').select('daily_repo_id').eq('product_id', toId)
   const days = new Set((tm ?? []).map((m) => m.daily_repo_id))
   for (const fromId of fromIds) {

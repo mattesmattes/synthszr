@@ -62,7 +62,7 @@ export default async function StocksIndexPage({ params }: PageProps) {
     const supabase = createAdminClient()
     const { data: rows } = await supabase
       .from('stock_synthszr_cache')
-      .select('company, created_at, data')
+      .select('company, created_at, data, data_de')
       .in('currency', ['EUR', 'USD', 'GBP', 'CHF'])
       .order('created_at', { ascending: false })
       .limit(1000)
@@ -70,7 +70,9 @@ export default async function StocksIndexPage({ params }: PageProps) {
     for (const row of rows ?? []) {
       const key = (row.company as string | null)?.toLowerCase()
       if (!key || latestByCompany.has(key)) continue
-      const parsed = row.data as StockSynthszrResult | null
+      const parsedEn = row.data as StockSynthszrResult | null
+      const parsedDe = row.data_de as StockSynthszrResult | null
+      const parsed = isDe && parsedDe?.final_recommendation ? parsedDe : parsedEn
       latestByCompany.set(key, {
         rating: parsed?.final_recommendation?.rating ?? null,
         rationale: parsed?.final_recommendation?.rationale ?? null,

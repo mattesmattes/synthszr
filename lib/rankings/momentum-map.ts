@@ -275,6 +275,77 @@ export async function loadLatestMomentumMapSnapshot(): Promise<MomentumMapData |
   }
 }
 
+export interface MomentumArchiveEntry {
+  month: string
+  issueCode: string
+  monthLabel: string
+  windowLabel: string
+  generatedAt: string
+  totalMentions90d: number
+  totalArticles90d: number
+  top3: Array<{ name: string; slug: string; vendor: string; score: number }>
+}
+
+const ARCHIVE_KEY_PREFIX = 'momentum_map_snapshot:'
+const ARCHIVE_MONTH_RE = /^\d{4}-\d{2}$/
+
+export async function loadMomentumMapSnapshotByMonth(month: string): Promise<MomentumMapData | null> {
+  if (!ARCHIVE_MONTH_RE.test(month)) return null
+  try {
+    const supabase = createAdminClient()
+    const { data } = await supabase
+      .from('settings')
+      .select('value')
+      .eq('key', `${ARCHIVE_KEY_PREFIX}${month}`)
+      .maybeSingle()
+    const val = (data as { value?: MomentumMapData } | null)?.value
+    if (val && typeof val === 'object' && Array.isArray(val.categories) && val.categories.length > 0) {
+      return val
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export async function listMomentumMapArchives(): Promise<MomentumArchiveEntry[]> {
+  try {
+    const supabase = createAdminClient()
+    const { data, error } = await supabase
+      .from('settings')
+      .select('key, value')
+      .like('key', `${ARCHIVE_KEY_PREFIX}____-__`)
+      .order('key', { ascending: false })
+      .limit(120)
+    if (error || !data) return []
+
+    const entries: MomentumArchiveEntry[] = []
+    for (const row of data as Array<{ key: string; value: MomentumMapData | null }>) {
+      const month = row.key.slice(ARCHIVE_KEY_PREFIX.length)
+      if (!ARCHIVE_MONTH_RE.test(month) || !row.value?.heroTop12) continue
+      const v = row.value
+      entries.push({
+        month,
+        issueCode: v.issueCode,
+        monthLabel: v.monthLabel,
+        windowLabel: v.windowLabel,
+        generatedAt: v.generatedAt,
+        totalMentions90d: v.totalMentions90d,
+        totalArticles90d: v.totalArticles90d,
+        top3: v.heroTop12.slice(0, 3).map((h) => ({
+          name: h.name,
+          slug: h.slug,
+          vendor: h.vendor,
+          score: h.score,
+        })),
+      })
+    }
+    return entries.sort((a, b) => b.month.localeCompare(a.month))
+  } catch {
+    return []
+  }
+}
+
 export async function saveMomentumMapSnapshot(data: MomentumMapData): Promise<{ archiveKey: string }> {
   const supabase = createAdminClient()
   const ym = issueYearMonth(data.monthLabel)

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { getRelatedRankedProducts } from '@/lib/rankings/leaderboard'
+import { canonicalComparisonSlug } from '@/lib/rankings/comparisons'
 import { VendorAvatar } from './vendor-avatar'
 
 /** Server-gerendertes "Weitere Produkte in dieser Kategorie"-Modul: verlinkt
@@ -10,12 +11,14 @@ export async function RelatedProducts({
   categorySlug,
   categoryName,
   excludeSlug,
+  currentName,
   heading,
 }: {
   lang: string
   categorySlug: string
   categoryName: string
   excludeSlug: string
+  currentName?: string
   heading: string
 }) {
   let items: Awaited<ReturnType<typeof getRelatedRankedProducts>>
@@ -27,6 +30,11 @@ export async function RelatedProducts({
   }
   const related = items.filter((x) => x.slug !== excludeSlug).slice(0, 12)
   if (related.length === 0) return null
+
+  const vsTargets =
+    !excludeSlug.startsWith('unknown-')
+      ? related.filter((x) => !x.slug.startsWith('unknown-') && x.mentionCount >= 3).slice(0, 3)
+      : []
 
   return (
     <section className="mb-8">
@@ -47,6 +55,20 @@ export async function RelatedProducts({
           </li>
         ))}
       </ul>
+      {vsTargets.length > 0 && currentName && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-medium">{lang === 'de' ? 'Direktvergleich:' : 'Compare:'}</span>
+          {vsTargets.map((x) => (
+            <Link
+              key={x.slug}
+              href={`/${lang}/rankings/vs/${canonicalComparisonSlug(excludeSlug, x.slug)}`}
+              className="rounded-md border border-border px-2 py-1 hover:border-foreground hover:text-foreground transition-colors"
+            >
+              {currentName} vs. {x.canonicalName}
+            </Link>
+          ))}
+        </div>
+      )}
     </section>
   )
 }

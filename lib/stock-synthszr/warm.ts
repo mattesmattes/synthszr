@@ -8,6 +8,8 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchStockSynthszr } from '@/lib/stock-synthszr/fetch-synthesis'
+import { translateStockSynthszrToDe } from '@/lib/stock-synthszr/translate-de'
+import { resolveStockParam, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
 import type { StockSynthszrResult } from '@/lib/stock-synthszr/types'
 import { namespacesForCompany } from '@/lib/rankings/vendor-canonical'
 import { STOCK_SYNTHSZR_CACHE_MS } from '@/lib/config/constants'
@@ -58,21 +60,41 @@ export async function ensureStockSynthszr(input: EnsureStockSynthszrInput): Prom
 
   console.log(`[stock-synthszr] Generating synthesis for ${company}...`)
   const result = await fetchStockSynthszr({ company, currency, price, recencyDays: 90 })
+  let dataDe: StockSynthszrResult | null = null
+  try {
+    dataDe = await translateStockSynthszrToDe(result)
+  } catch (err) {
+    console.warn('[stock-synthszr] DE translation skipped:', err instanceof Error ? err.message : err)
+  }
 
   const now = new Date()
   const expiresAt = new Date(now.getTime() + STOCK_SYNTHSZR_CACHE_MS)
   const { error: insertError } = await supabase
     .from('stock_synthszr_cache')
     .upsert(
-      { company: company.toLowerCase(), currency, data: result, model: result.model, created_at: now.toISOString(), expires_at: expiresAt.toISOString() },
+      {
+        company: company.toLowerCase(),
+        currency,
+        data: result,
+        ...(dataDe ? { data_de: dataDe } : {}),
+        model: result.model,
+        created_at: now.toISOString(),
+        expires_at: expiresAt.toISOString(),
+      },
       { onConflict: 'company,currency', ignoreDuplicates: false },
     )
   if (insertError) console.warn('[stock-synthszr] Cache insert failed:', insertError.message)
   else console.log(`[stock-synthszr] Cached result for ${company}`)
 
-  // Frisch generiert → die Produktseiten dieser Firma revalidieren, damit die neue
-  // Analyse sofort erscheint (statt erst nach dem 5-min-ISR-Fenster).
+  // Frisch generiert → die Produktseiten und Stock-Seiten dieser Firma revalidieren,
+  // damit die neue Analyse sofort erscheint (statt erst nach dem ISR-Fenster).
   try {
+    const resolvedStock = resolveStockParam(company)
+    if (resolvedStock) {
+      const stockPath = getCanonicalStockPath(resolvedStock)
+      revalidatePath(`/de${stockPath}`)
+      revalidatePath(`/en${stockPath}`)
+    }
     const namespaces = namespacesForCompany(company.toLowerCase())
     const { data: prods } = await supabase
       .from('products')

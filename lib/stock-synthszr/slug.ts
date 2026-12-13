@@ -169,11 +169,18 @@ export function getCompanyHref(companySlug: string, locale: string): string {
 }
 
 /**
- * Prüft einen Pfad ohne Locale-Prefix (`/companies/[slug]`) und liefert bei
- * börsennotierten Firmen den kanonischen Aktienpfad (`/stocks/[slug-ticker]`)
- * für einen Edge-301-Redirect.
+ * Prüft einen Pfad mit oder ohne Locale-Prefix (`/companies/[slug]` oder
+ * `/[lang]/companies/[slug]`) und liefert bei börsennotierten Firmen den
+ * kanonischen Aktienpfad für einen Edge-301-Redirect.
+ * - Mit Locale-Prefix: non-DE/EN Locales (`/cs/companies/nvidia`) springen
+ *   direkt nach `/en/stocks/nvidia-nvda` (single-hop), DE/EN bleiben in ihrer Locale.
+ * - Ohne Locale-Prefix: gibt `/stocks/[slug-ticker]` zurück.
  */
-export function getCompanyToStockRedirectPath(pathWithoutLocale: string): string | null {
+export function getCompanyToStockRedirectPath(pathnameOrPathWithoutLocale: string): string | null {
+  const localeMatch = pathnameOrPathWithoutLocale.match(
+    /^\/(de|en|fr|es|it|pt|nl|pl|cs|nds)(\/companies\/.+)$/,
+  )
+  const pathWithoutLocale = localeMatch ? localeMatch[2] : pathnameOrPathWithoutLocale
   const match = pathWithoutLocale.match(/^\/companies\/([^/]+)\/?$/)
   if (!match) return null
   let decoded = match[1]
@@ -184,7 +191,11 @@ export function getCompanyToStockRedirectPath(pathWithoutLocale: string): string
   }
   const stock = getCanonicalStockByCompany(decoded)
   if (!stock) return null
-  return getCanonicalStockPath(stock)
+  const canonicalStockPath = getCanonicalStockPath(stock)
+  if (!localeMatch) return canonicalStockPath
+  const sourceLocale = localeMatch[1]
+  const targetLocale = sourceLocale === 'de' || sourceLocale === 'en' ? sourceLocale : 'en'
+  return `/${targetLocale}${canonicalStockPath}`
 }
 
 /**

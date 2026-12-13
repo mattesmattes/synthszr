@@ -27,6 +27,9 @@ export async function SiteFooter({ locale, showNewsletter = true, languages }: {
               <Link href={`/${locale}/rankings`} className="hover:text-accent transition-colors">
                 Charts
               </Link>
+              <Link href={`/${locale}/rankings/reports`} className="hover:text-accent transition-colors">
+                Reports
+              </Link>
               <Link href={`/${locale}/stocks`} className="hover:text-accent transition-colors">
                 Stocks
               </Link>

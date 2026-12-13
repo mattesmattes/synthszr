@@ -2,6 +2,8 @@ import { MetadataRoute } from 'next'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { DEFAULT_LOCALE, SEO_LOCALES } from '@/lib/i18n/config'
 import { getRankedProducts } from '@/lib/rankings/leaderboard'
+import { getCuratedComparisonPairs } from '@/lib/rankings/comparisons'
+import { listMomentumMapArchives } from '@/lib/rankings/momentum-map'
 import { fetchAllCompanyMentions } from '@/lib/companies/mention-rows'
 import { categorySlugsWithIntro } from '@/lib/rankings/category-intros'
 import { AUTHOR } from '@/lib/data/author'
@@ -144,11 +146,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
   }
 
-  // Produkt-Detailseiten: nur chartbare Produkte mit ≥2 Mentions (gleiches
-  // Kriterium wie das Leaderboard) — dünnere Seiten bleiben draußen. Nur
-  // de/en: andere Locales liefern EN-Fallback-Content (kein hreflang-Cluster).
+  // Produkt-Detailseiten: filtere Thin-Rankings (unknown-* und <3 Mentions),
+  // genau passend zu isIndexableRankingProduct(). Nur de/en.
   try {
-    const products = await getRankedProducts({ limit: 10_000, minMentions: 2, includeHistory: false }) // nur URLs
+    const rawProducts = await getRankedProducts({ limit: 10_000, minMentions: 3, includeHistory: false })
+    const products = rawProducts.filter((p) => !p.slug.startsWith('unknown-') && p.mentionCount >= 3)
     const PRODUCT_LOCALES = ['de', 'en'] as const
     for (const p of products) {
       const alternates: Record<string, string> = {
@@ -169,6 +171,63 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   } catch (e) {
     // Sitemap darf bei DB-Hickup nicht komplett ausfallen — Posts/Static bleiben.
     console.error('sitemap: rankings section failed', e)
+  }
+
+  // Kuratierte Produktvergleiche (Top 100 Paare) + Monatsreports-Archiv (de/en)
+  try {
+    const pairs = await getCuratedComparisonPairs()
+    for (const pair of pairs) {
+      const alternates: Record<string, string> = {
+        'x-default': `${BASE_URL}/de/rankings/vs/${pair.pairSlug}`,
+        de: `${BASE_URL}/de/rankings/vs/${pair.pairSlug}`,
+        en: `${BASE_URL}/en/rankings/vs/${pair.pairSlug}`,
+      }
+      for (const loc of ['de', 'en'] as const) {
+        sitemap.push({
+          url: `${BASE_URL}/${loc}/rankings/vs/${pair.pairSlug}`,
+          changeFrequency: 'weekly',
+          priority: loc === 'de' ? 0.65 : 0.55,
+          alternates: { languages: alternates },
+        })
+      }
+    }
+  } catch (e) {
+    console.error('sitemap: comparisons section failed', e)
+  }
+
+  try {
+    const reports = await listMomentumMapArchives()
+    const reportIndexAlternates: Record<string, string> = {
+      'x-default': `${BASE_URL}/de/rankings/reports`,
+      de: `${BASE_URL}/de/rankings/reports`,
+      en: `${BASE_URL}/en/rankings/reports`,
+    }
+    for (const loc of ['de', 'en'] as const) {
+      sitemap.push({
+        url: `${BASE_URL}/${loc}/rankings/reports`,
+        changeFrequency: 'monthly',
+        priority: 0.6,
+        alternates: { languages: reportIndexAlternates },
+      })
+    }
+    for (const entry of reports) {
+      const alternates: Record<string, string> = {
+        'x-default': `${BASE_URL}/de/rankings/reports/${entry.month}`,
+        de: `${BASE_URL}/de/rankings/reports/${entry.month}`,
+        en: `${BASE_URL}/en/rankings/reports/${entry.month}`,
+      }
+      for (const loc of ['de', 'en'] as const) {
+        sitemap.push({
+          url: `${BASE_URL}/${loc}/rankings/reports/${entry.month}`,
+          ...(entry.generatedAt ? { lastModified: new Date(entry.generatedAt) } : {}),
+          changeFrequency: 'monthly',
+          priority: 0.65,
+          alternates: { languages: alternates },
+        })
+      }
+    }
+  } catch (e) {
+    console.error('sitemap: reports section failed', e)
   }
 
   // Company-Detailseiten: nur Premarket / nicht-börsennotierte Unternehmen

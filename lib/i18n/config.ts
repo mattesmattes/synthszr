@@ -45,6 +45,11 @@ export function removeLocaleFromPathname(pathname: string): string {
   return pathname
 }
 
+/** Locales with dedicated SEO content outside translated posts/archive */
+export function isDeEnOnlyPath(pathWithoutLocale: string): boolean {
+  return /^\/(rankings|glossary|stocks|companies|author|sources|contact)(\/|$)/.test(pathWithoutLocale)
+}
+
 /** Add locale prefix to pathname */
 export function addLocaleToPathname(pathname: string, locale: LanguageCode): string {
   const cleanPath = removeLocaleFromPathname(pathname)

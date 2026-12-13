@@ -194,6 +194,21 @@ function detectLocaleFromGeo(request: NextRequest, activeLanguages: Set<string>)
 }
 
 /**
+ * Bereiche, die redaktionell ausschließlich auf DE und EN existieren.
+ * Aufrufe mit anderem Locale-Prefix (cs, nds, fr, es, it, pt, nl, pl) werden
+ * per 301 direkt auf /en/<section>... gelenkt, damit Such-Traffic auf dem
+ * englischen Ziel-Cluster landet statt auf Thin-Fallback-URLs.
+ */
+export function getUntranslatedLocaleRedirectPath(pathname: string): string | null {
+  const match = pathname.match(
+    /^\/(cs|nds|fr)\/(rankings|glossary|stocks|companies)(\/.*)?$/,
+  )
+  if (!match) return null
+  const [, , section, rest = ''] = match
+  return `/en/${section}${rest}`
+}
+
+/**
  * Check if path should be localized
  */
 function shouldLocalize(pathname: string): boolean {
@@ -272,19 +287,46 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
   // Case 1: URL has a locale prefix
   if (urlLocale) {
     const pathWithoutLocale = pathname.slice(`/${urlLocale}`.length) || '/'
-    const canonicalStockPath =
-      getStockRedirectPath(pathWithoutLocale) ?? getCompanyToStockRedirectPath(pathWithoutLocale)
+    const canonicalStockPath = getStockRedirectPath(pathWithoutLocale)
 
-    // Check if locale is active
+    // Check if locale is active FIRST so inactive locales (es/it/pt/nl/pl)
+    // still redirect directly to /{DEFAULT_LOCALE} in a single 301 hop.
     // This fully translated static guide is available in all supported locales,
     // even when that locale's daily news edition is not active.
     const isAgentGuide = pathname === `/${urlLocale}/agents`
     if (!activeLanguages.has(urlLocale) && !isAgentGuide) {
-      // Redirect to default locale (301 permanent) — bei veralteter Stock-URL
-      // direkt auf den kanonischen Slug, um einen doppelten Redirect-Hop zu vermeiden.
-      const targetPath = canonicalStockPath ?? (pathWithoutLocale === '/' ? '' : pathWithoutLocale)
-      const redirectUrl = new URL(`/${DEFAULT_LOCALE}${targetPath}`, request.url)
+      const inactiveTarget =
+        canonicalStockPath ??
+        getCompanyToStockRedirectPath(pathWithoutLocale) ??
+        (pathWithoutLocale === '/' ? '' : pathWithoutLocale)
+      const redirectUrl = new URL(`/${DEFAULT_LOCALE}${inactiveTarget}`, request.url)
       // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
+      redirectUrl.search = request.nextUrl.search
+      const redirectRes = NextResponse.redirect(redirectUrl, 301)
+      if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {
+        redirectRes.headers.set('Cache-Control', 'private, no-store')
+      }
+      return redirectRes
+    }
+
+    const companyRedirectFull = getCompanyToStockRedirectPath(pathname)
+    if (companyRedirectFull) {
+      const redirectUrl = new URL(companyRedirectFull, request.url)
+      redirectUrl.search = request.nextUrl.search
+      const redirectRes = NextResponse.redirect(redirectUrl, 301)
+      if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {
+        redirectRes.headers.set('Cache-Control', 'private, no-store')
+      }
+      return redirectRes
+    }
+
+    const untranslatedLocalePath = getUntranslatedLocaleRedirectPath(pathname)
+    if (untranslatedLocalePath) {
+      const target =
+        canonicalStockPath && /^\/en\/stocks(\/|$)/.test(untranslatedLocalePath)
+          ? `/en${canonicalStockPath}`
+          : untranslatedLocalePath
+      const redirectUrl = new URL(target, request.url)
       redirectUrl.search = request.nextUrl.search
       const redirectRes = NextResponse.redirect(redirectUrl, 301)
       if (request.nextUrl.searchParams.has('token') || request.nextUrl.searchParams.has('ct')) {

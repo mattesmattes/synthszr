@@ -59,6 +59,14 @@ export const metadata: Metadata = {
     description: 'Exploring the intersection of business, design and technology in the age of AI',
     images: ['https://www.synthszr.com/og-image-v2.jpg'],
   },
+  alternates: {
+    types: {
+      'application/rss+xml': [
+        { url: '/feed.xml', title: 'Synthszr RSS (Deutsch)' },
+        { url: '/en/feed.xml', title: 'Synthszr RSS (English)' },
+      ],
+    },
+  },
 }
 
 // Site-weite Organization-Entity — Grundlage für Publisher-Verknüpfung in

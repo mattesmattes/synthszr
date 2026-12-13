@@ -88,6 +88,12 @@ export default async function MomentumMapPosterPage({ params }: PageProps) {
             <ArrowLeft className="h-3.5 w-3.5" />
             {de ? 'Zurück zu Synthszr Charts' : 'Back to Synthszr Charts'}
           </Link>
+          <Link
+            href={`/${lang}/rankings/reports`}
+            className="font-mono text-xs text-muted-foreground hover:text-foreground underline"
+          >
+            {de ? 'Monatsreports-Archiv →' : 'Monthly Reports Archive →'}
+          </Link>
         </div>
 
         <MomentumMapViewer data={data} locale={lang} />

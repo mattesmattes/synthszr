@@ -33,7 +33,10 @@ function displayName(key: string): string {
  *   - data: null      → börsennotiert, aber noch nicht generiert (Block generiert on-view)
  *   - data: Result    → börsennotiert + gecacht (server-gerendert, SEO-fähig)
  */
-export async function getVendorStockSynthszr(vendor: string): Promise<VendorStock | null> {
+export async function getVendorStockSynthszr(
+  vendor: string,
+  locale: string = 'en',
+): Promise<VendorStock | null> {
   const key = vendor?.trim().toLowerCase()
   if (!key || key === 'unknown' || !(key in COMPANY_TICKERS)) return null
 
@@ -43,14 +46,16 @@ export async function getVendorStockSynthszr(vendor: string): Promise<VendorStoc
   // aber als stale markieren → der Client generiert on-view neu und tauscht aus.
   const { data: cached } = await supabase
     .from('stock_synthszr_cache')
-    .select('company, data, created_at, expires_at')
+    .select('company, data, data_de, created_at, expires_at')
     .ilike('company', key)
     .in('currency', ['EUR', 'USD', 'GBP', 'CHF'])
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle()
 
-  const data = (cached?.data as StockSynthszrResult | undefined) ?? null
+  const enData = (cached?.data as StockSynthszrResult | undefined) ?? null
+  const deData = (cached?.data_de as StockSynthszrResult | undefined) ?? null
+  const data = locale === 'de' && deData?.executive_summary ? deData : enData
   const expiresAt = cached?.expires_at as string | undefined
   const stale = !data || !expiresAt || new Date(expiresAt).getTime() < Date.now()
 

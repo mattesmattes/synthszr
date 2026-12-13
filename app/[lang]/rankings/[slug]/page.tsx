@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import ReactDOM from 'react-dom'
-import { notFound } from 'next/navigation'
+import { notFound, permanentRedirect } from 'next/navigation'
 import { getProductDetail } from '@/lib/rankings/product-detail'
+import { resolveSlugRedirect } from '@/lib/seo/slug-redirects'
 import { Suspense } from 'react'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import type { LanguageCode } from '@/lib/types'
@@ -21,6 +22,7 @@ import type { Metadata } from 'next'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
 import { LOCALE_STRINGS } from '@/lib/i18n/config'
 import { SITE_URL, safeJsonLd } from '@/lib/seo/site'
+import { isIndexableRankingProduct, buildProductSeoMeta } from '@/lib/rankings/seo'
 import { canonicalVendor, vendorDisplayName } from '@/lib/rankings/vendor-canonical'
 import { getCompanyHref } from '@/lib/stock-synthszr/slug'
 
@@ -64,21 +66,39 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!p) return { title: 'Produkt nicht gefunden | Synthszr Charts', robots: { index: false, follow: false } }
 
   const vendorName = vendorDisplayName(p.vendor) // Kanon-Firmenname (aws → „Amazon"), konsistent zum Seiten-Body
-  const description = locale === 'de'
-    ? `${p.canonicalName} (${vendorName}): Momentum-Score, Belege und Erwähnungen aus der Tech-Berichterstattung — täglich aktualisiert in den Synthszr Charts.`
-    : `${p.canonicalName} (${vendorName}): momentum score, evidence and mentions from tech coverage — updated daily in the Synthszr Charts.`
+  const { title, description } = buildProductSeoMeta(
+    {
+      canonicalName: p.canonicalName,
+      vendorName,
+      score: p.score,
+      mentionCount: p.mentionCount,
+      description: p.description,
+      categoryName: p.category?.name ?? null,
+      features: p.features,
+    },
+    locale,
+  )
+  const indexable = isIndexableRankingProduct({
+    slug: p.slug,
+    mentionCount: p.mentionCount,
+    featuresCount: p.features.length,
+    hasDescription: Boolean(p.description),
+  })
 
-  return generateLocalizedMetadata({
-    title: locale === 'de'
-      ? `${p.canonicalName} — AI-Produkt-Ranking | Synthszr Charts`
-      : `${p.canonicalName} — AI Product Ranking | Synthszr Charts`,
+  const meta = generateLocalizedMetadata({
+    title,
     description,
     path: `/rankings/${slug}`,
     locale,
     // Produkt-Content existiert nur de/en — cs/fr/nds zeigen EN-Fallback und
     // gehören nicht in den hreflang-Cluster (sonst Thin-Duplicate-Signale).
     availableLocales: ['de', 'en'],
+    noIndex: !indexable,
   })
+
+  return indexable
+    ? meta
+    : { ...meta, robots: { index: false, follow: true } }
 }
 
 export default async function ProductDetailPage({ params }: PageProps) {
@@ -89,13 +109,22 @@ export default async function ProductDetailPage({ params }: PageProps) {
 
   const { lang, slug } = await params
   const p = await getProductDetail(slug, lang)
-  if (!p) notFound()
+  if (!p) {
+    const redirectTo = await resolveSlugRedirect('ranking', slug)
+    if (redirectTo && redirectTo !== slug) {
+      permanentRedirect(`/${lang}/rankings/${redirectTo}`)
+    }
+    notFound()
+  }
   const companyVendor = canonicalVendor(p.vendor)          // aws/amazon-web-services → amazon
   const companyName = vendorDisplayName(p.vendor)          // → „Amazon"
   // Börsennotierte (Ticker) → Stock-Synthszr hat Vorrang; Premarket (glitch.green) NUR
   // für nicht-börsennotierte (private) Vendors. Umgekehrt matchte die glitch-Volltext-
   // suche kurze Namen falsch (z.B. 'meta' → 'KoBold Metals') und verfälschte die Firma.
-  const [translations, vendorStock] = await Promise.all([getTranslations(lang as LanguageCode), getVendorStockSynthszr(companyVendor)])
+  const [translations, vendorStock] = await Promise.all([
+    getTranslations(lang as LanguageCode),
+    getVendorStockSynthszr(companyVendor, lang),
+  ])
   const vendorSyn = vendorStock ? null : await getVendorSynthesis(companyVendor)
   const t = (key: string) => translations[key] ?? key
 
@@ -233,6 +262,7 @@ export default async function ProductDetailPage({ params }: PageProps) {
           categorySlug={p.category.slug}
           categoryName={translations[`rankings.cat.${p.category.slug}`] ?? p.category.name}
           excludeSlug={p.slug}
+          currentName={p.canonicalName}
           heading={t('rankings.related')}
         />
       )}

@@ -36,10 +36,17 @@ async function runMonthlyPosterGeneration() {
     : initial
 
   const { archiveKey } = await saveMomentumMapSnapshot(finalData)
+  const ym = archiveKey.replace(/^momentum_map_snapshot:/, '')
 
-  // 4. Revalidate public poster pages
+  // 4. Revalidate public poster and monthly report pages
   for (const locale of ['en', 'de', 'fr', 'cs', 'nds']) {
     revalidatePath(`/${locale}/rankings/poster`)
+  }
+  for (const locale of ['en', 'de']) {
+    revalidatePath(`/${locale}/rankings/reports`)
+    if (/^\d{4}-\d{2}$/.test(ym)) {
+      revalidatePath(`/${locale}/rankings/reports/${ym}`)
+    }
   }
 
   console.log(

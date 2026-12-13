@@ -30,6 +30,7 @@ import { decidePair, mergeAliases, type DedupeDecision, type DedupeRow } from '@
 import { linkPostContent } from '@/lib/glossary/backfill'
 import { getMatcherTerms, getChartProductNames, buildReservedNames } from '@/lib/glossary/terms'
 import { safeParseJSON } from '@/lib/utils/safe-json'
+import { upsertSlugRedirects } from '@/lib/seo/slug-redirects'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -37,6 +38,7 @@ export interface SlugRow {
   id: string
   slug: string
   canonical_name: string
+  aliases?: string[] | null
   created_at: string
 }
 
@@ -63,7 +65,7 @@ async function loadPublishedSlugs(supabase: AdminClient): Promise<SlugRow[]> {
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await supabase
       .from('glossary_terms')
-      .select('id, slug, canonical_name, created_at')
+      .select('id, slug, canonical_name, aliases, created_at')
       .eq('status', 'published')
       .order('slug')
       .range(offset, offset + 999)
@@ -122,6 +124,41 @@ export function buildClusters(published: SlugRow[]): SlugRow[][] {
   for (const g of [...bySlugKey.values(), ...byNameKey.values()]) {
     if (g.length < 2) continue
     for (let i = 1; i < g.length; i++) union(g[0].slug, g[i].slug)
+  }
+
+  // Wechselseitige Alias<->Canonical-Name-Duplikate (z. B. "riemann-hypothese"
+  // <-> "riemannsche-vermutung"): strikt bidirektional, damit Oberbegriffe
+  // oder einseitige Verweise niemals versehentlich gemergt werden.
+  const aliasSetBySlug = new Map<string, Set<string>>()
+  const rowsByNormalizedName = new Map<string, SlugRow[]>()
+  for (const row of published) {
+    const normName = normalizeName(row.canonical_name)
+    if (normName.length >= 3) {
+      ;(rowsByNormalizedName.get(normName) ?? rowsByNormalizedName.set(normName, []).get(normName)!).push(row)
+    }
+    const aliasSet = new Set(
+      (row.aliases ?? [])
+        .map((a) => normalizeName(String(a)))
+        .filter((a) => a.length >= 3),
+    )
+    if (aliasSet.size > 0) aliasSetBySlug.set(row.slug, aliasSet)
+  }
+  for (const rowA of published) {
+    const aliasesA = aliasSetBySlug.get(rowA.slug)
+    if (!aliasesA) continue
+    const normA = normalizeName(rowA.canonical_name)
+    if (normA.length < 3) continue
+    for (const aliasInA of aliasesA) {
+      const candidatesB = rowsByNormalizedName.get(aliasInA)
+      if (!candidatesB) continue
+      for (const rowB of candidatesB) {
+        if (rowB.slug === rowA.slug) continue
+        const aliasesB = aliasSetBySlug.get(rowB.slug)
+        if (aliasesB?.has(normA)) {
+          union(rowA.slug, rowB.slug)
+        }
+      }
+    }
   }
 
   const clusters = new Map<string, SlugRow[]>()
@@ -222,6 +259,22 @@ export async function runGlossaryDedupe(
 
       d.winner.aliases = mergedAliases
       result.hiddenSlugs.push(loser.slug)
+    }
+  }
+  const redirectEntries = decisions.flatMap((d) =>
+    d.losers
+      .filter((l) => result.hiddenSlugs.includes(l.slug))
+      .map((l) => ({
+        entityType: 'glossary' as const,
+        fromSlug: l.slug,
+        toSlug: d.winner.slug,
+      })),
+  )
+  if (redirectEntries.length > 0) {
+    try {
+      await upsertSlugRedirects(supabase, redirectEntries)
+    } catch (err) {
+      errors.push(`Slug-Redirects nicht speicherbar: ${err instanceof Error ? err.message : 'unbekannt'}`)
     }
   }
   result.applied = true

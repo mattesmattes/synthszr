@@ -44,7 +44,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const resolved = resolveStockParam(ticker)
   if (!resolved) return { title: 'Not found' }
 
-  const stock = await getVendorStockSynthszr(resolved.company)
+  const stock = await getVendorStockSynthszr(resolved.company, locale)
   const name = stock?.company ?? resolved.company
   const identifiers = getStockIdentifiers(resolved.symbol, resolved.exchange)
 
@@ -77,7 +77,7 @@ export default async function StockPage({ params }: PageProps) {
     permanentRedirect(`/${lang}${getCanonicalStockPath(resolved)}`)
   }
 
-  const stock = await getVendorStockSynthszr(resolved.company)
+  const stock = await getVendorStockSynthszr(resolved.company, locale)
   if (!stock) notFound()
 
   const translations = await getTranslations(locale)

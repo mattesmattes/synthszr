@@ -5,7 +5,13 @@ import { getGlossaryTerm } from '@/lib/glossary/detail'
 import { getPublishedTermListShared } from '@/lib/glossary/terms'
 import { getCategoryCappedProductsShared, getActiveCategories } from '@/lib/rankings/leaderboard'
 import { getProductDetail } from '@/lib/rankings/product-detail'
-import { buildMomentumMapData, loadLatestMomentumMapSnapshot } from '@/lib/rankings/momentum-map'
+import {
+  buildMomentumMapData,
+  loadLatestMomentumMapSnapshot,
+  loadMomentumMapSnapshotByMonth,
+  listMomentumMapArchives,
+} from '@/lib/rankings/momentum-map'
+import { parseComparisonParam, canonicalComparisonSlug, canonDim } from '@/lib/rankings/comparisons'
 import { getVendorSynthesis } from '@/lib/rankings/vendor-synthesis'
 import { getVendorStockSynthszr } from '@/lib/rankings/vendor-stock-synthesis'
 import { toDisplayScore } from '@/lib/rankings/score'
@@ -353,13 +359,98 @@ async function renderMomentumPoster(locale: string, t: Record<string, string>): 
   return md(lines.join('\n'), 200, canonicalUrl)
 }
 
+async function renderComparison(locale: string, pair: string, t: Record<string, string>): Promise<NextResponse> {
+  const parsed = parseComparisonParam(pair)
+  if (!parsed) return notFoundMarkdown(locale, t)
+  const canonicalPair = canonicalComparisonSlug(parsed.slugA, parsed.slugB)
+  const [a, b] = await Promise.all([
+    getProductDetail(parsed.slugA, locale),
+    getProductDetail(parsed.slugB, locale),
+  ])
+  if (!a || !b) return notFoundMarkdown(locale, t)
+
+  const seoLocale = locale === 'en' ? 'en' : 'de'
+  const canonicalUrl = `${SITE_URL}/${seoLocale}/rankings/vs/${canonicalPair}`
+  const dims: string[] = []
+  for (const p of [a, b]) {
+    for (const f of p.features) {
+      const d = canonDim(f.dimension)
+      if (!dims.includes(d)) dims.push(d)
+    }
+  }
+
+  const lines: string[] = [
+    `# ${a.canonicalName} vs. ${b.canonicalName}`,
+    '',
+    `- **${a.canonicalName}** (${a.vendor}): Score ${a.score ?? '—'}/100, ${a.mentionCount} mentions — ${SITE_URL}/${seoLocale}/rankings/${a.slug}`,
+    `- **${b.canonicalName}** (${b.vendor}): Score ${b.score ?? '—'}/100, ${b.mentionCount} mentions — ${SITE_URL}/${seoLocale}/rankings/${b.slug}`,
+    '',
+    `| Metric / Feature | ${a.canonicalName} | ${b.canonicalName} |`,
+    '|---|---|---|',
+    `| Momentum Score | ${a.score ?? '—'} | ${b.score ?? '—'} |`,
+    `| Mentions | ${a.mentionCount} | ${b.mentionCount} |`,
+    `| Vendor | ${a.vendor} | ${b.vendor} |`,
+  ]
+  for (const d of dims) {
+    const fa = a.features.find((x) => canonDim(x.dimension) === d)?.value ?? '—'
+    const fb = b.features.find((x) => canonDim(x.dimension) === d)?.value ?? '—'
+    lines.push(`| ${d} | ${fa} | ${fb} |`)
+  }
+  lines.push('', footer(locale, t))
+  return md(lines.join('\n'), 200, canonicalUrl)
+}
+
+async function renderReportsIndex(locale: string, t: Record<string, string>): Promise<NextResponse> {
+  const archives = await listMomentumMapArchives()
+  const seoLocale = locale === 'en' ? 'en' : 'de'
+  const canonicalUrl = `${SITE_URL}/${seoLocale}/rankings/reports`
+  const lines: string[] = [
+    '# Synthszr AI Momentum Reports — Monthly Archive',
+    '',
+    ...archives.map(
+      (a) =>
+        `- [${a.issueCode} · ${a.monthLabel}](${SITE_URL}/${seoLocale}/rankings/reports/${a.month}) (${a.windowLabel}, ${a.totalMentions90d} mentions)`,
+    ),
+    '',
+    footer(locale, t),
+  ]
+  return md(lines.join('\n'), 200, canonicalUrl)
+}
+
+async function renderMonthlyReport(locale: string, month: string, t: Record<string, string>): Promise<NextResponse> {
+  const data = await loadMomentumMapSnapshotByMonth(month)
+  if (!data) return notFoundMarkdown(locale, t)
+  const seoLocale = locale === 'en' ? 'en' : 'de'
+  const canonicalUrl = `${SITE_URL}/${seoLocale}/rankings/reports/${month}`
+  const summary =
+    seoLocale === 'de'
+      ? data.monthlyReport.editorialSummary?.de ?? data.monthlyReport.editorialSummary?.en
+      : data.monthlyReport.editorialSummary?.en ?? data.monthlyReport.editorialSummary?.de
+
+  const lines: string[] = [
+    `# Synthszr AI Momentum Report — ${data.monthLabel} (${data.issueCode})`,
+    '',
+    `${data.windowLabel} · ${data.totalMentions90d} mentions across ${data.totalTrackedProducts} tracked AI products`,
+    '',
+    ...(summary ? [summary, ''] : []),
+    '## Top 12 Products',
+    '',
+    ...data.heroTop12.map(
+      (h) => `- #${h.rank} [${h.name}](${SITE_URL}/${seoLocale}/rankings/${h.slug}) (${h.vendor} · ${h.categoryName}) — Score ${h.score}`,
+    ),
+    '',
+    footer(locale, t),
+  ]
+  return md(lines.join('\n'), 200, canonicalUrl)
+}
+
 async function renderStocksIndex(locale: string, t: Record<string, string>): Promise<NextResponse> {
   const seoLocale = locale === 'en' ? 'en' : 'de'
   const canonicalUrl = `${SITE_URL}/${seoLocale}/stocks`
   const supabase = createAdminClient()
   const { data: rows } = await supabase
     .from('stock_synthszr_cache')
-    .select('company, created_at, data')
+    .select('company, created_at, data, data_de')
     .in('currency', ['EUR', 'USD', 'GBP', 'CHF'])
     .order('created_at', { ascending: false })
     .limit(1000)
@@ -368,7 +459,9 @@ async function renderStocksIndex(locale: string, t: Record<string, string>): Pro
   for (const r of rows ?? []) {
     const k = (r.company as string | null)?.toLowerCase()
     if (!k || latest.has(k)) continue
-    const d = r.data as StockSynthszrResult | null
+    const dEn = r.data as StockSynthszrResult | null
+    const dDe = r.data_de as StockSynthszrResult | null
+    const d = seoLocale === 'de' && dDe?.final_recommendation ? dDe : dEn
     latest.set(k, {
       rating: d?.final_recommendation?.rating ?? '—',
       rationale: (d?.final_recommendation?.rationale ?? '').replace(/\s+/g, ' ').slice(0, 140),
@@ -396,7 +489,7 @@ async function renderStockDetail(locale: string, rawTicker: string, t: Record<st
   const resolved = resolveStockParam(rawTicker)
   if (!resolved) return notFoundMarkdown(locale, t)
 
-  const stock = await getVendorStockSynthszr(resolved.company)
+  const stock = await getVendorStockSynthszr(resolved.company, locale)
   if (!stock) return notFoundMarkdown(locale, t)
 
   const seoLocale = locale === 'en' ? 'en' : 'de'
@@ -557,6 +650,9 @@ export async function GET(_request: Request, { params }: RouteParams) {
   if (segments[0] === 'glossary' && segments.length === 2) return renderGlossaryTerm(locale, segments[1], t)
   if (segments[0] === 'rankings' && segments.length === 1) return renderRankings(locale, t)
   if (segments[0] === 'rankings' && segments.length === 2 && segments[1] === 'poster') return renderMomentumPoster(locale, t)
+  if (segments[0] === 'rankings' && segments.length === 2 && segments[1] === 'reports') return renderReportsIndex(locale, t)
+  if (segments[0] === 'rankings' && segments.length === 3 && segments[1] === 'reports') return renderMonthlyReport(locale, segments[2], t)
+  if (segments[0] === 'rankings' && segments.length === 3 && segments[1] === 'vs') return renderComparison(locale, segments[2], t)
   if (segments[0] === 'rankings' && segments.length === 2) return renderRankingProduct(locale, segments[1], t)
   if (segments[0] === 'stocks' && segments.length === 1) return renderStocksIndex(locale, t)
   if (segments[0] === 'stocks' && segments.length === 2) return renderStockDetail(locale, segments[1], t)

@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import type { LanguageCode } from '@/lib/types'
 import type { ActiveLanguage } from '@/lib/i18n/active-languages'
-import { removeLocaleFromPathname } from '@/lib/i18n/config'
+import { isDeEnOnlyPath, removeLocaleFromPathname } from '@/lib/i18n/config'
 
 interface LanguageSwitcherClientProps {
   currentLocale: LanguageCode
@@ -36,7 +36,11 @@ export function LanguageSwitcherClient({ currentLocale, languages }: LanguageSwi
             </span>
           ) : (
             <Link
-              href={`/${lang.code}${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`}
+              href={
+                isDeEnOnlyPath(pathWithoutLocale) && lang.code !== 'de' && lang.code !== 'en'
+                  ? `/${lang.code}`
+                  : `/${lang.code}${pathWithoutLocale === '/' ? '' : pathWithoutLocale}`
+              }
               className="text-muted-foreground hover:text-foreground transition-colors"
             >
               {lang.code.toUpperCase()}
