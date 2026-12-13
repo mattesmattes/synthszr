@@ -1168,7 +1168,7 @@ export async function generateGlossaryIllustration(
   termName: string,
   summary: string
 ): Promise<{ success: boolean; imageBase64?: string; error?: string }> {
-  const raw = await generateRawImage(buildGlossaryImagePrompt(termName, summary))
+  const raw = await generateRawImage(buildGlossaryImagePrompt(termName, summary), { fast: true })
   if (!raw.success || !raw.imageBase64) return { success: false, error: raw.error }
   return generateAndProcessImage(termName, {
     enableDithering: true,
