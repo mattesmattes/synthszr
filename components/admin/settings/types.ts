@@ -21,6 +21,7 @@ export interface ApiKeyTestResults {
 export interface GmailStatus {
   connected: boolean
   email: string | null
+  expectedEmail?: string
   messagesTotal?: number
   error?: string
 }

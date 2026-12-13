@@ -1,4 +1,5 @@
 import { GmailClient } from '@/lib/gmail/client'
+import { getRequiredGmailAccount, isAllowedGmailAccount } from '@/lib/gmail/oauth'
 import { parseNewsletterHtml } from '@/lib/email/parser'
 import { extractArticleContent, isArticleTooOld, isLikelyArticleUrl, isNonArticleLinkText, extractViaMarkdownNew, decodeTrackingUrl } from '@/lib/scraper/article-extractor'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -202,12 +203,20 @@ export async function runNewsletterFetch(options?: {
     console.log('[Newsletter Fetch] Getting Gmail tokens...')
     const { data: tokenData, error: tokenError } = await supabase
       .from('gmail_tokens')
-      .select('refresh_token')
+      .select('email, refresh_token')
       .limit(1)
       .single()
 
     if (tokenError || !tokenData?.refresh_token) {
       send({ type: 'error', phase: 'fetching', item: { title: 'Gmail nicht verbunden', status: 'error' } })
+      return { success: false, newsletters: 0, articles: 0, emailNotes: 0, errors: 1, totalCharacters: 0 }
+    }
+
+    const expectedAccount = getRequiredGmailAccount()
+    if (tokenData.email && !isAllowedGmailAccount(tokenData.email)) {
+      const msg = `Falsches Gmail-Konto verbunden (${tokenData.email}) — erwartet wird ${expectedAccount}`
+      console.error(`[Newsletter Fetch] ${msg}`)
+      send({ type: 'error', phase: 'fetching', item: { title: msg, status: 'error' } })
       return { success: false, newsletters: 0, articles: 0, emailNotes: 0, errors: 1, totalCharacters: 0 }
     }
 
@@ -233,7 +242,13 @@ export async function runNewsletterFetch(options?: {
     // altem Material los. Nur die Meldung loggen: das Fehlerobjekt von gaxios
     // enthaelt den Refresh-Token im Klartext.
     try {
-      await gmailClient.getProfile()
+      const profile = await gmailClient.getProfile()
+      if (!isAllowedGmailAccount(profile.email)) {
+        const msg = `Falsches Gmail-Konto verbunden (${profile.email}) — erwartet wird ${expectedAccount}`
+        console.error(`[Newsletter Fetch] ${msg}`)
+        send({ type: 'error', phase: 'fetching', item: { title: msg, status: 'error' } })
+        return { success: false, newsletters: 0, articles: 0, emailNotes: 0, errors: 1, totalCharacters: 0 }
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       console.error(`[Newsletter Fetch] Gmail-Zugriff fehlgeschlagen: ${reason}`)

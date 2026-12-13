@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
-import { getTokensFromCode, GMAIL_OAUTH_STATE_COOKIE } from '@/lib/gmail/oauth'
+import {
+  getTokensFromCode,
+  GMAIL_OAUTH_STATE_COOKIE,
+  getRequiredGmailAccount,
+  isAllowedGmailAccount,
+} from '@/lib/gmail/oauth'
 import { GmailClient } from '@/lib/gmail/client'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
@@ -61,6 +66,15 @@ export async function GET(request: NextRequest) {
     // Test the connection by getting user profile
     const gmailClient = new GmailClient(tokens.refresh_token)
     const profile = await gmailClient.getProfile()
+
+    if (!isAllowedGmailAccount(profile.email)) {
+      console.warn(
+        `[Gmail OAuth] Rejected account ${profile.email || 'unknown'} — expected ${getRequiredGmailAccount()}`,
+      )
+      return NextResponse.redirect(
+        new URL('/admin/settings?error=wrong_account', request.url),
+      )
+    }
 
     // Store tokens in database
     // gmail_tokens ist RLS-gesperrt → service_role statt anon

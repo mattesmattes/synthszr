@@ -25,7 +25,7 @@ export function ConnectionsTab({ loading, gmailStatus, onConnectGmail }: Connect
             Gmail-Verbindung
           </CardTitle>
           <CardDescription>
-            Status der Gmail API Verbindung
+            Status der Gmail API Verbindung (erwartetes Postfach: {gmailStatus?.expectedEmail ?? 'synthszrinbox@gmail.com'})
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -53,15 +53,21 @@ export function ConnectionsTab({ loading, gmailStatus, onConnectGmail }: Connect
                 <>
                   <div className="flex items-center gap-2">
                     <XCircle className="h-4 w-4 text-orange-500" />
-                    <p className="text-sm font-medium text-orange-600">Token abgelaufen</p>
+                    <p className="text-sm font-medium text-orange-600">
+                      {gmailStatus.error.includes('Falsches Konto') ? 'Falsches Konto verbunden' : 'Token abgelaufen'}
+                    </p>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    {gmailStatus.email && `${gmailStatus.email} - `}
-                    Bitte neu verbinden um fortzufahren
+                    {gmailStatus.email && `${gmailStatus.email} — `}
+                    {gmailStatus.error.includes('Falsches Konto')
+                      ? gmailStatus.error
+                      : 'Bitte neu verbinden um fortzufahren'}
                   </p>
-                  <p className="text-xs text-orange-600 mt-1">
-                    Hinweis: Bei Google Cloud Apps im &quot;Testing&quot;-Modus läuft der Token nach 7 Tagen ab.
-                  </p>
+                  {!gmailStatus.error.includes('Falsches Konto') && (
+                    <p className="text-xs text-orange-600 mt-1">
+                      Hinweis: Bei Google Cloud Apps im &quot;Testing&quot;-Modus läuft der Token nach 7 Tagen ab.
+                    </p>
+                  )}
                 </>
               ) : (
                 <>
@@ -70,7 +76,7 @@ export function ConnectionsTab({ loading, gmailStatus, onConnectGmail }: Connect
                     <p className="text-sm font-medium">Nicht verbunden</p>
                   </div>
                   <p className="text-sm text-muted-foreground">
-                    Verbinde Gmail, um Newsletter automatisch zu sammeln
+                    Verbinde {gmailStatus?.expectedEmail ?? 'synthszrinbox@gmail.com'}, um Newsletter automatisch zu sammeln
                   </p>
                 </>
               )}

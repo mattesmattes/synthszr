@@ -301,6 +301,8 @@ export default function SettingsPage() {
           <XCircle className="h-4 w-4 text-red-600" />
           <AlertDescription className="text-red-700 dark:text-red-300">
             {error === 'oauth_denied' && 'Die Gmail-Autorisierung wurde abgelehnt.'}
+            {error === 'wrong_account' && 'Falsches Google-Konto ausgewählt. Bitte ausschließlich mit synthszrinbox@gmail.com verbinden.'}
+            {error === 'invalid_state' && 'OAuth-Status abgelaufen oder ungültig. Bitte erneut verbinden.'}
             {error === 'no_code' && 'Kein Autorisierungscode erhalten.'}
             {error === 'no_refresh_token' && 'Kein Refresh-Token erhalten. Bitte erneut verbinden.'}
             {error === 'db_error' && 'Fehler beim Speichern der Verbindung.'}

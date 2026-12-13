@@ -8,6 +8,19 @@ const SCOPES = [
 // CSRF-Schutz: state-Cookie-Name für den Gmail-OAuth-Flow (authorize → callback)
 export const GMAIL_OAUTH_STATE_COOKIE = 'gmail_oauth_state'
 
+export const DEFAULT_GMAIL_NEWSLETTER_ACCOUNT = 'synthszrinbox@gmail.com'
+
+export function getRequiredGmailAccount(): string {
+  return (process.env.GMAIL_NEWSLETTER_ACCOUNT || DEFAULT_GMAIL_NEWSLETTER_ACCOUNT)
+    .trim()
+    .toLowerCase()
+}
+
+export function isAllowedGmailAccount(email: string | null | undefined): boolean {
+  if (!email) return false
+  return email.trim().toLowerCase() === getRequiredGmailAccount()
+}
+
 const REDACTED = '<<redacted>>'
 // refresh_token, access_token, id_token, client_secret, assertion, code, …
 const SENSITIVE_KEY = /token|secret|assertion|^code$|password|^authorization$|^cookie$/i
@@ -86,7 +99,8 @@ export function getAuthUrl(state: string): string {
   return oauth2Client.generateAuthUrl({
     access_type: 'offline',
     scope: SCOPES,
-    prompt: 'consent', // Force consent to get refresh token
+    prompt: 'select_account consent', // Force account picker + consent so only target inbox is chosen
+    login_hint: getRequiredGmailAccount(),
     state,
   })
 }
