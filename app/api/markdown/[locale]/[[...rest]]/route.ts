@@ -5,6 +5,7 @@ import { getGlossaryTerm } from '@/lib/glossary/detail'
 import { getPublishedTermListShared } from '@/lib/glossary/terms'
 import { getCategoryCappedProductsShared, getActiveCategories } from '@/lib/rankings/leaderboard'
 import { getProductDetail } from '@/lib/rankings/product-detail'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 import {
   buildMomentumMapData,
   loadLatestMomentumMapSnapshot,
@@ -324,7 +325,8 @@ async function renderRankingProduct(locale: string, slug: string, t: Record<stri
     lines.push('## Recent Mentions', '')
     for (const m of p.mentions.slice(0, 10)) {
       const label = m.sourceTitle || m.sourceMedium || m.mentionDate || 'Source'
-      const link = m.sourceUrl ? `[${label}](${m.sourceUrl})` : label
+      const safeUrl = sanitizeUrl(m.sourceUrl)
+      const link = safeUrl ? `[${label}](${safeUrl})` : label
       lines.push(`- ${m.mentionDate ?? ''} ${link}${m.excerpt ? `: ${m.excerpt}` : ''}`.trim())
     }
     lines.push('')

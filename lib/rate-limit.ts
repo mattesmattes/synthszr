@@ -50,15 +50,68 @@ export interface RateLimitResult {
   limit: number
 }
 
+export interface RateLimitOptions {
+  /** If true in production, fail closed when Upstash throws instead of allowing bypass */
+  failClosedOnError?: boolean
+  /** Bounded in-memory fallback limit when Upstash throws (used unless failClosedOnError triggers) */
+  fallbackLimit?: number
+  /** Bounded in-memory fallback window in ms (default: 60s) */
+  fallbackWindowMs?: number
+}
+
+const MAX_FALLBACK_KEYS = 5000
+const fallbackBuckets = new Map<string, { count: number; reset: number }>()
+
+export function _resetFallbackRateLimitStore(): void {
+  fallbackBuckets.clear()
+}
+
+function checkFallbackRateLimit(
+  identifier: string,
+  limit: number = 10,
+  windowMs: number = 60_000,
+): RateLimitResult {
+  const now = Date.now()
+  const existing = fallbackBuckets.get(identifier)
+  if (!existing || existing.reset <= now) {
+    if (!existing && fallbackBuckets.size >= MAX_FALLBACK_KEYS) {
+      // Evict expired entries first, then oldest entry if still full
+      for (const [k, v] of fallbackBuckets) {
+        if (v.reset <= now) fallbackBuckets.delete(k)
+        if (fallbackBuckets.size < MAX_FALLBACK_KEYS) break
+      }
+      if (fallbackBuckets.size >= MAX_FALLBACK_KEYS) {
+        const oldestKey = fallbackBuckets.keys().next().value
+        if (oldestKey !== undefined) fallbackBuckets.delete(oldestKey)
+      }
+    }
+    const reset = now + windowMs
+    fallbackBuckets.set(identifier, { count: 1, reset })
+    return { success: true, remaining: Math.max(0, limit - 1), reset, limit }
+  }
+
+  existing.count += 1
+  if (existing.count > limit) {
+    return { success: false, remaining: 0, reset: existing.reset, limit }
+  }
+  return {
+    success: true,
+    remaining: Math.max(0, limit - existing.count),
+    reset: existing.reset,
+    limit,
+  }
+}
+
 /**
  * Check rate limit for a request
  * @param identifier - Unique identifier (e.g., IP address, user ID)
- * @param limit - Optional: requests per window (default: 10)
- * @param window - Optional: window duration (default: '1 m')
+ * @param customLimiter - Optional custom Upstash Ratelimit instance
+ * @param options - Optional fail-closed / fallback configuration
  */
 export async function checkRateLimit(
   identifier: string,
-  customLimiter?: Ratelimit
+  customLimiter?: Ratelimit,
+  options?: RateLimitOptions,
 ): Promise<RateLimitResult> {
   const limiter = customLimiter || getRateLimiter()
 
@@ -83,26 +136,46 @@ export async function checkRateLimit(
       limit: result.limit,
     }
   } catch (error) {
-    // Upstash transient error (network, 5xx). Fail-open so a Redis outage
-    // doesn't take the site down — logged for alerting.
-    console.error('[rate-limit] Upstash error, failing open:', error)
-    return { success: true, remaining: 0, reset: Date.now() + 60000, limit: 0 }
+    console.error('[rate-limit] Upstash error:', error)
+    if (options?.failClosedOnError) {
+      return { success: false, remaining: 0, reset: Date.now() + 60000, limit: 0 }
+    }
+    return checkFallbackRateLimit(
+      identifier,
+      options?.fallbackLimit ?? 10,
+      options?.fallbackWindowMs ?? 60_000,
+    )
   }
 }
 
 /**
- * Get client IP from request headers
+ * Get client IP from request headers.
+ * Precedence:
+ * 1. `x-vercel-forwarded-for` (set authoritatively by Vercel Edge from client socket)
+ * 2. `x-real-ip` (single trusted edge peer header)
+ * 3. `x-forwarded-for` rightmost non-empty hop (resists leftmost header spoofing)
  */
 export function getClientIPFromHeaders(headerSource: Pick<Headers, 'get'>): string {
-  const forwarded = headerSource.get('x-forwarded-for')
-  const realIP = headerSource.get('x-real-ip')
-
-  if (forwarded) {
-    return forwarded.split(',')[0].trim()
+  const vercelForwarded = headerSource.get('x-vercel-forwarded-for')
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(',')[0]?.trim()
+    if (first) return first
   }
 
+  const realIP = headerSource.get('x-real-ip')?.trim()
   if (realIP) {
     return realIP
+  }
+
+  const forwarded = headerSource.get('x-forwarded-for')
+  if (forwarded) {
+    const hops = forwarded
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (hops.length > 0) {
+      return hops[hops.length - 1]
+    }
   }
 
   return 'anonymous'
@@ -251,6 +324,30 @@ export const rateLimiters = {
       redis: new Redis(creds),
       limiter: Ratelimit.fixedWindow(1, '10 m'),
       prefix: 'synthszr:comment-verify-cd',
+    })
+  },
+
+  // Global AI search budget: caps unauthenticated Gemini embedding + Haiku rerank invocations
+  searchAiGlobal: () => {
+    const creds = getUpstashCreds()
+    if (!creds) return null
+
+    return new Ratelimit({
+      redis: new Redis(creds),
+      limiter: Ratelimit.slidingWindow(60, '1 m'),
+      prefix: 'synthszr:search-ai-global',
+    })
+  },
+
+  // Global unauthenticated stock-synthszr generation cap on cache misses
+  stockSynthszrGlobal: () => {
+    const creds = getUpstashCreds()
+    if (!creds) return null
+
+    return new Ratelimit({
+      redis: new Redis(creds),
+      limiter: Ratelimit.slidingWindow(15, '1 h'),
+      prefix: 'synthszr:stock-synthszr-global',
     })
   },
 }

@@ -4,7 +4,7 @@ import { getStockIdentifiers } from '@/lib/data/stock-identifiers'
 import { resolveStockParam, getCanonicalStockPath, getCanonicalStockByCompany } from '@/lib/stock-synthszr/slug'
 import { getVendorStockSynthszr } from '@/lib/rankings/vendor-stock-synthesis'
 import { getVendorSynthesis } from '@/lib/rankings/vendor-synthesis'
-import { getRankedProducts } from '@/lib/rankings/leaderboard'
+import { getRankedProductsShared } from '@/lib/rankings/leaderboard'
 import { getProductDetail } from '@/lib/rankings/product-detail'
 import { namespacesForCompany } from '@/lib/rankings/vendor-canonical'
 import { getRecentPostsForCompany } from '@/lib/companies/recent-posts'
@@ -25,7 +25,7 @@ function resolvePremarketSlug(query: string): { slug: string; name: string } | n
       return { slug: slug.toLowerCase(), name }
     }
   }
-  return { slug: q.replace(/\s+/g, '-'), name: query.trim() }
+  return null
 }
 
 function resolvePublicCompanyQuery(query: string) {
@@ -84,7 +84,7 @@ export async function mcpGetCompanyProfile(args: { query: string; lang?: string 
     const namespaces = namespacesForCompany(publicStock.company)
     const [stock, allProducts, recentPosts] = await Promise.all([
       getVendorStockSynthszr(publicStock.company, seoLocale),
-      getRankedProducts({ limit: 500, minMentions: 1, includeHistory: false }),
+      getRankedProductsShared({ limit: 500, minMentions: 1, includeHistory: false }),
       getRecentPostsForCompany(supabase, publicStock.company, 5, seoLocale),
     ])
     const topProducts = allProducts
@@ -122,7 +122,7 @@ export async function mcpGetCompanyProfile(args: { query: string; lang?: string 
   const [syn, recentPosts, allProducts] = await Promise.all([
     getVendorSynthesis(premarket.slug),
     getRecentPostsForCompany(supabase, premarket.slug, 5, seoLocale),
-    getRankedProducts({ limit: 500, minMentions: 1, includeHistory: false }),
+    getRankedProductsShared({ limit: 500, minMentions: 1, includeHistory: false }),
   ])
   const namespaces = namespacesForCompany(premarket.slug)
   const topProducts = allProducts
@@ -205,7 +205,7 @@ export async function mcpGetAiRankings(args: {
   }
 
   const limit = Math.max(1, Math.min(25, Math.floor(args.limit ?? 10)))
-  const items = await getRankedProducts({
+  const items = await getRankedProductsShared({
     category: args.category?.trim() || undefined,
     limit,
     minMentions: 2,

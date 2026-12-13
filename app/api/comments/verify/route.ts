@@ -19,7 +19,9 @@ const limiter = rateLimiters.strict()
 
 export async function GET(request: NextRequest) {
   const ip = getClientIP(request)
-  const rateLimit = await checkRateLimit(`comments-verify:${ip}`, limiter ?? undefined)
+  const rateLimit = await checkRateLimit(`comments-verify:${ip}`, limiter ?? undefined, {
+    failClosedOnError: true,
+  })
   if (!rateLimit.success) return rateLimitResponse(rateLimit)
 
   const token = new URL(request.url).searchParams.get('token') ?? ''

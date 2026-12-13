@@ -21,6 +21,55 @@ export function isAllowedGmailAccount(email: string | null | undefined): boolean
   return email.trim().toLowerCase() === getRequiredGmailAccount()
 }
 
+export type AllowedGmailTokenResult =
+  | { ok: true; email: string; refreshToken: string }
+  | { ok: false; reason: 'not_connected' | 'wrong_account'; foundEmail?: string; expectedAccount: string }
+
+interface GmailTokenLookupClient {
+  from(table: 'gmail_tokens'): {
+    select(columns: string): {
+      order(column: string, opts: { ascending: boolean }): Promise<{
+        data: Array<{ id?: string; email?: string | null; refresh_token?: string | null }> | null
+        error: { message?: string } | null
+      }>
+    }
+  }
+}
+
+/**
+ * Loads the single-account-pinned Gmail refresh token from `gmail_tokens`.
+ * Fails closed when the stored row belongs to a non-allowlisted account or has no email.
+ */
+export async function loadAllowedGmailRefreshToken(
+  supabase: unknown,
+): Promise<AllowedGmailTokenResult> {
+  const expectedAccount = getRequiredGmailAccount()
+  const client = supabase as GmailTokenLookupClient
+  const { data: rows, error } = await client
+    .from('gmail_tokens')
+    .select('id, email, refresh_token')
+    .order('updated_at', { ascending: false })
+
+  if (error || !rows || rows.length === 0) {
+    return { ok: false, reason: 'not_connected', expectedAccount }
+  }
+
+  const allowed = rows.find(
+    (r) => typeof r.refresh_token === 'string' && r.refresh_token.length > 0 && isAllowedGmailAccount(r.email),
+  )
+  if (allowed && allowed.refresh_token && allowed.email) {
+    return { ok: true, email: allowed.email.trim().toLowerCase(), refreshToken: allowed.refresh_token }
+  }
+
+  const withToken = rows.find((r) => typeof r.refresh_token === 'string' && r.refresh_token.length > 0)
+  return {
+    ok: false,
+    reason: withToken ? 'wrong_account' : 'not_connected',
+    foundEmail: withToken?.email ?? undefined,
+    expectedAccount,
+  }
+}
+
 const REDACTED = '<<redacted>>'
 // refresh_token, access_token, id_token, client_secret, assertion, code, …
 const SENSITIVE_KEY = /token|secret|assertion|^code$|password|^authorization$|^cookie$/i

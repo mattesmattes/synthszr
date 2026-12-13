@@ -52,7 +52,11 @@ let openAiClient: OpenAI | null = null
 function getOpenAiClient(): OpenAI | null {
   if (!process.env.OPENAI_API_KEY) return null
   if (!openAiClient) {
-    openAiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+    openAiClient = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 45_000,
+      maxRetries: 1,
+    })
   }
   return openAiClient
 }

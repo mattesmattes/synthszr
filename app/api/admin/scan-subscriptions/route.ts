@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
 import { scanSubscriptions } from '@/lib/subscriptions/detector'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 
 export const maxDuration = 300
 
@@ -13,9 +14,13 @@ export async function POST() {
     // gmail_tokens ist RLS-gesperrt → service_role statt anon
     const supabase = createAdminClient()
 
-    const { data: tokenData } = await supabase.from('gmail_tokens').select('refresh_token').single()
-    if (!tokenData?.refresh_token) {
-      return NextResponse.json({ error: 'Gmail nicht verbunden.' }, { status: 400 })
+    const tokenResult = await loadAllowedGmailRefreshToken(supabase)
+    if (!tokenResult.ok) {
+      const msg =
+        tokenResult.reason === 'wrong_account'
+          ? `Falsches Gmail-Konto verbunden (${tokenResult.foundEmail || 'unbekannt'}) — erwartet wird ${tokenResult.expectedAccount}`
+          : 'Gmail nicht verbunden.'
+      return NextResponse.json({ error: msg }, { status: 400 })
     }
 
     // Content-Quellen-Domains für is_content_source-Markierung
@@ -28,7 +33,7 @@ export async function POST() {
       }),
     )
 
-    const detected = await scanSubscriptions(tokenData.refresh_token)
+    const detected = await scanSubscriptions(tokenResult.refreshToken)
 
     // Bestehende Overrides bewahren: ignored / manually_added / cancelled NICHT überschreiben.
     const { data: existing } = await supabase

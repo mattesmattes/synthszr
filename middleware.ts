@@ -55,7 +55,7 @@ type LocaleType = (typeof ALL_LOCALES)[number]
 const DEFAULT_LOCALE: LocaleType = 'de'
 
 // Routes that require authentication
-const protectedRoutes = ['/admin', '/api/admin']
+const protectedRoutes = ['/admin', '/api/admin', '/docs']
 
 // Routes that should redirect to admin if already logged in
 const authRoutes = ['/login']

@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { redirect } from 'next/navigation'
+import { getSession } from '@/lib/auth/session'
 import {
   Shield, AlertTriangle, Lock, Globe, Server, Database,
   Mic, Brain, Radio, Music, Newspaper, BookOpen, Languages, TrendingUp,
@@ -11,7 +13,12 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-export default function ArchitecturePage() {
+export default async function ArchitecturePage() {
+  const session = await getSession()
+  if (!session) {
+    redirect('/login?redirect=/docs/architecture')
+  }
+
   return (
     <div className="dark bg-background text-foreground min-h-screen -m-8 md:-m-12">
     <div className="p-8 md:p-12 max-w-5xl mx-auto">

@@ -286,7 +286,8 @@ export interface ExtractionResult {
  * `archived` bleibt aussen vor — verworfene Artikel sollen das Lexikon nicht
  * mit Begriffen füllen, die nie jemand liest.
  */
-const CRAWLED_POST_STATES = ['published', 'draft']
+export const CRAWLED_POST_STATES = ['published'] as const
+const ILLUSTRATION_TERM_STATES = ['published', 'draft'] as const
 
 export async function extractCandidates(
   supabase: AdminClient,
@@ -383,10 +384,14 @@ export async function extractCandidates(
     // womöglich schon bewertet, die soll ein Nachlauf nicht hinter seinem Rücken
     // umsortieren.
     const neueNamen = found.map((n) => n.trim()).filter((n) => n && slugify(n) && !(n in candidates))
-    const { keep } = neueNamen.length > 0
+    const filterRes = neueNamen.length > 0
       ? await filterCandidates(neueNamen)
-      : { keep: [] as string[] }
-    const erlaubt = new Set(keep)
+      : { keep: [] as string[], rejected: [] as Array<{ name: string; reason: string }>, filterFailed: false }
+    if (neueNamen.length > 0 && filterRes.filterFailed) {
+      console.warn(`[GlossaryCrawl] filterCandidates failed for post ${post.id}; skipping unverified candidates (fail-closed)`)
+      continue
+    }
+    const erlaubt = new Set(filterRes.keep)
 
     for (const name of found) {
       const key = name.trim()
@@ -477,7 +482,7 @@ export async function generateMissingIllustrations(
   const { data, error } = await supabase
     .from('glossary_terms')
     .select('id, slug, canonical_name, summary')
-    .in('status', CRAWLED_POST_STATES)
+    .in('status', ILLUSTRATION_TERM_STATES)
     .is('illustration_url', null)
     .order('slug')
   if (error) throw new Error(`Begriffe nicht ladbar: ${error.message}`)

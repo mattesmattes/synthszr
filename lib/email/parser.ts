@@ -256,6 +256,11 @@ function cleanAndNormalizeUrl(url: string): string | null {
     // Parse URL
     const parsed = new URL(url)
 
+    // Only allow HTTP/HTTPS URLs — reject javascript:, data:, mailto:, etc.
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null
+    }
+
     // Remove common tracking parameters
     const trackingParams = [
       'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term',

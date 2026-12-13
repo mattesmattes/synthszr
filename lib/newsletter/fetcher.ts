@@ -1,10 +1,11 @@
 import { GmailClient } from '@/lib/gmail/client'
-import { getRequiredGmailAccount, isAllowedGmailAccount } from '@/lib/gmail/oauth'
+import { getRequiredGmailAccount, isAllowedGmailAccount, loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import { parseNewsletterHtml } from '@/lib/email/parser'
 import { extractArticleContent, isArticleTooOld, isLikelyArticleUrl, isNonArticleLinkText, extractViaMarkdownNew, decodeTrackingUrl } from '@/lib/scraper/article-extractor'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { backfillMissingEmbeddings } from '@/lib/embeddings/backfill'
-import { isAllowedIngestionSender } from '@/lib/security/ingestion-allowlist'
+import { getAllowedIngestionSenders, isAllowedIngestionSender } from '@/lib/security/ingestion-allowlist'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 
 // Default fetch window - can be overridden per request
 const DEFAULT_FETCH_WINDOW_HOURS = 28
@@ -199,23 +200,19 @@ export async function runNewsletterFetch(options?: {
     console.log('[Newsletter Fetch] Starting...', options?.targetDate ? `for date ${options.targetDate}` : 'since last crawl')
     const supabase = createAdminClient()
 
-    // Get Gmail tokens
+    // Get Gmail tokens (pinned to allowed account)
     console.log('[Newsletter Fetch] Getting Gmail tokens...')
-    const { data: tokenData, error: tokenError } = await supabase
-      .from('gmail_tokens')
-      .select('email, refresh_token')
-      .limit(1)
-      .single()
-
-    if (tokenError || !tokenData?.refresh_token) {
-      send({ type: 'error', phase: 'fetching', item: { title: 'Gmail nicht verbunden', status: 'error' } })
-      return { success: false, newsletters: 0, articles: 0, emailNotes: 0, errors: 1, totalCharacters: 0 }
-    }
-
     const expectedAccount = getRequiredGmailAccount()
-    if (tokenData.email && !isAllowedGmailAccount(tokenData.email)) {
-      const msg = `Falsches Gmail-Konto verbunden (${tokenData.email}) — erwartet wird ${expectedAccount}`
-      console.error(`[Newsletter Fetch] ${msg}`)
+    const tokenResult = await loadAllowedGmailRefreshToken(supabase)
+
+    if (!tokenResult.ok) {
+      const msg =
+        tokenResult.reason === 'wrong_account'
+          ? `Falsches Gmail-Konto verbunden (${tokenResult.foundEmail || 'unbekannt'}) — erwartet wird ${expectedAccount}`
+          : 'Gmail nicht verbunden'
+      if (tokenResult.reason === 'wrong_account') {
+        console.error(`[Newsletter Fetch] ${msg}`)
+      }
       send({ type: 'error', phase: 'fetching', item: { title: msg, status: 'error' } })
       return { success: false, newsletters: 0, articles: 0, emailNotes: 0, errors: 1, totalCharacters: 0 }
     }
@@ -234,7 +231,7 @@ export async function runNewsletterFetch(options?: {
     send({ type: 'start', phase: 'fetching', total: sources.length })
 
     // Fetch emails - use targetDate if provided, otherwise since last crawl
-    const gmailClient = new GmailClient(tokenData.refresh_token)
+    const gmailClient = new GmailClient(tokenResult.refreshToken)
 
     // Zugang vorab pruefen: Die Abrufe unten fangen Fehler pro Batch ab und
     // liefern dann 0 Mails — bei ungueltigem Token (invalid_grant) sah das am
@@ -511,8 +508,8 @@ export async function runNewsletterFetch(options?: {
         // newsletterDate is already defined above for deduplication
         const substackUrl = getSubstackNewsletterUrl(email.from)
         const primaryArticleUrl = links.length > 0 ? links[0].url : null
-        // Prefer Substack-specific URL for proper favicon display
-        const sourceUrl = substackUrl || primaryArticleUrl
+        // Prefer Substack-specific URL for proper favicon display, sanitized before persistence
+        const sourceUrl = sanitizeUrl(substackUrl || primaryArticleUrl)
         const { error: insertError } = await supabase
           .from('daily_repo')
           .insert({
@@ -569,12 +566,18 @@ export async function runNewsletterFetch(options?: {
     })
 
     try {
-      const rawEmailNotes = await gmailClient.fetchEmailsBySubject(
-        EMAIL_NOTE_CONFIG.senderEmail,
-        EMAIL_NOTE_CONFIG.subjectTag,
-        50,
-        EMAIL_NOTE_CONFIG.hoursBack
-      )
+      const allowedSenders = getAllowedIngestionSenders()
+      const rawEmailNotes = allowedSenders && allowedSenders.size > 0
+        ? await gmailClient.fetchEmailsBySubject(
+            Array.from(allowedSenders),
+            EMAIL_NOTE_CONFIG.subjectTag,
+            50,
+            EMAIL_NOTE_CONFIG.hoursBack
+          )
+        : []
+      if (!allowedSenders || allowedSenders.size === 0) {
+        console.warn('[Newsletter Fetch] No allowed ingestion senders configured for +dailyrepo; failing closed')
+      }
 
       const emailNotes = rawEmailNotes.filter((note) => {
         if (isAllowedIngestionSender(note.from)) return true
@@ -1107,7 +1110,7 @@ export async function runArticleExtraction(options: {
             .from('daily_repo')
             .insert({
               source_type: 'article',
-              source_url: resolvedUrl,
+              source_url: sanitizeUrl(resolvedUrl),
               source_email: article.newsletterEmail,
               title: extracted.title || article.title,
               content: extracted.content,
@@ -1141,7 +1144,7 @@ export async function runArticleExtraction(options: {
             .from('daily_repo')
             .insert({
               source_type: 'article',
-              source_url: insertUrl,
+              source_url: sanitizeUrl(insertUrl),
               source_email: article.newsletterEmail,
               title: markdownResult.title || article.title,
               content: markdownResult.content,
@@ -1162,7 +1165,7 @@ export async function runArticleExtraction(options: {
             .from('daily_repo')
             .insert({
               source_type: 'article',
-              source_url: article.url,
+              source_url: sanitizeUrl(article.url),
               source_email: article.newsletterEmail,
               title: article.title,
               content: article.snippetText,

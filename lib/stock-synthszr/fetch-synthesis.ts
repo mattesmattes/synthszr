@@ -66,7 +66,11 @@ function getOpenAiClient(): OpenAI {
     throw new Error('OPENAI_API_KEY ist nicht gesetzt.')
   }
   if (!openAiClient) {
-    openAiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+    openAiClient = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 45_000,
+      maxRetries: 1,
+    })
   }
   return openAiClient
 }

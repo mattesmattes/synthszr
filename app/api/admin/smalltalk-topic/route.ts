@@ -10,6 +10,7 @@
 
 import { NextResponse } from 'next/server'
 import { GmailClient } from '@/lib/gmail/client'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
 import { getAllowedIngestionSenders, isAllowedIngestionSender } from '@/lib/security/ingestion-allowlist'
@@ -39,14 +40,12 @@ export async function GET(request: NextRequest) {
     // gmail_tokens ist RLS-gesperrt → service_role statt anon
     const supabase = createAdminClient()
 
-    const { data: tokenData, error: tokenError } = await supabase
-      .from('gmail_tokens')
-      .select('refresh_token')
-      .limit(1)
-      .single()
-
-    if (tokenError || !tokenData?.refresh_token) {
-      return NextResponse.json({ topic: null, reason: 'gmail_not_connected' })
+    const tokenResult = await loadAllowedGmailRefreshToken(supabase)
+    if (!tokenResult.ok) {
+      return NextResponse.json({
+        topic: null,
+        reason: tokenResult.reason === 'wrong_account' ? 'gmail_wrong_account' : 'gmail_not_connected',
+      })
     }
 
     const allowedSenders = getAllowedIngestionSenders()
@@ -55,7 +54,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ topic: null, reason: 'no_allowed_senders' })
     }
 
-    const gmail = new GmailClient(tokenData.refresh_token)
+    const gmail = new GmailClient(tokenResult.refreshToken)
 
     // Search for emails with "+smalltalk" in subject from allowlisted senders only, last 36h
     const rawEmails = await gmail.fetchEmailsBySubject(

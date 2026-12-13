@@ -19,4 +19,21 @@ describe('sanitizeContentUrls (#5)', () => {
     expect(out).not.toContain('utm_medium')
     expect(elapsedMs).toBeLessThan(1500)
   })
+
+  it('stays linear O(N) on pathological unclosed markdown brackets and parens (#15)', () => {
+    const brackets = '['.repeat(50_000)
+    const start1 = Date.now()
+    expect(sanitizeContentUrls(brackets)).toBe(brackets)
+    expect(Date.now() - start1).toBeLessThan(100)
+
+    const repeatedOpenLinks = '[a]('.repeat(40_000)
+    const start2 = Date.now()
+    expect(sanitizeContentUrls(repeatedOpenLinks)).toBe(repeatedOpenLinks)
+    expect(Date.now() - start2).toBeLessThan(100)
+
+    const mixed = '[a]('.repeat(20_000) + 'https://example.com?utm_source=x) end'
+    const outMixed = sanitizeContentUrls(mixed)
+    expect(outMixed).toContain('https://example.com/)')
+    expect(outMixed).not.toContain('utm_source')
+  })
 })

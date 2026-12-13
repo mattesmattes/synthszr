@@ -64,11 +64,12 @@ describe('getProductDetail', () => {
 
 describe('getMentionSourceText', () => {
   it('liefert nur Erwähnungen sichtbarer Produkte', async () => {
-    state.queues.product_mentions = [{ data: { daily_repo: { content: '<p>Hallo</p>' } }, error: null }]
+    state.queues.product_mentions = [{ data: { daily_repo: { content: '<p>Hallo</p>', source_type: 'article' } }, error: null }]
     await getMentionSourceText('m1')
     const chain = state.chains.product_mentions[0]
     expect(chain.eq).toHaveBeenCalledWith('id', 'm1')
     expect(chain.eq).toHaveBeenCalledWith('products.visibility_status', 'visible')
+    expect(chain.in).toHaveBeenCalledWith('daily_repo.source_type', ['article', 'webcrawl'])
     expect(chain.select.mock.calls[0][0]).toMatch(/products!inner/)
   })
 
@@ -77,16 +78,25 @@ describe('getMentionSourceText', () => {
     expect(await getMentionSourceText('m1')).toBeUndefined()
   })
 
+  it('verweigert Volltext-Offenlegung für newsletter und email_note', async () => {
+    state.queues.product_mentions = [
+      { data: { daily_repo: { content: '<p>Secret newsletter</p>', source_type: 'newsletter' } }, error: null },
+      { data: { daily_repo: { content: '<p>Private +dailyrepo note</p>', source_type: 'email_note' } }, error: null },
+    ]
+    expect(await getMentionSourceText('m1')).toBeNull()
+    expect(await getMentionSourceText('m2')).toBeNull()
+  })
+
   it('wandelt HTML in Text und kappt bei 6000 Zeichen', async () => {
     const long = '<p>' + 'a'.repeat(7000) + '</p>'
-    state.queues.product_mentions = [{ data: { daily_repo: { content: long } }, error: null }]
+    state.queues.product_mentions = [{ data: { daily_repo: { content: long, source_type: 'webcrawl' } }, error: null }]
     const text = await getMentionSourceText('m1')
     expect(text).toHaveLength(6000)
     expect(text).not.toContain('<p>')
   })
 
   it('gibt null zurück, wenn die Quelle keinen Text hat', async () => {
-    state.queues.product_mentions = [{ data: { daily_repo: { content: null } }, error: null }]
+    state.queues.product_mentions = [{ data: { daily_repo: { content: null, source_type: 'article' } }, error: null }]
     expect(await getMentionSourceText('m1')).toBeNull()
   })
 

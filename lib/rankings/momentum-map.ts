@@ -6,6 +6,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { toDisplayScore } from '@/lib/rankings/score'
 import { loadCachedMomentumAnalysis, type BilingualProse } from '@/lib/rankings/momentum-map-analysis'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 
 export interface HistoryPoint {
   t: number
@@ -697,7 +698,7 @@ export async function buildMomentumMapData(
       if (!title && !excerpt) continue
       // Skip pure markup/gibberish or ultra-short fragments
       if (excerpt.length < 20 && title.length < 10) continue
-      const url = dr?.source_url && /^https?:\/\//i.test(dr.source_url) ? dr.source_url : null
+      const url = sanitizeUrl(dr?.source_url)
       const dedupeKey = (title || excerpt).toLowerCase().slice(0, 55)
       if (list.some((e) => (e.title || e.excerpt).toLowerCase().slice(0, 55) === dedupeKey)) continue
       list.push({
@@ -716,7 +717,9 @@ export async function buildMomentumMapData(
   const attachEvidence = (m: (typeof momCandidates)[number]): MomentumMover => ({
     ...m,
     evidence: evidenceByProduct.get(m.id) ?? [],
-    analysis: cachedAnalysis?.movers?.[m.slug],
+    analysis: cachedAnalysis?.movers && Object.hasOwn(cachedAnalysis.movers, m.slug)
+      ? cachedAnalysis.movers[m.slug]
+      : undefined,
   })
 
   const monthlyReport: MonthlyMomentumReport = {

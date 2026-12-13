@@ -42,7 +42,9 @@ export async function POST(request: NextRequest) {
   // Per-recipient cooldown against inbox flooding across rotated IPs (#16).
   // Always return identical 200 success response to preserve anti-enumeration.
   const emailHash = createHash('sha256').update(email).digest('hex').slice(0, 24)
-  const recipientRl = await checkRateLimit(`referral-magic-email:${emailHash}`, recipientCooldownLimiter ?? undefined)
+  const recipientRl = await checkRateLimit(`referral-magic-email:${emailHash}`, recipientCooldownLimiter ?? undefined, {
+    failClosedOnError: true,
+  })
   if (!recipientRl.success) {
     return NextResponse.json({ success: true })
   }

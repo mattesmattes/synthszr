@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdminRequest } from '@/lib/auth/session'
 import { GmailClient } from '@/lib/gmail/client'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import { parseNewsletterHtml } from '@/lib/email/parser'
 import { isValidSenderEmail } from '@/lib/security/ingestion-allowlist'
 
@@ -132,15 +133,11 @@ export async function POST(request: NextRequest) {
     // 3. If sources were added, fetch their newsletters immediately
     if (validAddedEmails.length > 0) {
       try {
-        // Get Gmail token
-        const { data: tokenData } = await supabase
-          .from('gmail_tokens')
-          .select('refresh_token')
-          .limit(1)
-          .single()
+        // Get Gmail token (pinned to allowed account)
+        const tokenResult = await loadAllowedGmailRefreshToken(supabase)
 
-        if (tokenData?.refresh_token) {
-          const gmailClient = new GmailClient(tokenData.refresh_token)
+        if (tokenResult.ok) {
+          const gmailClient = new GmailClient(tokenResult.refreshToken)
           const newSourceEmails = validAddedEmails
 
           // Fetch last 7 days of emails from new sources

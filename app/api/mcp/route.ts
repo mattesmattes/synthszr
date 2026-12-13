@@ -384,6 +384,7 @@ export async function POST(request: NextRequest) {
     if (toolName === 'synthszr_get_stock_rating') {
       const query = typeof args.query === 'string' ? args.query.trim() : ''
       if (!query) return toolResponse(id, { error: 'query_required' }, true)
+      if (query.length > 120) return toolResponse(id, { error: 'query_too_long' }, true)
       const lang = typeof args.lang === 'string' ? args.lang : 'en'
       const payload = await mcpGetStockRating({ query, lang })
       logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:get_stock_rating', userAgent: ua })
@@ -393,6 +394,7 @@ export async function POST(request: NextRequest) {
     if (toolName === 'synthszr_get_company_profile') {
       const query = typeof args.query === 'string' ? args.query.trim() : ''
       if (!query) return toolResponse(id, { error: 'query_required' }, true)
+      if (query.length > 120) return toolResponse(id, { error: 'query_too_long' }, true)
       const lang = typeof args.lang === 'string' ? args.lang : 'en'
       const payload = await mcpGetCompanyProfile({ query, lang })
       logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:get_company_profile', userAgent: ua })
@@ -400,9 +402,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (toolName === 'synthszr_get_ai_rankings') {
+      const category = typeof args.category === 'string' ? args.category.trim() : undefined
+      const productSlug = typeof args.productSlug === 'string' ? args.productSlug.trim() : undefined
+      if ((category && category.length > 120) || (productSlug && productSlug.length > 120)) {
+        return toolResponse(id, { error: 'query_too_long' }, true)
+      }
       const payload = await mcpGetAiRankings({
-        category: typeof args.category === 'string' ? args.category : undefined,
-        productSlug: typeof args.productSlug === 'string' ? args.productSlug : undefined,
+        category,
+        productSlug,
         limit: typeof args.limit === 'number' ? args.limit : undefined,
         lang: typeof args.lang === 'string' ? args.lang : 'en',
       })
@@ -411,9 +418,14 @@ export async function POST(request: NextRequest) {
     }
 
     if (toolName === 'synthszr_lookup_glossary') {
+      const slug = typeof args.slug === 'string' ? args.slug.trim() : undefined
+      const query = typeof args.query === 'string' ? args.query.trim() : undefined
+      if ((slug && slug.length > 120) || (query && query.length > 120)) {
+        return toolResponse(id, { error: 'query_too_long' }, true)
+      }
       const payload = await mcpLookupGlossary({
-        slug: typeof args.slug === 'string' ? args.slug : undefined,
-        query: typeof args.query === 'string' ? args.query : undefined,
+        slug,
+        query,
         lang: typeof args.lang === 'string' ? args.lang : 'en',
       })
       logAgentApiEvent({ endpoint: 'mcp', statusCode: 200, errorCode: 'tool:lookup_glossary', userAgent: ua })

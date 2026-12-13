@@ -5,8 +5,42 @@ import { getCategoryCappedProductsShared } from '@/lib/rankings/leaderboard'
 import { embedQuery } from '@/lib/search/embeddings'
 import { rerankPostHits } from '@/lib/search/rerank'
 import { searchPublishedTerms, type GlossarySearchHit } from '@/lib/glossary/terms'
+import { checkRateLimit, rateLimiters } from '@/lib/rate-limit'
 
 export const MAX_SEARCH_QUERY_LEN = 200
+const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000
+const MAX_SEARCH_CACHE_ENTRIES = 500
+const searchAiGlobalLimiter = rateLimiters.searchAiGlobal()
+const searchResultCache = new Map<string, { value: SearchResultData; expiresAt: number }>()
+
+export function _resetSearchCache(): void {
+  searchResultCache.clear()
+}
+
+function getCachedSearchResult(key: string): SearchResultData | null {
+  const entry = searchResultCache.get(key)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    searchResultCache.delete(key)
+    return null
+  }
+  return entry.value
+}
+
+function setCachedSearchResult(key: string, value: SearchResultData): void {
+  const now = Date.now()
+  if (searchResultCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+    for (const [k, v] of searchResultCache) {
+      if (v.expiresAt <= now) searchResultCache.delete(k)
+      if (searchResultCache.size < MAX_SEARCH_CACHE_ENTRIES) break
+    }
+    if (searchResultCache.size >= MAX_SEARCH_CACHE_ENTRIES) {
+      const oldestKey = searchResultCache.keys().next().value
+      if (oldestKey !== undefined) searchResultCache.delete(oldestKey)
+    }
+  }
+  searchResultCache.set(key, { value, expiresAt: now + SEARCH_CACHE_TTL_MS })
+}
 
 export interface PostHit {
   id: string
@@ -99,32 +133,46 @@ export async function executeSearch(opts: {
   }
 
   const lowerQuery = rawQuery.toLowerCase()
+  const cacheKey = `${locale}:${full ? '1' : '0'}:${lowerQuery}`
+  const cached = getCachedSearchResult(cacheKey)
+  if (cached) {
+    return cached
+  }
+
+  const aiBudget = await checkRateLimit('search-ai:global', searchAiGlobalLimiter ?? undefined, {
+    fallbackLimit: 60,
+    fallbackWindowMs: 60_000,
+  })
+  const allowAiCalls = aiBudget.success
+
   const supabase = await createClient()
   const admin = createAdminClient()
 
-  const embeddingPromise = (async () => {
-    try {
-      const queryVec = await embedQuery(rawQuery)
-      if (queryVec.length === 0) return []
-      const { data, error } = await admin.rpc('match_generated_posts', {
-        query_embedding: queryVec as unknown as string,
-        match_threshold: EMBEDDING_THRESHOLD,
-        match_count: EMBEDDING_TOP_K,
-      })
-      if (error) {
-        console.warn('[Search] match_generated_posts RPC failed:', error.message)
-        return []
-      }
-      return (data as Array<{
-        id: string; title: string; slug: string
-        excerpt: string | null; content: unknown
-        created_at: string; similarity: number
-      }>) || []
-    } catch (err) {
-      console.warn('[Search] embedding lookup failed:', err)
-      return []
-    }
-  })()
+  const embeddingPromise = allowAiCalls
+    ? (async () => {
+        try {
+          const queryVec = await embedQuery(rawQuery)
+          if (queryVec.length === 0) return []
+          const { data, error } = await admin.rpc('match_generated_posts', {
+            query_embedding: queryVec as unknown as string,
+            match_threshold: EMBEDDING_THRESHOLD,
+            match_count: EMBEDDING_TOP_K,
+          })
+          if (error) {
+            console.warn('[Search] match_generated_posts RPC failed:', error.message)
+            return []
+          }
+          return (data as Array<{
+            id: string; title: string; slug: string
+            excerpt: string | null; content: unknown
+            created_at: string; similarity: number
+          }>) || []
+        } catch (err) {
+          console.warn('[Search] embedding lookup failed:', err)
+          return []
+        }
+      })()
+    : Promise.resolve([])
 
   const aiCorpusPromise = isDefaultLocale
     ? supabase
@@ -342,6 +390,7 @@ export async function executeSearch(opts: {
     })
 
   const shouldRerank =
+    allowAiCalls &&
     rawQuery.length >= RERANK_MIN_QUERY_LEN &&
     dedupedPosts.length >= RERANK_MIN_CANDIDATES
   const reranked = shouldRerank
@@ -386,5 +435,7 @@ export async function executeSearch(opts: {
     console.warn('[Search] products lookup failed:', err)
   }
 
-  return { posts: finalPosts, companies, products, glossary }
+  const result: SearchResultData = { posts: finalPosts, companies, products, glossary }
+  setCachedSearchResult(cacheKey, result)
+  return result
 }

@@ -13,6 +13,16 @@ export interface MentionView {
   sourceUrl: string | null
 }
 
+function toSafeHttpUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.toString() : null
+  } catch {
+    return null
+  }
+}
+
 function fmtDate(d: string | null): string {
   if (!d) return '—'
   try {
@@ -118,11 +128,14 @@ export function MentionList({ mentions }: { mentions: MentionView[] }) {
               : sourceText[open.id]
                 ? <div className="text-sm text-foreground/80 leading-relaxed whitespace-pre-wrap">{sourceText[open.id]}</div>
                 : <p className="text-sm text-muted-foreground/70">Kein Volltext verfügbar.</p>}
-            {open.sourceUrl && (
-              <a href={open.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-foreground underline mt-4">
-                {t('rankings.to_original')} <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
+            {(() => {
+              const safeUrl = toSafeHttpUrl(open.sourceUrl)
+              return safeUrl ? (
+                <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-foreground underline mt-4">
+                  {t('rankings.to_original')} <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              ) : null
+            })()}
           </div>
         </div>
       )}

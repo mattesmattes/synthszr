@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server'
 import { GmailClient } from '@/lib/gmail/client'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdminRequest } from '@/lib/auth/session'
 import { backfillMissingEmbeddings } from '@/lib/embeddings/backfill'
 import { parseWebcrawlerArticles } from '@/lib/webcrawl/processor'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 
 // Default: fetch last 48h. When a targetDate is specified, extend to 120h to find older emails.
 const DEFAULT_FETCH_WINDOW_HOURS = 48
@@ -62,15 +64,15 @@ export async function POST(request: NextRequest) {
         console.log(`[WebCrawl] Starting...${targetDate ? ` (targetDate: ${targetDate})` : ''}`)
         const supabase = createAdminClient()
 
-        // Get Gmail tokens
-        const { data: tokenData, error: tokenError } = await supabase
-          .from('gmail_tokens')
-          .select('refresh_token')
-          .limit(1)
-          .single()
+        // Get Gmail tokens (pinned to allowed account)
+        const tokenResult = await loadAllowedGmailRefreshToken(supabase)
 
-        if (tokenError || !tokenData?.refresh_token) {
-          send({ type: 'error', phase: 'fetching', item: { title: 'Gmail nicht verbunden', status: 'error' } })
+        if (!tokenResult.ok) {
+          const msg =
+            tokenResult.reason === 'wrong_account'
+              ? `Falsches Gmail-Konto verbunden (${tokenResult.foundEmail || 'unbekannt'}) — erwartet wird ${tokenResult.expectedAccount}`
+              : 'Gmail nicht verbunden'
+          send({ type: 'error', phase: 'fetching', item: { title: msg, status: 'error' } })
           controller.close()
           return
         }
@@ -86,7 +88,7 @@ export async function POST(request: NextRequest) {
           return
         }
 
-        const gmailClient = new GmailClient(tokenData.refresh_token)
+        const gmailClient = new GmailClient(tokenResult.refreshToken)
 
         // When a targetDate is set, fetch more emails so we can filter by date
         const maxEmails = targetDate ? 10 : 1
@@ -216,11 +218,12 @@ export async function POST(request: NextRequest) {
                   continue
                 }
 
+                const safeSourceUrl = sanitizeUrl(article.sourceUrl)
                 const { error: insertError } = await supabase
                   .from('daily_repo')
                   .insert({
                     source_type: 'webcrawl',
-                    source_url: article.sourceUrl,
+                    source_url: safeSourceUrl,
                     source_email: article.sourceIdentifier || email.from,
                     title: article.title,
                     content: article.content,

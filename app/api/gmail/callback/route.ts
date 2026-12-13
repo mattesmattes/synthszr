@@ -76,29 +76,33 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Store tokens in database
+    // Store tokens in database (single-account pinned: clean up stale/other-account rows)
     // gmail_tokens ist RLS-gesperrt → service_role statt anon
     const supabase = createAdminClient()
+    const normalizedEmail = (profile.email || getRequiredGmailAccount()).trim().toLowerCase()
+    const tokenPayload = {
+      email: normalizedEmail,
+      access_token: tokens.access_token || '',
+      refresh_token: tokens.refresh_token,
+      token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
+      updated_at: new Date().toISOString(),
+    }
 
-    // Check if we already have a token entry
-    const { data: existingToken } = await supabase
+    const { data: existingRows } = await supabase
       .from('gmail_tokens')
-      .select('id')
-      .limit(1)
-      .single()
+      .select('id, email')
+      .order('updated_at', { ascending: false })
 
-    if (existingToken) {
-      // Update existing token
+    const matchingRow = (existingRows || []).find(
+      (row) => (row.email || '').trim().toLowerCase() === normalizedEmail,
+    ) ?? existingRows?.[0]
+
+    let savedId: string | null = null
+    if (matchingRow?.id) {
       const { error: dbError } = await supabase
         .from('gmail_tokens')
-        .update({
-          email: profile.email,
-          access_token: tokens.access_token || '',
-          refresh_token: tokens.refresh_token,
-          token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', existingToken.id)
+        .update(tokenPayload)
+        .eq('id', matchingRow.id)
 
       if (dbError) {
         console.error('Error updating tokens:', dbError)
@@ -106,16 +110,13 @@ export async function GET(request: NextRequest) {
           new URL('/admin/settings?error=db_error', request.url)
         )
       }
+      savedId = matchingRow.id
     } else {
-      // Insert new token
-      const { error: dbError } = await supabase
+      const { data: inserted, error: dbError } = await supabase
         .from('gmail_tokens')
-        .insert({
-          email: profile.email,
-          access_token: tokens.access_token || '',
-          refresh_token: tokens.refresh_token,
-          token_expiry: tokens.expiry_date ? new Date(tokens.expiry_date).toISOString() : null,
-        })
+        .insert(tokenPayload)
+        .select('id')
+        .single()
 
       if (dbError) {
         console.error('Error inserting tokens:', dbError)
@@ -123,6 +124,15 @@ export async function GET(request: NextRequest) {
           new URL('/admin/settings?error=db_error', request.url)
         )
       }
+      savedId = inserted?.id ?? null
+    }
+
+    // Delete any leftover stale or non-allowed account rows so multi-row bypass is impossible
+    const extraIds = (existingRows || [])
+      .map((row) => row.id)
+      .filter((id): id is string => Boolean(id) && id !== savedId)
+    if (extraIds.length > 0) {
+      await supabase.from('gmail_tokens').delete().in('id', extraIds)
     }
 
     // Success - redirect to settings page

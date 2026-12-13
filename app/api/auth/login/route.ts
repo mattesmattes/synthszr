@@ -6,7 +6,9 @@ import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 export async function POST(request: NextRequest) {
   try {
     // Rate-Limit gegen Brute-Force aufs Admin-Passwort (5/min pro IP)
-    const rl = await checkRateLimit(`login:${getClientIP(request)}`, rateLimiters.strict() ?? undefined)
+    const rl = await checkRateLimit(`login:${getClientIP(request)}`, rateLimiters.strict() ?? undefined, {
+      failClosedOnError: true,
+    })
     if (!rl.success) return rateLimitResponse(rl)
 
     let rawBody: unknown

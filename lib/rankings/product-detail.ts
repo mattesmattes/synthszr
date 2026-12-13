@@ -3,6 +3,7 @@ import { unstable_cache } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { momentumScore, momentumHistory } from '@/lib/rankings/score'
 import { getRankedProductsShared } from '@/lib/rankings/leaderboard'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 
 export interface ProductMentionView {
   /** product_mentions.id — Schlüssel für den Volltext (getMentionSourceText). */
@@ -39,10 +40,11 @@ export interface ProductDetail {
 }
 
 const SENTIMENT_DIM = '__sentiment'
+const PUBLIC_MENTION_SOURCE_TYPES = new Set(['article', 'webcrawl'])
 
 /** Supabase typisiert den daily_repo-Join je nach FK-Erkennung als Objekt ODER
  *  Array — beide Formen auf den title herunterbrechen. */
-function joinedField(dr: unknown, field: 'title' | 'content' | 'source_email' | 'source_url'): string | null {
+function joinedField(dr: unknown, field: 'title' | 'content' | 'source_email' | 'source_url' | 'source_type'): string | null {
   if (!dr) return null
   const obj = Array.isArray(dr) ? dr[0] : dr
   return (obj as Record<string, string | null> | undefined)?.[field] ?? null
@@ -234,7 +236,7 @@ async function loadProductDetail(slug: string, locale: string): Promise<ProductD
       sentiment: m.sentiment as number | null,
       sourceTitle: cleanTitle(joinedField(m.daily_repo, 'title')),
       sourceMedium: parseMedium(joinedField(m.daily_repo, 'source_email')),
-      sourceUrl: joinedField(m.daily_repo, 'source_url'),
+      sourceUrl: sanitizeUrl(joinedField(m.daily_repo, 'source_url')),
     })),
   }
 }
@@ -250,11 +252,16 @@ async function loadProductDetail(slug: string, locale: string): Promise<ProductD
 export async function getMentionSourceText(mentionId: string): Promise<string | null | undefined> {
   const { data, error } = await createAdminClient()
     .from('product_mentions')
-    .select('daily_repo:daily_repo_id(content), products!inner(visibility_status)')
+    .select('daily_repo:daily_repo_id(content, source_type), products!inner(visibility_status)')
     .eq('id', mentionId)
     .eq('products.visibility_status', 'visible')
+    .in('daily_repo.source_type', Array.from(PUBLIC_MENTION_SOURCE_TYPES))
     .maybeSingle()
   if (error) throw new Error(`mention source: ${error.message}`)
   if (!data) return undefined
+  const sourceType = joinedField(data.daily_repo, 'source_type')
+  if (!sourceType || !PUBLIC_MENTION_SOURCE_TYPES.has(sourceType)) {
+    return null
+  }
   return htmlToText(joinedField(data.daily_repo, 'content'))?.slice(0, 6000) ?? null
 }

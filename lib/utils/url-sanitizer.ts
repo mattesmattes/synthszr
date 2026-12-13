@@ -357,6 +357,73 @@ export function sanitizeUrls(urls: (string | null | undefined)[]): (string | nul
   return urls.map(sanitizeUrl)
 }
 
+const MAX_MARKDOWN_URL_LEN = 2048
+
+/**
+ * Linear-time O(N) markdown link scanner for `[text](url)`.
+ * Equivalent to `/\[([^\]]*)\]\(([^)]+)\)/g` without backtracking on unclosed brackets or parens.
+ */
+function replaceMarkdownLinksLinear(
+  content: string,
+  replacer: (match: string, text: string, url: string) => string,
+): string {
+  const out: string[] = []
+  let cursor = 0
+  let searchPos = 0
+  let cachedCloseParen = -2
+
+  while (searchPos < content.length) {
+    const openBracket = content.indexOf('[', searchPos)
+    if (openBracket === -1) break
+
+    const closeBracket = content.indexOf(']', openBracket + 1)
+    if (closeBracket === -1) break
+
+    if (content[closeBracket + 1] !== '(') {
+      // Every '[' before closeBracket shares this same closeBracket (not followed by '('),
+      // so skip straight past closeBracket without rescanning intermediate '[' characters.
+      searchPos = closeBracket + 1
+      continue
+    }
+
+    const urlStart = closeBracket + 2
+    if (cachedCloseParen < urlStart) {
+      cachedCloseParen = content.indexOf(')', urlStart)
+    }
+    const closeParen = cachedCloseParen
+    if (closeParen === -1) break
+
+    if (closeParen === urlStart || closeParen - urlStart > MAX_MARKDOWN_URL_LEN) {
+      searchPos = urlStart
+      continue
+    }
+
+    const match = content.slice(openBracket, closeParen + 1)
+    const text = content.slice(openBracket + 1, closeBracket)
+    const url = content.slice(urlStart, closeParen)
+
+    if (!isTrackingRedirectUrl(url) && sanitizeUrl(url) === null) {
+      // Not a valid URL (e.g., an unclosed `[a](` wrapping a later `[b](https://...)`);
+      // advance past `](` instead of swallowing the inner markdown link.
+      searchPos = urlStart
+      continue
+    }
+
+    if (openBracket > cursor) {
+      out.push(content.slice(cursor, openBracket))
+    }
+    out.push(replacer(match, text, url))
+    cursor = closeParen + 1
+    searchPos = closeParen + 1
+  }
+
+  if (cursor === 0) return content
+  if (cursor < content.length) {
+    out.push(content.slice(cursor))
+  }
+  return out.join('')
+}
+
 /**
  * Sanitize all URLs within text/markdown content
  * Removes tracking URLs entirely or cleans tracking params from other URLs
@@ -364,14 +431,10 @@ export function sanitizeUrls(urls: (string | null | undefined)[]): (string | nul
 export function sanitizeContentUrls(content: string | null | undefined): string {
   if (!content) return ''
 
-  // Match markdown links: [text](url) and raw URLs: https://...
-  const markdownLinkRegex = /\[([^\]]*)\]\(([^)]+)\)/g
   const rawUrlRegex = /https?:\/\/[^\s<>\[\]"']+/g
 
-  let result = content
-
-  // First, handle markdown links
-  result = result.replace(markdownLinkRegex, (match, text, url) => {
+  // First, handle markdown links in strict O(N) time
+  let result = replaceMarkdownLinksLinear(content, (match, text, url) => {
     // If it's a tracking redirect, remove the entire link (keep just the text)
     if (isTrackingRedirectUrl(url)) {
       console.log(`[URL Sanitizer] Removed tracking link from content: ${url.slice(0, 50)}...`)

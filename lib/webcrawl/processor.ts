@@ -1,4 +1,5 @@
 import { GmailClient } from '@/lib/gmail/client'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import * as cheerio from 'cheerio'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { backfillMissingEmbeddings } from '@/lib/embeddings/backfill'
@@ -107,7 +108,8 @@ function extractArtikelLesenLinks(html: string): string[] {
     const text = $(el).text().trim()
     if (/artikel\s*lesen/i.test(text)) {
       const href = $(el).attr('href')
-      if (href) urls.push(href)
+      const safe = href ? sanitizeUrl(href) : null
+      if (safe) urls.push(safe)
     }
   })
   return urls
@@ -466,15 +468,15 @@ export function parseWebcrawlerArticles(htmlContent: string, textBody: string): 
 export async function processWebcrawl(): Promise<WebcrawlProcessResult> {
   const supabase = createAdminClient()
 
-  // Get Gmail tokens
-  const { data: tokenData, error: tokenError } = await supabase
-    .from('gmail_tokens')
-    .select('refresh_token')
-    .limit(1)
-    .single()
+  // Get Gmail tokens (pinned to allowed account)
+  const tokenResult = await loadAllowedGmailRefreshToken(supabase)
 
-  if (tokenError || !tokenData?.refresh_token) {
-    return { success: false, error: 'Gmail nicht verbunden' }
+  if (!tokenResult.ok) {
+    const msg =
+      tokenResult.reason === 'wrong_account'
+        ? `Falsches Gmail-Konto verbunden (${tokenResult.foundEmail || 'unbekannt'}) — erwartet wird ${tokenResult.expectedAccount}`
+        : 'Gmail nicht verbunden'
+    return { success: false, error: msg }
   }
 
   const { getAllowedIngestionSenders, isAllowedIngestionSender } = await import('@/lib/security/ingestion-allowlist')
@@ -484,7 +486,7 @@ export async function processWebcrawl(): Promise<WebcrawlProcessResult> {
     return { success: true, message: 'Keine erlaubten Ingestion-Absender konfiguriert', emails: 0, articles: 0 }
   }
 
-  const gmailClient = new GmailClient(tokenData.refresh_token)
+  const gmailClient = new GmailClient(tokenResult.refreshToken)
 
   const rawEmails = await gmailClient.fetchEmailsBySubject(
     Array.from(allowedSenders),

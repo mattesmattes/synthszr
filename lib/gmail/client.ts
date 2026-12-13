@@ -374,6 +374,7 @@ export class GmailClient {
     const dateStr = afterDate.toISOString().split('T')[0].replace(/-/g, '/')
 
     let fromFilter = ''
+    let allowedSenderSet: Set<string> | null = null
     if (Array.isArray(senderEmail)) {
       const valid = Array.from(
         new Set(senderEmail.map((s) => s.trim().toLowerCase()).filter(isValidSenderEmail))
@@ -382,6 +383,7 @@ export class GmailClient {
         console.warn('[Gmail] fetchEmailsBySubject: empty or invalid sender allowlist, failing closed')
         return []
       }
+      allowedSenderSet = new Set(valid)
       fromFilter = `(${valid.map((s) => `from:${s}`).join(' OR ')}) `
     } else if (typeof senderEmail === 'string') {
       const clean = senderEmail.trim().toLowerCase()
@@ -389,44 +391,84 @@ export class GmailClient {
         console.warn(`[Gmail] fetchEmailsBySubject: invalid sender address ${JSON.stringify(senderEmail)}`)
         return []
       }
+      allowedSenderSet = new Set([clean])
       fromFilter = `from:${clean} `
     }
 
     // Inside quoted subject searches, + is treated as a literal character by Gmail
     const safeSubject = subjectContains.replace(/["\r\n]/g, '')
     const query = `${fromFilter}subject:"${safeSubject}" after:${dateStr}`
+    const targetSubjectLower = subjectContains.toLowerCase()
 
     console.log('[Gmail] Fetching emails by subject with query:', query)
 
     try {
-      const listResponse = await this.gmail.users.messages.list({
-        userId: 'me',
-        q: query,
-        maxResults,
-        includeSpamTrash: false,
-      })
-
-      console.log('[Gmail] Found messages:', listResponse.data.messages?.length || 0)
-
-      const messages = listResponse.data.messages || []
       const emails: EmailMessage[] = []
+      const maxScan = Math.max(maxResults * 5, 50)
+      const maxPages = 3
+      let scanned = 0
+      let pageToken: string | undefined
 
-      for (const msg of messages) {
-        if (!msg.id) continue
-
-        const fullMessage = await this.gmail.users.messages.get({
+      for (let page = 0; page < maxPages && emails.length < maxResults && scanned < maxScan; page++) {
+        const listResponse = await this.gmail.users.messages.list({
           userId: 'me',
-          id: msg.id,
-          format: 'full',
+          q: query,
+          maxResults: Math.min(50, maxScan - scanned),
+          includeSpamTrash: false,
+          ...(pageToken ? { pageToken } : {}),
         })
 
-        const email = this.parseMessage(fullMessage.data)
-        if (email) {
-          // Double-check subject contains the pattern (case-insensitive)
-          if (email.subject.toLowerCase().includes(subjectContains.toLowerCase())) {
-            emails.push(email)
+        const messages = listResponse.data.messages || []
+        console.log('[Gmail] Found messages:', messages.length)
+        if (messages.length === 0) break
+
+        for (const msg of messages) {
+          if (!msg.id || emails.length >= maxResults || scanned >= maxScan) break
+          scanned++
+
+          // Pre-check From & Subject headers on metadata before fetching full body so
+          // spoofed display names from non-allowlisted senders cannot starve valid emails.
+          if (allowedSenderSet) {
+            const metaResponse = await this.gmail.users.messages.get({
+              userId: 'me',
+              id: msg.id,
+              format: 'metadata',
+              metadataHeaders: ['From', 'Subject'],
+            })
+            const metaHeaders = metaResponse.data.payload?.headers || []
+            const metaFrom = metaHeaders.find((h) => h.name?.toLowerCase() === 'from')?.value || ''
+            const metaSubject = metaHeaders.find((h) => h.name?.toLowerCase() === 'subject')?.value || ''
+            const parsedFrom = extractEmailAddress(metaFrom)
+            if (!parsedFrom || !allowedSenderSet.has(parsedFrom)) {
+              console.warn(`[Gmail] Skipping non-allowlisted message ${msg.id} (From: ${metaFrom})`)
+              continue
+            }
+            if (!metaSubject.toLowerCase().includes(targetSubjectLower)) {
+              continue
+            }
+          }
+
+          const fullMessage = await this.gmail.users.messages.get({
+            userId: 'me',
+            id: msg.id,
+            format: 'full',
+          })
+
+          const email = this.parseMessage(fullMessage.data)
+          if (email) {
+            // Double-check subject and allowlist on full payload
+            const fullSenderOk = !allowedSenderSet || (() => {
+              const addr = extractEmailAddress(email.from)
+              return Boolean(addr && allowedSenderSet.has(addr))
+            })()
+            if (fullSenderOk && email.subject.toLowerCase().includes(targetSubjectLower)) {
+              emails.push(email)
+            }
           }
         }
+
+        pageToken = listResponse.data.nextPageToken || undefined
+        if (!pageToken) break
       }
 
       return emails

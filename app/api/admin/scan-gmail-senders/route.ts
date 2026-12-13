@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { GmailClient } from '@/lib/gmail/client'
+import { loadAllowedGmailRefreshToken } from '@/lib/gmail/oauth'
 import { getSession } from '@/lib/auth/session'
 
 // Domains/patterns that are typically ads or transactional emails, not newsletters
@@ -122,20 +123,17 @@ export async function GET() {
     // gmail_tokens ist RLS-gesperrt → service_role statt anon
     const supabase = createAdminClient()
 
-    // Get Gmail refresh token from gmail_tokens table
-    const { data: tokenData, error: tokenError } = await supabase
-      .from('gmail_tokens')
-      .select('refresh_token')
-      .single()
-
-    if (tokenError || !tokenData?.refresh_token) {
-      return NextResponse.json(
-        { error: 'Gmail not connected. Please connect Gmail first.' },
-        { status: 400 }
-      )
+    // Get Gmail refresh token from gmail_tokens table (pinned to allowed account)
+    const tokenResult = await loadAllowedGmailRefreshToken(supabase)
+    if (!tokenResult.ok) {
+      const msg =
+        tokenResult.reason === 'wrong_account'
+          ? `Wrong Gmail account connected (${tokenResult.foundEmail || 'unknown'}). Expected ${tokenResult.expectedAccount}.`
+          : 'Gmail not connected. Please connect Gmail first.'
+      return NextResponse.json({ error: msg }, { status: 400 })
     }
 
-    const refreshToken = tokenData.refresh_token
+    const refreshToken = tokenResult.refreshToken
 
     // Get existing newsletter sources to exclude
     const { data: existingSources } = await supabase

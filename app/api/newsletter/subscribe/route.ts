@@ -28,6 +28,25 @@ const ACCEPTED_RESPONSE = {
   message: 'If this address can be subscribed, a confirmation email has been sent.',
 }
 
+const VALID_LANGUAGE_RE = /^[a-z]{2,5}(?:-[a-z0-9]{2,8})?$/i
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1)
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i++
+      } else {
+        return true
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true
+    }
+  }
+  return false
+}
+
 function accepted() {
   return NextResponse.json(ACCEPTED_RESPONSE, {
     status: 202,
@@ -94,10 +113,32 @@ export async function POST(request: NextRequest) {
     }
     const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>
     const { email, name, language = 'en', ref } = body
-    const langStr = typeof language === 'string' ? language : 'en'
-    const refCode = typeof ref === 'string' ? ref.trim().slice(0, 32) : ''
 
-    if (!email || typeof email !== 'string') {
+    if (
+      language !== undefined &&
+      language !== null &&
+      (typeof language !== 'string' ||
+        /[\x00-\x1F\x7F]/.test(language) ||
+        hasLoneSurrogate(language) ||
+        !VALID_LANGUAGE_RE.test(language.trim()))
+    ) {
+      return NextResponse.json(
+        { error: 'Invalid language' },
+        { status: 400 }
+      )
+    }
+    const langStr = typeof language === 'string' ? language.trim().toLowerCase() : 'en'
+
+    const rawRef = typeof ref === 'string' ? ref.trim().slice(0, 32) : ''
+    if (/[\x00-\x1F\x7F]/.test(rawRef) || hasLoneSurrogate(rawRef)) {
+      return NextResponse.json(
+        { error: 'Invalid referral code' },
+        { status: 400 }
+      )
+    }
+    const refCode = rawRef
+
+    if (!email || typeof email !== 'string' || /[\x00-\x1F\x7F]/.test(email) || hasLoneSurrogate(email)) {
       return NextResponse.json(
         { error: 'Email address required' },
         { status: 400 }
@@ -114,11 +155,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate optional name BEFORE querying existing subscribers (#26):
-    // otherwise DB-invalid values (e.g. NUL bytes or control chars) would return 202
+    // otherwise DB-invalid values (e.g. NUL bytes, control chars, or lone surrogates) would return 202
     // for existing subscribers and 500 for unknown emails, creating a membership oracle.
     let cleanName: string | null = null
     if (name !== undefined && name !== null) {
-      if (typeof name !== 'string' || /[\x00-\x1F\x7F]/.test(name)) {
+      if (typeof name !== 'string' || /[\x00-\x1F\x7F]/.test(name) || hasLoneSurrogate(name)) {
         return NextResponse.json(
           { error: 'Invalid name' },
           { status: 400 }
@@ -164,7 +205,7 @@ export async function POST(request: NextRequest) {
 
       // Reactivate if unsubscribed
       if (existing.status === 'unsubscribed') {
-        await supabase
+        const { error: reactivateError } = await supabase
           .from('subscribers')
           .update({
             status: 'pending',
@@ -175,7 +216,11 @@ export async function POST(request: NextRequest) {
           })
           .eq('id', existing.id)
 
-        await issueConfirmation(supabase, existing.id, email, langStr)
+        if (reactivateError) {
+          console.error('Subscribe reactivate error:', reactivateError)
+        } else {
+          await issueConfirmation(supabase, existing.id, email, langStr)
+        }
         return accepted()
       }
 

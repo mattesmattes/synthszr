@@ -71,12 +71,13 @@ export async function getRecentPostsForCompany(
   limit: number,
   locale: LanguageCode | string = 'de',
 ): Promise<CompanyPostRef[]> {
+  const escapedSlug = companySlug.replace(/[\\%_]/g, (c) => `\\${c}`)
   const { data, error } = await supabase
     .from('post_company_mentions')
     // !inner statt eines normalen Joins: ohne das liefert PostgREST auch Zeilen,
     // deren Post den status-Filter NICHT erfüllt, mit post = null.
     .select('company_slug, post:generated_posts!inner(id, slug, title, created_at, status)')
-    .ilike('company_slug', companySlug)
+    .ilike('company_slug', escapedSlug)
     .eq('post.status', 'published')
     .order('created_at', { ascending: false })
     .limit(limit * ROWS_PER_POST)
