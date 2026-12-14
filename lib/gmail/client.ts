@@ -72,6 +72,7 @@ export class GmailClient {
     if (validSenderEmails.length === 0) {
       return []
     }
+    const validSenderSet = new Set(validSenderEmails)
 
     console.log(`[Gmail] ========== FETCH START ==========`)
     console.log(`[Gmail] Searching ${validSenderEmails.length} senders, afterDate: ${afterDate?.toISOString()}, beforeDate: ${beforeDate?.toISOString()}`)
@@ -92,8 +93,9 @@ export class GmailClient {
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       const batch = batches[batchIndex]
       const fromQuery = batch.map(email => `from:${email}`).join(' OR ')
-      // IMPROVED: Don't restrict to inbox - search everywhere including Promotions/Updates
-      const query = `(${fromQuery})${dateFilter}`
+      // Include SPAM (auto-forwarded digests often land in Gmail SPAM on a fresh inbox) while excluding TRASH.
+      // Strict sender validation after parse ensures spoofed display names in SPAM cannot bypass the allowlist.
+      const query = `(${fromQuery}) -in:trash${dateFilter}`
 
       console.log(`[Gmail] Batch ${batchIndex + 1}/${batches.length}: ${batch.length} senders`)
       console.log(`[Gmail] Batch ${batchIndex + 1} senders: ${batch.slice(0, 5).join(', ')}${batch.length > 5 ? '...' : ''}`)
@@ -104,7 +106,7 @@ export class GmailClient {
           userId: 'me',
           q: query,
           maxResults: RESULTS_PER_BATCH, // INCREASED: Fixed per-batch limit instead of divided
-          includeSpamTrash: false,
+          includeSpamTrash: true,
         })
 
         const messages = listResponse.data.messages || []
@@ -150,6 +152,11 @@ export class GmailClient {
 
         const email = this.parseMessage(fullMessage.data)
         if (email) {
+          const parsedFrom = extractEmailAddress(email.from)
+          if (!parsedFrom || !validSenderSet.has(parsedFrom)) {
+            console.warn(`[Gmail] Skipping message ${msg.id} from non-registered sender: ${email.from}`)
+            continue
+          }
           emails.push(email)
         }
       } catch (error) {
@@ -196,8 +203,8 @@ export class GmailClient {
       dateFilter = ` after:${dateStr}`
     }
 
-    // Simple, targeted query for a single sender
-    const query = `from:${cleanSender}${dateFilter}`
+    // Include SPAM while excluding TRASH (exact sender check verified after parse)
+    const query = `from:${cleanSender} -in:trash${dateFilter}`
 
     console.log(`[Gmail] Single-sender fetch for: ${senderEmail}`)
 
@@ -206,7 +213,7 @@ export class GmailClient {
         userId: 'me',
         q: query,
         maxResults,
-        includeSpamTrash: false,
+        includeSpamTrash: true,
       })
 
       const messages = listResponse.data.messages || []
@@ -225,6 +232,10 @@ export class GmailClient {
 
           const email = this.parseMessage(fullMessage.data)
           if (email) {
+            if (extractEmailAddress(email.from) !== cleanSender) {
+              console.warn(`[Gmail] Skipping single-sender mismatch ${msg.id}: ${email.from}`)
+              continue
+            }
             emails.push(email)
           }
         } catch (error) {
