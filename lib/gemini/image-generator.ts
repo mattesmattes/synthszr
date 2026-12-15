@@ -398,6 +398,180 @@ export interface CoverImageNews {
   news3?: string
 }
 
+const SQUARE_IMAGE_FORMAT_INSTRUCTION =
+  'IMAGE FORMAT: Full-bleed 1:1 square composition designed to be cropped into a circle. Fill the ENTIRE square frame edge-to-edge with the scene and keep the main subject centered. NO black bars, NO letterboxing, NO pillarboxing, NO borders, NO frames, NO margins.'
+
+/**
+ * Adapts the active prompt template for square thumbnails so prompt-level
+ * widescreen (21:9) instructions do not fight 1:1 image generation models.
+ */
+export function adaptPromptForAspectRatio(
+  promptTemplate: string,
+  aspectRatio: 'square' | 'landscape'
+): string {
+  if (aspectRatio === 'landscape') {
+    return promptTemplate
+  }
+
+  const imageFormatRegex = /^[ \t]*IMAGE FORMAT:[^\r\n]*(?:\r?\n[ \t]*[-*•][^\r\n]*)*/gim
+  if (imageFormatRegex.test(promptTemplate)) {
+    imageFormatRegex.lastIndex = 0
+    return promptTemplate.replace(imageFormatRegex, SQUARE_IMAGE_FORMAT_INSTRUCTION)
+  }
+
+  return `${promptTemplate.trimEnd()}\n\n${SQUARE_IMAGE_FORMAT_INSTRUCTION}`
+}
+
+export interface TrimLetterboxResult {
+  buffer: Buffer
+  trimmed: boolean
+  origWidth: number
+  origHeight: number
+  width: number
+  height: number
+}
+
+/**
+ * Strips dark letterbox/pillarbox bars from all four edges using row/column
+ * grayscale luminance statistics so slightly noisy AI-generated black bars
+ * are removed cleanly without re-encoding clean full-bleed images.
+ */
+export async function trimLetterboxBars(buffer: Buffer): Promise<TrimLetterboxResult> {
+  const { data, info } = await sharp(buffer)
+    .grayscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+
+  const { width, height } = info
+  if (width < 32 || height < 32) {
+    return { buffer, trimmed: false, origWidth: width, origHeight: height, width, height }
+  }
+
+  const DARK_PIXEL_MAX = 22
+  const DARK_RATIO_MIN = 0.96
+  const MEAN_LUMA_MAX = 14
+  const EDGE_INSET = 2
+  const maxTrimY = Math.floor(height * 0.35)
+  const maxTrimX = Math.floor(width * 0.35)
+
+  const isDarkRow = (y: number): boolean => {
+    let darkCount = 0
+    let sum = 0
+    const rowOffset = y * width
+    for (let x = 0; x < width; x++) {
+      const val = data[rowOffset + x]
+      if (val <= DARK_PIXEL_MAX) darkCount++
+      sum += val
+    }
+    return darkCount / width >= DARK_RATIO_MIN && sum / width <= MEAN_LUMA_MAX
+  }
+
+  let rawTop = 0
+  while (rawTop < maxTrimY && isDarkRow(rawTop)) rawTop++
+
+  let rawBottom = 0
+  while (rawBottom < maxTrimY && isDarkRow(height - 1 - rawBottom)) rawBottom++
+
+  const top = rawTop > 0 ? Math.min(maxTrimY, rawTop + EDGE_INSET) : 0
+  const bottom = rawBottom > 0 ? Math.min(maxTrimY, rawBottom + EDGE_INSET) : 0
+
+  const spanYStart = top
+  const spanYEnd = height - bottom
+  const spanHeight = spanYEnd - spanYStart
+
+  const isDarkCol = (x: number): boolean => {
+    if (spanHeight <= 0) return false
+    let darkCount = 0
+    let sum = 0
+    for (let y = spanYStart; y < spanYEnd; y++) {
+      const val = data[y * width + x]
+      if (val <= DARK_PIXEL_MAX) darkCount++
+      sum += val
+    }
+    return darkCount / spanHeight >= DARK_RATIO_MIN && sum / spanHeight <= MEAN_LUMA_MAX
+  }
+
+  let rawLeft = 0
+  while (rawLeft < maxTrimX && isDarkCol(rawLeft)) rawLeft++
+
+  let rawRight = 0
+  while (rawRight < maxTrimX && isDarkCol(width - 1 - rawRight)) rawRight++
+
+  const left = rawLeft > 0 ? Math.min(maxTrimX, rawLeft + EDGE_INSET) : 0
+  const right = rawRight > 0 ? Math.min(maxTrimX, rawRight + EDGE_INSET) : 0
+
+  if (top === 0 && bottom === 0 && left === 0 && right === 0) {
+    return { buffer, trimmed: false, origWidth: width, origHeight: height, width, height }
+  }
+
+  const newWidth = width - left - right
+  const newHeight = height - top - bottom
+  const minWidth = Math.max(32, Math.floor(width * 0.3))
+  const minHeight = Math.max(32, Math.floor(height * 0.3))
+
+  const hitVerticalCap = rawTop >= maxTrimY && rawBottom >= maxTrimY
+  const hitHorizontalCap = rawLeft >= maxTrimX && rawRight >= maxTrimX
+  if (
+    newWidth < minWidth ||
+    newHeight < minHeight ||
+    (hitVerticalCap && isDarkRow(Math.floor(height / 2))) ||
+    (hitHorizontalCap && isDarkCol(Math.floor(width / 2)))
+  ) {
+    return { buffer, trimmed: false, origWidth: width, origHeight: height, width, height }
+  }
+
+  const cropped = await sharp(buffer)
+    .extract({ left, top, width: newWidth, height: newHeight })
+    .png()
+    .toBuffer()
+
+  return {
+    buffer: cropped,
+    trimmed: true,
+    origWidth: width,
+    origHeight: height,
+    width: newWidth,
+    height: newHeight,
+  }
+}
+
+/**
+ * Strips any letterbox bars, center-crops to square, resizes to thumbnail
+ * size (default 604px for Retina 302px @ 2x), normalises, and applies tone curve.
+ */
+export async function cropAndResizeToSquare(
+  imageBase64: string,
+  targetSize: number = 604
+): Promise<string> {
+  const rawBuffer = Buffer.from(imageBase64, 'base64')
+  const { buffer: imageBuffer } = await trimLetterboxBars(rawBuffer)
+
+  const metadata = await sharp(imageBuffer).metadata()
+  const { width, height } = metadata
+
+  if (!width || !height) {
+    throw new Error('Invalid image dimensions')
+  }
+
+  const cropSize = Math.min(width, height)
+  const left = Math.floor((width - cropSize) / 2)
+  const top = Math.floor((height - cropSize) / 2)
+
+  // out = 1.13*in - 8. Slope 1.13 preserves (slightly improves) shadow
+  // tonal separation; the small negative offset lifts highlights toward
+  // 255 instead of crushing shadows. Brighter overall while keeping
+  // dark-area detail for the Floyd-Steinberg pass.
+  const resizedBuffer = await sharp(imageBuffer)
+    .extract({ left, top, width: cropSize, height: cropSize })
+    .resize(targetSize, targetSize, { fit: 'fill', kernel: sharp.kernel.lanczos3 })
+    .normalise()
+    .linear(1.13, -8)
+    .png()
+    .toBuffer()
+
+  return resizedBuffer.toString('base64')
+}
+
 /**
  * Kern der Bildgenerierung: Provider-Routing (Direct Google API oder Vercel
  * AI SDK), 3 Versuche mit Backoff, und Letterbox-Trim bei Erfolg. Gemeinsam
@@ -424,21 +598,14 @@ async function generateImageWithRetry(
         : await generateImageVercelSDK(prompt, fast, aspectRatio)
 
       if (result.success) {
-        // Thumbnails are immediately center-cropped & resized by cropAndResizeToSquare(),
-        // so skip the redundant sharp().trim().png() re-encode in fast+square mode.
-        if (result.imageBase64 && !(fast && aspectRatio === 'square')) {
+        if (result.imageBase64) {
           try {
             const buf = Buffer.from(result.imageBase64, 'base64')
-            const trimmed = await sharp(buf)
-              .trim({ background: { r: 0, g: 0, b: 0 }, threshold: 10 })
-              .png()
-              .toBuffer()
-            const trimmedMeta = await sharp(trimmed).metadata()
-            const origMeta = await sharp(buf).metadata()
-            if (trimmedMeta.width !== origMeta.width || trimmedMeta.height !== origMeta.height) {
-              console.log(`[Gemini] Trimmed letterbox: ${origMeta.width}x${origMeta.height} → ${trimmedMeta.width}x${trimmedMeta.height}`)
+            const trimmed = await trimLetterboxBars(buf)
+            if (trimmed.trimmed) {
+              console.log(`[Gemini] Trimmed letterbox: ${trimmed.origWidth}x${trimmed.origHeight} → ${trimmed.width}x${trimmed.height}`)
+              result.imageBase64 = trimmed.buffer.toString('base64')
             }
-            result.imageBase64 = trimmed.toString('base64')
           } catch (trimErr) {
             console.warn('[Gemini] Letterbox trim failed (using original):', trimErr)
           }
@@ -510,7 +677,8 @@ export async function generateSatiricalImage(
   const fast = options.fast === true
   const aspectRatio = options.aspectRatio ?? 'square'
 
-  const promptTemplate = await getActiveImagePrompt()
+  const rawPromptTemplate = await getActiveImagePrompt()
+  const promptTemplate = adaptPromptForAspectRatio(rawPromptTemplate, aspectRatio)
 
   // Build prompt with variable substitution
   let prompt: string

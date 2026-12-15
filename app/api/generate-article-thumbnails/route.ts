@@ -1,9 +1,8 @@
 import { verifyBearerToken } from '@/lib/security/cron-auth'
 import { NextRequest, NextResponse } from 'next/server'
 import { put } from '@vercel/blob'
-import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { generateSatiricalImage, applyDithering, whiteToTransparent, isNonRetryableImageError } from '@/lib/gemini/image-generator'
+import { generateSatiricalImage, applyDithering, whiteToTransparent, isNonRetryableImageError, cropAndResizeToSquare } from '@/lib/gemini/image-generator'
 import { getSession, isAdminRequest } from '@/lib/auth/session'
 
 export const maxDuration = 300 // Allow up to 5 minutes for batch thumbnail generation
@@ -18,10 +17,6 @@ const VOTE_COLORS = {
 
 type VoteType = keyof typeof VOTE_COLORS
 
-// Thumbnail size - 604px for Retina displays (302px @ 2x)
-// Higher resolution = sharper dithering pattern
-const THUMBNAIL_SIZE = 604
-
 interface ArticleThumbnailRequest {
   postId: string
   articles: Array<{
@@ -30,42 +25,6 @@ interface ArticleThumbnailRequest {
     vote?: 'BUY' | 'HOLD' | 'SELL' | null
     queueItemId?: string  // Stable link to news_queue item (survives article deletion)
   }>
-}
-
-/**
- * Crop image to square and resize to thumbnail size
- * Returns base64 for further processing (dithering, transparency)
- */
-async function cropAndResizeToSquare(imageBase64: string): Promise<string> {
-  const imageBuffer = Buffer.from(imageBase64, 'base64')
-
-  // Get image metadata
-  const metadata = await sharp(imageBuffer).metadata()
-  const { width, height } = metadata
-
-  if (!width || !height) {
-    throw new Error('Invalid image dimensions')
-  }
-
-  // Calculate center crop for square
-  const cropSize = Math.min(width, height)
-  const left = Math.floor((width - cropSize) / 2)
-  const top = Math.floor((height - cropSize) / 2)
-
-  // Crop to square, resize, normalize, then apply tone curve
-  // out = 1.13*in - 8. Slope 1.13 preserves (slightly improves) shadow
-  // tonal separation; the small negative offset lifts highlights toward
-  // 255 instead of crushing shadows. Brighter overall while keeping
-  // dark-area detail for the Floyd-Steinberg pass.
-  const resizedBuffer = await sharp(imageBuffer)
-    .extract({ left, top, width: cropSize, height: cropSize })
-    .resize(THUMBNAIL_SIZE, THUMBNAIL_SIZE, { fit: 'fill', kernel: sharp.kernel.lanczos3 })
-    .normalise()
-    .linear(1.13, -8)
-    .png()
-    .toBuffer()
-
-  return resizedBuffer.toString('base64')
 }
 
 /**

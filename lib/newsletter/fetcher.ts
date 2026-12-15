@@ -4,8 +4,30 @@ import { parseNewsletterHtml } from '@/lib/email/parser'
 import { extractArticleContent, isArticleTooOld, isLikelyArticleUrl, isNonArticleLinkText, extractViaMarkdownNew, decodeTrackingUrl } from '@/lib/scraper/article-extractor'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { backfillMissingEmbeddings } from '@/lib/embeddings/backfill'
-import { getAllowedIngestionSenders, isAllowedIngestionSender } from '@/lib/security/ingestion-allowlist'
+import { getAllowedIngestionSenders, isAllowedIngestionSender, extractEmailAddress } from '@/lib/security/ingestion-allowlist'
 import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
+
+/**
+ * Builds a normalized deduplication key (`sender::subject`) so direct + forwarded
+ * deliveries of the same newsletter (different gmail_message_ids) are deduplicated
+ * before link extraction and daily_repo insert.
+ */
+export function buildNewsletterDedupKey(
+  from: string | null | undefined,
+  subject: string | null | undefined,
+): string | null {
+  const sender = extractEmailAddress(from) || (from || '').trim().toLowerCase()
+  if (!sender) return null
+  let normSubj = (subject || '').trim()
+  let prev = ''
+  while (normSubj !== prev) {
+    prev = normSubj
+    normSubj = normSubj.replace(/^(?:re|fwd?|wg)\s*:\s*/i, '').trim()
+  }
+  normSubj = normSubj.replace(/\s+/g, ' ').toLowerCase()
+  if (!normSubj) return null
+  return `${sender}::${normSubj}`
+}
 
 // Default fetch window - can be overridden per request
 const DEFAULT_FETCH_WINDOW_HOURS = 28
@@ -412,6 +434,22 @@ export async function runNewsletterFetch(options?: {
     }
     console.log(`[Newsletter Fetch] Found ${existingGmailIds.size} existing entries for dedup (by gmail_message_id)`)
 
+    // Cross-delivery dedup (direct subscription + auto-forwarded copy share sender+subject
+    // while carrying distinct gmail_message_ids): check recent 72h newsletters in daily_repo.
+    const dedupSinceDate = new Date(Date.now() - 72 * 60 * 60 * 1000).toISOString().split('T')[0]
+    const { data: recentNewsletters } = await supabase
+      .from('daily_repo')
+      .select('source_email, title')
+      .eq('source_type', 'newsletter')
+      .gte('newsletter_date', dedupSinceDate)
+
+    const existingContentKeys = new Set<string>()
+    for (const row of recentNewsletters || []) {
+      const k = buildNewsletterDedupKey(row.source_email, row.title)
+      if (k) existingContentKeys.add(k)
+    }
+    const seenContentKeysInRun = new Set<string>()
+
     // Process newsletters
     for (let i = 0; i < emails.length; i++) {
       const email = emails[i]
@@ -447,6 +485,28 @@ export async function runNewsletterFetch(options?: {
             })
             continue
           }
+        }
+
+        // Cross-delivery dedup: skip direct + forwarded duplicate (or duplicate copy in same batch)
+        const contentKey = buildNewsletterDedupKey(email.from, email.subject)
+        const isContentDup =
+          Boolean(contentKey) &&
+          (seenContentKeysInRun.has(contentKey!) || (!options?.force && existingContentKeys.has(contentKey!)))
+        if (isContentDup) {
+          skippedNewsletters++
+          console.log(`[Newsletter Fetch] Skipping cross-delivery duplicate (${contentKey}): "${email.subject}"`)
+          send({
+            type: 'newsletter',
+            phase: 'processing',
+            current: i + 1,
+            total: emails.length,
+            item: { title: email.subject, from: email.from, status: 'skipped' }
+          })
+          continue
+        }
+        if (contentKey) {
+          seenContentKeysInRun.add(contentKey)
+          existingContentKeys.add(contentKey)
         }
 
         const htmlContent = email.htmlBody || email.textBody || ''
