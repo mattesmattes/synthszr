@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useConfirm } from '@/components/admin/admin-feedback'
 import { useSearchParams } from 'next/navigation'
-import { Users, Mail, CheckCircle, XCircle, Clock, Trash2, Loader2, Download, Search, UserCheck, Pencil, Check, X, TrendingUp, TrendingDown, Languages } from 'lucide-react'
+import { Users, Mail, CheckCircle, XCircle, Clock, Trash2, Loader2, Download, Search, UserCheck, UserMinus, Pencil, Check, X, TrendingUp, TrendingDown, Languages } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -73,6 +73,7 @@ export default function SubscribersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [activatingId, setActivatingId] = useState<string | null>(null)
+  const [deactivatingId, setDeactivatingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editEmail, setEditEmail] = useState('')
   const [savingEmail, setSavingEmail] = useState(false)
@@ -99,6 +100,10 @@ export default function SubscribersPage() {
   }, [subscribers, selection.visibleSelectedIds])
   const pendingSelectedIds = useMemo(
     () => selectedSubscribers.filter((s) => s.status === 'pending').map((s) => s.id),
+    [selectedSubscribers],
+  )
+  const activeSelectedIds = useMemo(
+    () => selectedSubscribers.filter((s) => s.status === 'active').map((s) => s.id),
     [selectedSubscribers],
   )
 
@@ -195,6 +200,27 @@ export default function SubscribersPage() {
     }
   }
 
+  async function deactivateSubscriber(id: string) {
+    setDeactivatingId(id)
+    try {
+      const res = await fetch('/api/admin/subscribers', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status: 'pending' }),
+      })
+      if (res.ok) {
+        fetchSubscribers()
+      } else {
+        const error = await res.json()
+        toast.error(error.error || 'Deaktivierung fehlgeschlagen')
+      }
+    } catch (error) {
+      console.error('Deactivate error:', error)
+    } finally {
+      setDeactivatingId(null)
+    }
+  }
+
   async function saveEmail(id: string) {
     const trimmed = editEmail.trim().toLowerCase()
     if (!trimmed) return
@@ -261,6 +287,33 @@ export default function SubscribersPage() {
       })
       if (result.failed.length > 0) {
         toast.error(`${result.failed.length} von ${ids.length} Aktivierungen fehlgeschlagen: ${result.failed[0].error}`)
+      }
+      if (result.succeeded > 0) {
+        selection.clear()
+        await fetchSubscribers()
+      }
+    } finally {
+      setBulkBusy(null)
+    }
+  }
+
+  async function bulkDeactivateSubscribers(ids: string[]) {
+    if (ids.length === 0) return
+    setBulkBusy('deactivate')
+    try {
+      const result = await runBatched(ids, async (id) => {
+        const res = await fetch('/api/admin/subscribers', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, status: 'pending' }),
+        })
+        if (!res.ok) {
+          const err = await res.json().catch(() => null)
+          throw new Error(err?.error || `HTTP ${res.status}`)
+        }
+      })
+      if (result.failed.length > 0) {
+        toast.error(`${result.failed.length} von ${ids.length} Deaktivierungen fehlgeschlagen: ${result.failed[0].error}`)
       }
       if (result.succeeded > 0) {
         selection.clear()
@@ -523,6 +576,20 @@ export default function SubscribersPage() {
               size="sm"
               variant="outline"
               className="h-7 text-xs gap-1"
+              onClick={() => void bulkDeactivateSubscribers(activeSelectedIds)}
+              disabled={bulkBusy !== null || activeSelectedIds.length === 0}
+            >
+              {bulkBusy === 'deactivate' ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <UserMinus className="h-3 w-3 text-amber-600" />
+              )}
+              Deaktivieren ({activeSelectedIds.length})
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 text-xs gap-1"
               onClick={() => exportCSV(selectedSubscribers)}
               disabled={bulkBusy !== null || selectedSubscribers.length === 0}
             >
@@ -640,6 +707,23 @@ export default function SubscribersPage() {
                         <Loader2 className="h-3 w-3 animate-spin" />
                       ) : (
                         <UserCheck className="h-3 w-3" />
+                      )}
+                    </Button>
+                  )}
+                  {subscriber.status === 'active' && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => deactivateSubscriber(subscriber.id)}
+                      disabled={deactivatingId === subscriber.id}
+                      className="h-6 w-6 text-amber-600 hover:text-amber-700 shrink-0"
+                      title="Deaktivieren (auf Ausstehend setzen)"
+                      aria-label="Abo deaktivieren"
+                    >
+                      {deactivatingId === subscriber.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <UserMinus className="h-3 w-3" />
                       )}
                     </Button>
                   )}

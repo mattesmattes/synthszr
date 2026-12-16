@@ -115,7 +115,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// PATCH: Update subscriber (activate or edit email)
+// PATCH: Update subscriber (activate, deactivate, or edit email)
 export async function PATCH(request: NextRequest) {
   const session = await getSession()
   if (!session) {
@@ -206,6 +206,30 @@ export async function PATCH(request: NextRequest) {
 
       console.log(`[Admin] Manually activated subscriber: ${existing.email}`)
       return NextResponse.json({ success: true, email: existing.email })
+    }
+
+    // Status deactivation (back to pending / Ausstehend)
+    if (status === 'pending') {
+      if (existing.status !== 'active') {
+        return NextResponse.json({ error: 'Subscriber is not active' }, { status: 400 })
+      }
+
+      const { error: updateError } = await supabase
+        .from('subscribers')
+        .update({
+          status: 'pending',
+          confirmed_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+
+      if (updateError) {
+        console.error('Deactivate subscriber error:', updateError)
+        return NextResponse.json({ error: 'Failed to deactivate subscriber' }, { status: 500 })
+      }
+
+      console.log(`[Admin] Deactivated subscriber to pending: ${existing.email}`)
+      return NextResponse.json({ success: true, email: existing.email, status: 'pending' })
     }
 
     return NextResponse.json({ error: 'No valid update field provided' }, { status: 400 })
