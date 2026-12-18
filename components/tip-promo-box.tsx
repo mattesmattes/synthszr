@@ -2,6 +2,7 @@ import type { TipPromo } from '@/lib/tip-promos/types'
 import { sanitizeAdminHtml } from '@/lib/security/sanitize-html'
 import { PodcastPromoBadges } from '@/components/podcast-badges'
 import { applyDateToHeadline } from '@/lib/tip-promos/headline'
+import { resolveTipPromoWebLink } from '@/lib/tip-promos/link'
 
 interface TipPromoBoxProps {
   promo: TipPromo
@@ -18,7 +19,9 @@ export function TipPromoBox({ promo, inline = false }: TipPromoBoxProps) {
   const gradient = `linear-gradient(${promo.gradient_direction}, ${promo.gradient_from}, ${promo.gradient_to})`
   const isPodcast = promo.type === 'podcast' && !!promo.podcast
   const hasCta = !isPodcast && promo.link_url && promo.cta_label
-  const isExternal = promo.link_url?.startsWith('http')
+  const { href: resolvedHref, isExternal } = hasCta
+    ? resolveTipPromoWebLink(promo.link_url || '')
+    : { href: '', isExternal: false }
 
   return (
     <div
@@ -46,7 +49,7 @@ export function TipPromoBox({ promo, inline = false }: TipPromoBoxProps) {
 
       {hasCta && (
         <a
-          href={promo.link_url}
+          href={resolvedHref}
           target={isExternal ? '_blank' : undefined}
           rel={isExternal ? 'noopener noreferrer' : undefined}
           className="mt-2 inline-block text-sm font-semibold underline underline-offset-2 hover:opacity-80 transition-opacity"

@@ -135,6 +135,7 @@ export async function POST(request: NextRequest) {
         undefined,
         activeTipPromo,
         '{{REFERRAL_TOKEN}}',
+        '{{PREFERENCES_URL}}',
       )
 
       // If the test address belongs to a subscriber, mint real link tokens
@@ -148,7 +149,7 @@ export async function POST(request: NextRequest) {
         .maybeSingle()
 
       let unsubscribeUrl = `${BASE_URL}/newsletter/unsubscribe?confirm=1&token=test-preview`
-      let preferencesUrl = `${BASE_URL}/newsletter/preferences?token=test-preview`
+      let preferencesUrl = `${BASE_URL}/${testLocale}/newsletter/preferences?token=test-preview`
       let referralToken = 'test-preview'
       let commentToken = 'test-preview'
 
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
 
         const tokens = bySubscriber.get(testSubscriber.id)!
         unsubscribeUrl = `${BASE_URL}/newsletter/unsubscribe?confirm=1&token=${tokens.unsubscribe.rawToken}`
-        preferencesUrl = `${BASE_URL}/newsletter/preferences?token=${tokens.preferences.rawToken}`
+        preferencesUrl = `${BASE_URL}/${testLocale}/newsletter/preferences?token=${tokens.preferences.rawToken}`
         referralToken = tokens.referral.rawToken
         commentToken = tokens.comment.rawToken
       }
@@ -188,6 +189,7 @@ export async function POST(request: NextRequest) {
         })
       )
       const html = baseTestHtml
+        .replaceAll('{{PREFERENCES_URL}}', preferencesUrl)
         .replaceAll('{{REFERRAL_TOKEN}}', referralToken)
         .replaceAll('{{COMMENT_TOKEN}}', commentToken)
 
@@ -269,6 +271,7 @@ export async function POST(request: NextRequest) {
         locale !== 'de' ? post.content : undefined, // Pass original content for non-German locales
         localeTipPromo,
         '{{REFERRAL_TOKEN}}',
+        '{{PREFERENCES_URL}}',
       )
       contentByLocale.set(locale, emailContent)
 
@@ -354,15 +357,14 @@ export async function POST(request: NextRequest) {
 
         const batchEmails = batch.map(subscriber => {
           const tokens = bySubscriber.get(subscriber.id)!
-          const localePath = locale === 'de' ? '' : `/${locale}`
           const unsubscribeUrl = `${BASE_URL}/newsletter/unsubscribe?confirm=1&token=${tokens.unsubscribe.rawToken}`
-          const preferencesUrl = `${BASE_URL}${localePath}/newsletter/preferences?token=${tokens.preferences.rawToken}`
+          const preferencesUrl = `${BASE_URL}/${locale}/newsletter/preferences?token=${tokens.preferences.rawToken}`
 
           // Replace placeholders with subscriber-specific URLs. No subscriber
           // id appears in any link any more (SEC-001).
           const html = baseHtml
             .replace('{{UNSUBSCRIBE_URL}}', unsubscribeUrl)
-            .replace('{{PREFERENCES_URL}}', preferencesUrl)
+            .replaceAll('{{PREFERENCES_URL}}', preferencesUrl)
             .replaceAll('{{REFERRAL_TOKEN}}', tokens.referral.rawToken)
             .replaceAll('{{COMMENT_TOKEN}}', tokens.comment.rawToken)
 

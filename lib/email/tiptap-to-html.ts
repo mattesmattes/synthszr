@@ -7,6 +7,7 @@ import { KNOWN_COMPANIES, KNOWN_PREMARKET_COMPANIES } from '@/lib/data/companies
 import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 import { PODCAST_APPLE, PODCAST_SPOTIFY } from '@/lib/podcast/platform-links'
 import { applyDateToHeadline } from '@/lib/tip-promos/headline'
+import { isLanguageSwitchPromoUrl } from '@/lib/tip-promos/link'
 import {
   barometerHtml,
   convertNodeToHtml,
@@ -196,6 +197,7 @@ export async function generateEmailContentWithVotes(
   originalContent?: unknown,
   tipPromo?: TipPromoEmailInput | null,
   referralTokenPlaceholder?: string,
+  preferencesUrlPlaceholder?: string,
 ): Promise<string> {
   const rawContent = post.content
   let doc: TiptapDoc | null = null
@@ -540,9 +542,12 @@ export async function generateEmailContentWithVotes(
       const rawHref = (tipPromo.link_url || '').trim()
       const isSingleSlashRelative = rawHref.startsWith('/') && !rawHref.startsWith('//')
       const isReferralLink = isSingleSlashRelative && rawHref.includes('/referral')
-      const promoHref = isSingleSlashRelative
-        ? `${baseUrl}${rawHref}${isReferralLink && referralTokenPlaceholder ? `${rawHref.includes('?') ? '&' : '?'}token=${referralTokenPlaceholder}` : ''}`
-        : sanitizeUrl(rawHref)
+      const promoHref =
+        preferencesUrlPlaceholder && isLanguageSwitchPromoUrl(rawHref)
+          ? preferencesUrlPlaceholder
+          : isSingleSlashRelative
+            ? `${baseUrl}${rawHref}${isReferralLink && referralTokenPlaceholder ? `${rawHref.includes('?') ? '&' : '?'}token=${referralTokenPlaceholder}` : ''}`
+            : sanitizeUrl(rawHref)
       const ctaHtml = promoHref && tipPromo.cta_label
         ? `<div style="margin-top:8px;"><a href="${escapeAttr(promoHref)}" style="color:${escapeAttr(safeTextColor)};font-weight:600;text-decoration:underline;">${escapeHtml(tipPromo.cta_label)}</a></div>`
         : ''

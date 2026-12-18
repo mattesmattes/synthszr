@@ -278,6 +278,9 @@ function TipEditor({ promo, podcastPreview, onUpdate, onDelete, onDuplicate }: {
                     onChange={e => onUpdate({ link_url: e.target.value })}
                     placeholder="https://…"
                   />
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Sprachwechsel: <code className="font-mono">/newsletter/preferences</code> oder <code className="font-mono">/?openLangSwitch=1</code> öffnet im Web das Sprach-Popup und im Newsletter die persönliche Sprach-Einstellung.
+                  </p>
                 </div>
                 <div>
                   <Label className="text-xs">Linktext (optional)</Label>
