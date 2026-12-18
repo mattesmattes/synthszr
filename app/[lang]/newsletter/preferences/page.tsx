@@ -12,7 +12,8 @@ interface PageProps {
 
 function PreferencesContent({ params }: PageProps) {
   const searchParams = useSearchParams()
-  const token = searchParams.get('token')
+  const urlToken = searchParams.get('token')
+  const [token, setToken] = useState<string | null>(() => urlToken)
 
   const [locale, setLocale] = useState<LanguageCode>('de')
   const [loading, setLoading] = useState(true)
@@ -24,14 +25,23 @@ function PreferencesContent({ params }: PageProps) {
   const [email, setEmail] = useState<string>('')
 
   useEffect(() => {
+    if (urlToken && urlToken !== token) {
+      setToken(urlToken)
+    }
+  }, [urlToken, token])
+
+  useEffect(() => {
+    let cancelled = false
+
     async function init() {
       const { lang } = await params
+      if (cancelled) return
       setLocale(lang as LanguageCode)
 
       // Fetch available languages
       try {
         const res = await fetch('/api/languages')
-        if (res.ok) {
+        if (res.ok && !cancelled) {
           const data = await res.json()
           setLanguages(data.languages || [])
         }
@@ -43,8 +53,11 @@ function PreferencesContent({ params }: PageProps) {
       if (token) {
         try {
           const res = await fetch(`/api/newsletter/preferences?token=${encodeURIComponent(token)}`)
+          if (cancelled) return
           if (res.ok) {
             const data = await res.json()
+            if (cancelled) return
+            setError(null)
             setEmail(data.email || '')
             setSelectedLanguage(data.language || 'de')
             // Take the credential out of the visible URL once it has been
@@ -54,18 +67,22 @@ function PreferencesContent({ params }: PageProps) {
             window.history.replaceState(null, '', window.location.pathname)
           } else {
             const data = await res.json()
-            setError(data.error || 'Ungültiger oder abgelaufener Link')
+            if (!cancelled) setError(data.error || 'Ungültiger oder abgelaufener Link')
           }
         } catch {
-          setError('Fehler beim Laden der Einstellungen')
+          if (!cancelled) setError('Fehler beim Laden der Einstellungen')
         }
       } else {
         setError('Kein Zugangstoken vorhanden')
       }
 
-      setLoading(false)
+      if (!cancelled) setLoading(false)
     }
-    init()
+    void init()
+
+    return () => {
+      cancelled = true
+    }
   }, [params, token])
 
   async function handleSave() {
