@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
       throw err
     }
     const body = (rawBody && typeof rawBody === 'object' ? rawBody : {}) as Record<string, unknown>
-    const { email, name, language = 'en', ref } = body
+    const { email, name, language = 'de', ref } = body
 
     if (
       language !== undefined &&
@@ -127,7 +127,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    const langStr = typeof language === 'string' ? language.trim().toLowerCase() : 'en'
+    const langStr = typeof language === 'string' ? language.trim().toLowerCase() : 'de'
 
     const rawRef = typeof ref === 'string' ? ref.trim().slice(0, 32) : ''
     if (/[\x00-\x1F\x7F]/.test(rawRef) || hasLoneSurrogate(rawRef)) {
@@ -231,6 +231,7 @@ export async function POST(request: NextRequest) {
           .update({
             confirmation_sent_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
+            preferences: { language: langStr },
           })
           .eq('id', existing.id)
 
@@ -279,7 +280,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function sendConfirmationEmail(email: string, token: string, language: string = 'en') {
+async function sendConfirmationEmail(email: string, token: string, language: string = 'de') {
   const confirmationUrl = `${BASE_URL}/api/newsletter/confirm?token=${token}`
 
   const html = await render(ConfirmationEmail({ confirmationUrl, locale: language }))

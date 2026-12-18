@@ -4,6 +4,11 @@ import type React from "react"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { usePathname } from "next/navigation"
 import { X, Loader2, CheckCircle2 } from "lucide-react"
+import {
+  extractLocaleFromPathname,
+  getSignupLanguageOptions,
+  getStoredRefCode,
+} from "@/lib/newsletter/signup-language"
 
 const COOKIE_NAME = 'synthszr_subscribed'
 const COOKIE_DAYS = 365
@@ -47,12 +52,22 @@ function getCookie(name: string): string | null {
 
 export function NewsletterPopup() {
   const pathname = usePathname()
+  const pageLocale = extractLocaleFromPathname(pathname)
   const isAdminRoute = Boolean(pathname?.startsWith('/admin') || pathname?.startsWith('/login'))
   const [isVisible, setIsVisible] = useState(false)
   const [email, setEmail] = useState("")
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(pageLocale)
+  const userPickedLangRef = useRef(false)
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
   const [errorMessage, setErrorMessage] = useState("")
   const popupRef = useRef<HTMLDivElement>(null)
+  const languageOptions = getSignupLanguageOptions(pageLocale)
+
+  useEffect(() => {
+    if (!userPickedLangRef.current) {
+      setSelectedLanguage(pageLocale)
+    }
+  }, [pageLocale])
 
   // Always use English for the popup (design decision: English is the universal default)
   // The popup should show English to all users regardless of URL locale
@@ -145,7 +160,7 @@ export function NewsletterPopup() {
       const res = await fetch('/api/newsletter/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, language: 'en' }),
+        body: JSON.stringify({ email, language: selectedLanguage, ref: getStoredRefCode() }),
       })
 
       const data = await res.json()
@@ -215,6 +230,31 @@ export function NewsletterPopup() {
             <p className="text-base md:text-lg text-muted-foreground/70 leading-relaxed mb-6">
               {t.subheading}
             </p>
+
+            {/* Language selector */}
+            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Newsletter language">
+              {languageOptions.map((opt) => {
+                const isSelected = selectedLanguage === opt.code
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      userPickedLangRef.current = true
+                      setSelectedLanguage(opt.code)
+                    }}
+                    className={`px-2.5 py-1 text-xs font-medium border transition-colors ${
+                      isSelected
+                        ? 'bg-foreground text-background border-foreground'
+                        : 'bg-background/70 text-foreground/80 border-border hover:bg-background'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
 
             {/* Form */}
             <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">

@@ -1,22 +1,15 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Loader2, CheckCircle2, AlertCircle } from "lucide-react"
 import type { LanguageCode } from "@/lib/types"
+import {
+  getSignupLanguageOptions,
+  getStoredRefCode,
+} from "@/lib/newsletter/signup-language"
 
 type SubscribeStatus = 'idle' | 'loading' | 'success' | 'error'
-
-/** Empfehlungscode aus ?ref= lesen und persistieren, damit er eine spätere Anmeldung überlebt. */
-function getRefCode(): string | undefined {
-  if (typeof window === 'undefined') return undefined
-  const fromUrl = new URLSearchParams(window.location.search).get('ref')
-  if (fromUrl) {
-    try { localStorage.setItem('synthszr_ref', fromUrl) } catch {}
-    return fromUrl
-  }
-  try { return localStorage.getItem('synthszr_ref') || undefined } catch { return undefined }
-}
 
 interface NewsletterProps {
   locale?: LanguageCode
@@ -24,8 +17,17 @@ interface NewsletterProps {
 
 export function Newsletter({ locale = 'de' }: NewsletterProps) {
   const [email, setEmail] = useState("")
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(locale)
+  const userPickedLangRef = useRef(false)
   const [status, setStatus] = useState<SubscribeStatus>('idle')
   const [message, setMessage] = useState("")
+  const languageOptions = getSignupLanguageOptions(locale)
+
+  useEffect(() => {
+    if (!userPickedLangRef.current) {
+      setSelectedLanguage(locale)
+    }
+  }, [locale])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -39,7 +41,7 @@ export function Newsletter({ locale = 'de' }: NewsletterProps) {
       const res = await fetch('/api/newsletter/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, language: locale, ref: getRefCode() }),
+        body: JSON.stringify({ email, language: selectedLanguage, ref: getStoredRefCode() }),
       })
 
       const data = await res.json()
@@ -77,31 +79,56 @@ export function Newsletter({ locale = 'de' }: NewsletterProps) {
             <p className="text-sm text-green-800">{message}</p>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-3 sm:flex-row">
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="your@email.com"
-              required
-              disabled={status === 'loading'}
-              className="flex-1 rounded-sm border border-border bg-background px-4 py-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={status === 'loading'}
-              className="rounded-sm bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {status === 'loading' ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Sending...
-                </>
-              ) : (
-                'Subscribe'
-              )}
-            </button>
-          </form>
+          <div className="mt-6 space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Newsletter language">
+              {languageOptions.map((opt) => {
+                const isSelected = selectedLanguage === opt.code
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      userPickedLangRef.current = true
+                      setSelectedLanguage(opt.code)
+                    }}
+                    className={`rounded-sm px-2.5 py-1 text-xs font-medium border transition-colors ${
+                      isSelected
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-background/80 text-foreground border-border hover:bg-background'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                )
+              })}
+            </div>
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="your@email.com"
+                required
+                disabled={status === 'loading'}
+                className="flex-1 rounded-sm border border-border bg-background px-4 py-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={status === 'loading'}
+                className="rounded-sm bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {status === 'loading' ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sending...
+                  </>
+                ) : (
+                  'Subscribe'
+                )}
+              </button>
+            </form>
+          </div>
         )}
 
         {status === 'error' && message && (

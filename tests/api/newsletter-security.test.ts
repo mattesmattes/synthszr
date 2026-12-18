@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
   tokenInserts: [] as any[],
   tokenDeletes: [] as any[],
   subscriberUpdates: [] as any[],
+  subscriberInserts: [] as any[],
   // Rows that resolveSubscriberToken should find, keyed by hash.
   actionTokens: [] as any[],
   sentMails: [] as any[],
@@ -70,7 +71,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
       const resolve = async () => {
         if (table === 'subscribers') {
-          if (pending === 'insert') return { data: db.insertedSubscriber, error: null }
+          if (pending === 'insert') { db.subscriberInserts.push(payload); return { data: db.insertedSubscriber, error: null } }
           if (pending === 'update') { db.subscriberUpdates.push({ filters, payload }); return { data: null, error: null } }
           return { data: db.existingSubscriber, error: db.existingSubscriber ? null : { code: 'PGRST116' } }
         }
@@ -122,6 +123,7 @@ beforeEach(() => {
   db.tokenInserts.length = 0
   db.tokenDeletes.length = 0
   db.subscriberUpdates.length = 0
+  db.subscriberInserts.length = 0
   db.actionTokens.length = 0
   db.sentMails.length = 0
 })
@@ -196,6 +198,26 @@ describe('POST /api/newsletter/subscribe', () => {
       body: JSON.stringify({ email: 'not-an-email' }),
     }))
     expect(response.status).toBe(400)
+  })
+
+  it('defaults language to de when omitted and honors explicit en selection', async () => {
+    const defaultRes = await subscribe(new NextRequest('https://www.synthszr.com/api/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://www.synthszr.com' },
+      body: JSON.stringify({ email: 'default-lang@example.com' }),
+    }))
+    expect(defaultRes.status).toBe(202)
+    expect(db.subscriberInserts[0]?.preferences).toEqual({ language: 'de' })
+    expect(db.sentMails[0]?.subject).toMatch(/bestätige/i)
+
+    const enRes = await subscribe(new NextRequest('https://www.synthszr.com/api/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://www.synthszr.com' },
+      body: JSON.stringify({ email: 'en-lang@example.com', language: 'en' }),
+    }))
+    expect(enRes.status).toBe(202)
+    expect(db.subscriberInserts[1]?.preferences).toEqual({ language: 'en' })
+    expect(db.sentMails[1]?.subject).toMatch(/confirm/i)
   })
 })
 
