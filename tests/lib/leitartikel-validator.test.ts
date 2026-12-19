@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest'
+import { validateLeitartikelMarkdown } from '@/lib/leitartikel/pipeline'
+
+function makeWords(count: number): string {
+  return Array.from({ length: count }, (_, i) => `Wort${i}`).join(' ')
+}
+
+function buildArticle(introWords: number, bodyWords: number): string {
+  const intro = makeWords(introWords)
+  const body = makeWords(bodyWords)
+  return `${intro}
+
+## Google baut seine Gemini-API im neuen Takt um
+
+${body} → [VentureBeat](https://venturebeat.com/example)`
+}
+
+describe('validateLeitartikelMarkdown — reduzierte Ziel-Textmenge (~15 % kürzer)', () => {
+  const originalWordCount = 1000
+  const requiredUrls = ['https://venturebeat.com/example']
+
+  it('akzeptiert einen Text bei rund 85 % der Original-Wortzahl', () => {
+    // ~70 Intro + 9 H2 + ~770 Body + 1 Quelle = ~850 Wörter (~85 %)
+    const md = buildArticle(70, 770)
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.wordCount).toBeGreaterThanOrEqual(840)
+    expect(result.wordCount).toBeLessThanOrEqual(860)
+    expect(result.ok).toBe(true)
+    expect(result.errors).toEqual([])
+  })
+
+  it('meldet einen Text bei rund 110 % der Original-Wortzahl als zu lang', () => {
+    // ~70 Intro + 9 H2 + ~1020 Body + 1 Quelle = ~1100 Wörter (> 1020 maxAllowed)
+    const md = buildArticle(70, 1020)
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.ok).toBe(false)
+    expect(result.errors.some((e) => e.includes('Text ist zu lang'))).toBe(true)
+  })
+
+  it('meldet einen Text bei rund 60 % der Original-Wortzahl als zu kurz', () => {
+    // ~70 Intro + 9 H2 + ~520 Body + 1 Quelle = ~600 Wörter (< 700 minAllowed)
+    const md = buildArticle(70, 520)
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.ok).toBe(false)
+    expect(result.errors.some((e) => e.includes('Text ist zu kurz'))).toBe(true)
+  })
+})

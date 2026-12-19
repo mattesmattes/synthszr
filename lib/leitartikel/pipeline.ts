@@ -63,6 +63,15 @@ interface SourceSectionInfo {
 
 const MAX_REPAIR_ATTEMPTS = 2
 
+const TARGET_MIN_RATIO = 0.78
+const TARGET_MAX_RATIO = 0.95
+const VALIDATOR_MIN_RATIO = 0.70
+const VALIDATOR_MAX_RATIO = 1.02
+const INTRO_TARGET_MIN_WORDS = 55
+const INTRO_TARGET_MAX_WORDS = 95
+const INTRO_VALIDATOR_MIN_WORDS = 35
+const INTRO_VALIDATOR_MAX_WORDS = 130
+
 const FORBIDDEN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'Negations-Reframe („nicht nur … sondern“)', regex: /\bnicht nur\b[^.!?\n]{0,140}\bsondern\b/gi },
   { label: 'Negations-Reframe („ist nicht … sondern“)', regex: /\bist nicht\b[^.!?\n]{0,100}\bsondern\b/gi },
@@ -140,7 +149,7 @@ Deine Aufgabe: Verwandle den übergebenen deutschen Original-Blogpost in einen d
 
 VERBINDLICHE GRUNDREGELN:
 1. QUELLE: Ausschließlich der übergebene deutsche Blogpost. Erfinde keine Fakten, keine Zahlen, keine Zitate, keine URLs und keine fremden Metaphern.
-2. EINSTIEG (vor der ersten ##-Überschrift): Genau EIN sachlich-analytischer Absatz (65 bis 120 Wörter). Steige sofort in den gemeinsamen wirtschaftlichen oder technischen Mechanismus ein, der die Themen verbindet. Verboten sind Begrüßungen, Inhaltsverzeichnisse und Meta-Reflexionen wie „Sieben Meldungen, eine gemeinsame Frage“, „Der heutige Tag zeigt“ oder „Schaut man auf die News“.
+2. EINSTIEG (vor der ersten ##-Überschrift): Genau EIN sachlich-analytischer Absatz (${INTRO_TARGET_MIN_WORDS} bis ${INTRO_TARGET_MAX_WORDS} Wörter). Steige sofort in den gemeinsamen wirtschaftlichen oder technischen Mechanismus ein, der die Themen verbindet. Verboten sind Begrüßungen, Inhaltsverzeichnisse und Meta-Reflexionen wie „Sieben Meldungen, eine gemeinsame Frage“, „Der heutige Tag zeigt“ oder „Schaut man auf die News“.
 3. ABSCHNITTSSTRUKTUR: Erzeuge EXAKT so viele ##-Überschriften (H2) wie der Original-Blogpost News-Abschnitte hat, in EXAKT derselben Reihenfolge (damit die bestehenden Artikel-Thumbnails 1:1 passen). Keine ###-Zwischenüberschriften, keine # H1.
 4. H2-HEADLINES (strikt):
    - Jede ##-Überschrift ist ein vollständiger, aus sich heraus verständlicher deutscher Aussagesatz mit klarem Subjekt, Verb und konkretem Fakt (maximal rund 85 Zeichen).
@@ -153,9 +162,9 @@ VERBINDLICHE GRUNDREGELN:
    - Verbinde aufeinanderfolgende Abschnitte durch natürliche, sachlich-analytische Übergangssätze aus dem vorigen Abschnitt heraus (ohne mechanische Floskeln).
    - KEINE „Synthszr Take:“, „Synthszr Contra:“ oder „Mattes Synthese:“ Labels oder abgetrennten Take-Absätze! Webe die analytische Einordnung jedes ursprünglichen Synthszr Takes nahtlos als Schlussabsatz (oder direkt in die Argumentation) des jeweiligen Abschnitts ein.
    - KEIN separater Schlussabsatz nach dem letzten Abschnitt! Der Artikel endet direkt mit dem letzten News-Abschnitt und seiner Quellenzeile.
-7. FAKTEN- & LÄNGENTREUE:
-   - Übernimm ALLE konkreten Zahlen, Preise, Benchmarks, Demos, Namen und Zitate aus dem Originalpost. Nichts Wesentliches weglassen oder zusammenkürzen.
-   - Ziel-Wortumfang: 95 bis 115 Prozent der Wortzahl des Originalposts.
+7. FAKTEN- & LÄNGENDICHTE:
+   - Übernimm ALLE harten Fakten, Zahlen, Preise, Benchmarks, Namen, Zitate und Gegenstimmen aus dem Originalpost, formuliere aber deutlich straffer und dichter: streiche Doppelungen, langatmige Erklärschleifen und Füllsätze.
+   - Ziel-Wortumfang: rund 85 Prozent der Wortzahl des Originalposts (Korridor: 78 bis 95 Prozent).
 8. STRUKTURMARKER ERHALTEN (zwingend für Web + Newsletter):
    - Behalte am Ende jedes Abschnitts ALLE originalen {Company}-Tags und die originale Quellenzeile mit „→ [Quelle](URL), [Quelle2](URL)“ mit exakt unveränderten URLs.
    - Gib keine {lex:...}-Tags aus (die Glossar-Verlinkung erfolgt anschließend automatisch).
@@ -174,8 +183,8 @@ function buildUserPrompt(
   originalWordCount: number,
   title?: string,
 ): string {
-  const minWords = Math.round(originalWordCount * 0.92)
-  const maxWords = Math.round(originalWordCount * 1.15)
+  const minWords = Math.round(originalWordCount * TARGET_MIN_RATIO)
+  const maxWords = Math.round(originalWordCount * TARGET_MAX_RATIO)
   const sectionBlocks = sections
     .map(
       (s, i) => `### Original-Abschnitt ${i + 1} (Original-H2: ${s.headingText})
@@ -190,11 +199,11 @@ ${s.markdown}`,
 
 Vorgaben für diesen Lauf:
 - Exakt ${sections.length} Abschnitte mit ##-Überschriften in derselben Reihenfolge wie unten.
-- Genau 1 sachlich-analytischer Einstiegsabsatz vor Abschnitt 1 (65–120 Wörter, ohne Meta-Reflexion).
-- Ziel-Wortumfang: ${minWords} bis ${maxWords} Wörter (Original: ${originalWordCount} Wörter).
+- Genau 1 sachlich-analytischer Einstiegsabsatz vor Abschnitt 1 (${INTRO_TARGET_MIN_WORDS}–${INTRO_TARGET_MAX_WORDS} Wörter, ohne Meta-Reflexion).
+- Ziel-Wortumfang: ${minWords} bis ${maxWords} Wörter (rund 15 Prozent kompakter als das Original mit ${originalWordCount} Wörtern).
 - Alle Pflicht-URLs und Pflicht-Tags am Ende des jeweiligen Abschnitts exakt unverändert erhalten.
 - Keine ##-Überschrift mit Doppelpunkt (:).
-- Alle Personennamen, Beispiele, Zitate und Gegenstimmen aus jedem Original-Abschnitt vollständig erhalten.
+- Alle Personennamen, Beispiele, Zitate und Gegenstimmen aus jedem Original-Abschnitt vollständig erhalten. Straffe Satzbau und Erklärungen statt Fakten wegzulassen.
 - Kein separater Schlussabsatz nach Abschnitt ${sections.length}.
 
 ORIGINAL-BLOGPOST:
@@ -212,13 +221,13 @@ function buildRepairPrompt(
 ${errors.map((e, i) => `${i + 1}. ${e}`).join('\n')}
 
 Korrigiere ALLE aufgeführten Verstöße präzise und gib den VOLLSTÄNDIGEN überarbeiteten Markdown-Artikel zurück (ohne Vorwort, ohne Codeblock).
-Streiche niemals inhaltliche Absätze, Personennamen, Beispiele oder Zitate aus dem vorherigen Entwurf, außer ein Punkt oben fordert das ausdrücklich (etwa einen zusätzlichen Schlussabsatz).
+Streiche niemals inhaltliche Absätze, Personennamen, Zahlen, Beispiele oder Zitate aus dem vorherigen Entwurf, außer ein Punkt oben fordert das ausdrücklich (etwa einen zusätzlichen Schlussabsatz). Wenn ein Punkt oben „Text ist zu lang“ meldet, straffe Satzbau, Wiederholungen und Füllsätze sprachlich, ohne Fakten, Namen oder Zitate wegzulassen.
 Halte dabei sämtliche übrigen Regeln ein:
 - Exakt ${sections.length} ##-Überschriften in derselben Reihenfolge, alle als vollständige deutsche Aussagesätze ohne Doppelpunkt (:).
-- Genau 1 sachlich-analytischer Einstiegsabsatz vor der ersten ##-Überschrift (65–120 Wörter).
+- Genau 1 sachlich-analytischer Einstiegsabsatz vor der ersten ##-Überschrift (${INTRO_TARGET_MIN_WORDS}–${INTRO_TARGET_MAX_WORDS} Wörter).
 - Kein „Synthszr Take:“, kein gefetteter Einstiegssatz direkt nach ##, kein separater Schlussabsatz nach Abschnitt ${sections.length}.
 - 0 Gedankenstriche (— oder –), 0 Negations-Reframes, 0 tote KI-Floskeln.
-- Ziel-Wortumfang: ${Math.round(originalWordCount * 0.92)} bis ${Math.round(originalWordCount * 1.15)} Wörter.
+- Ziel-Wortumfang: ${Math.round(originalWordCount * TARGET_MIN_RATIO)} bis ${Math.round(originalWordCount * TARGET_MAX_RATIO)} Wörter.
 - Alle Pflicht-URLs und {Company}-Tags exakt unverändert beibehalten.
 
 VORHERIGER ENTWURF:
@@ -266,8 +275,8 @@ export function validateLeitartikelMarkdown(
     if (introParagraphs.length !== 1) {
       errors.push(`Vor der ersten ##-Überschrift muss genau 1 Absatz stehen (gefunden: ${introParagraphs.length}).`)
     }
-    if (introWords < 40 || introWords > 160) {
-      errors.push(`Der Einstiegsabsatz hat ${introWords} Wörter (Ziel: 65–120 Wörter).`)
+    if (introWords < INTRO_VALIDATOR_MIN_WORDS || introWords > INTRO_VALIDATOR_MAX_WORDS) {
+      errors.push(`Der Einstiegsabsatz hat ${introWords} Wörter (Ziel: ${INTRO_TARGET_MIN_WORDS}–${INTRO_TARGET_MAX_WORDS} Wörter).`)
     }
   }
 
@@ -300,8 +309,8 @@ export function validateLeitartikelMarkdown(
 
   // Wortzahl-Rahmen
   const wordCount = countMarkdownWords(trimmed)
-  const minAllowed = Math.round(originalWordCount * 0.85)
-  const maxAllowed = Math.round(originalWordCount * 1.25)
+  const minAllowed = Math.round(originalWordCount * VALIDATOR_MIN_RATIO)
+  const maxAllowed = Math.round(originalWordCount * VALIDATOR_MAX_RATIO)
   if (wordCount < minAllowed) {
     errors.push(`Text ist zu kurz: ${wordCount} Wörter (Minimum: ${minAllowed}, Original: ${originalWordCount}). Erhalte alle Fakten und Details.`)
   } else if (wordCount > maxAllowed) {
