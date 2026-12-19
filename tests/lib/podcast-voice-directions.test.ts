@@ -28,7 +28,7 @@ describe('Leitfaden VOICE_DIRECTIONS', () => {
     ['EN', VOICE_DIRECTIONS_EN],
     ['DE', VOICE_DIRECTIONS_DE],
   ])('%s: style nur wo nötig, kurz, Laute an der Stelle, alle erlaubten Hinweise genannt', (_, guide) => {
-    expect(guide).toMatch(/Gemini/)
+    expect(guide).toMatch(/gpt-realtime-2\.1-mini/)
     expect(guide).toMatch(/style/)
     expect(guide).toMatch(/two to five|zwei bis fünf/)
     expect(guide).toMatch(/half|Hälfte/)

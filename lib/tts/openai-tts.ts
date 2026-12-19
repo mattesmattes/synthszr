@@ -19,7 +19,7 @@ import {
   type PodcastTTSProvider,
 } from '@/lib/tts/gemini-voices'
 import { generateSpeechOpenAIRealtime } from '@/lib/tts/openai-realtime-tts'
-import { isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
+import { DEFAULT_OPENAI_TTS_MODEL, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 
 // OpenAI TTS voices
 export type TTSVoice = 'alloy' | 'ash' | 'ballad' | 'cedar' | 'coral' | 'echo' | 'fable' | 'marin' | 'nova' | 'onyx' | 'sage' | 'shimmer' | 'verse'
@@ -191,7 +191,7 @@ export async function getTTSSettings(): Promise<TTSSettings> {
     tts_news_voice_en: (settingsMap.tts_news_voice_en as TTSVoice) || 'nova',
     tts_synthszr_voice_de: (settingsMap.tts_synthszr_voice_de as TTSVoice) || 'onyx',
     tts_synthszr_voice_en: (settingsMap.tts_synthszr_voice_en as TTSVoice) || 'onyx',
-    tts_model: (settingsMap.tts_model as TTSModel) || 'gpt-4o-mini-tts',
+    tts_model: (settingsMap.tts_model as TTSModel) || DEFAULT_OPENAI_TTS_MODEL,
     tts_enabled: settingsMap.tts_enabled !== false, // Default to true
     // Podcast legacy (backwards compatible)
     podcast_host_voice_id: (settingsMap.podcast_host_voice_id as string) || 'nova',

@@ -22,19 +22,31 @@ const REALTIME_TIMEOUT_MS = 60_000
 const MIN_REALTIME_AUDIO_SEC = 0.15
 
 const VERBATIM_BASE_INSTRUCTION =
-  'You are a deterministic text-to-speech voice actor. Read the exact user message aloud verbatim, word for word, in the exact language it is written in (e.g., German or English). Never translate, paraphrase, add greetings, answer questions, or omit words. Speak only the provided text.'
+  'Read the exact user message aloud word for word as a lively, expressive podcast speaker in the exact language written (German or English). Match the persona, delivery style, and vocal cues with natural rhythm, inflection, and real human phrasing — never flat, sleepy, or robotic. Never add, omit, translate, answer, or paraphrase any words.'
+
+export const EMMA_HOST_PERSONA_INSTRUCTION =
+  'Sharp-tongued, warm veteran tech journalist: lively, brisk conversational energy, expressive inflection, crisp articulation, never flat or robotic.'
 
 export const SYNTHSZR_GUEST_ACCENT_INSTRUCTION =
-  'Speak with a natural, understated British accent (refined Received Pronunciation, never caricatured).'
+  'Provocative, witty business commentator speaking with a natural, understated British accent (refined Received Pronunciation, never caricatured): confident, articulate, expressive cadence.'
 
-export function buildRealtimeVerbatimInstructions(direction?: string, speaker?: 'HOST' | 'GUEST'): string {
+export function buildRealtimeVerbatimInstructions(
+  direction?: string,
+  speaker?: 'HOST' | 'GUEST',
+  cues?: string[],
+): string {
   const parts = [VERBATIM_BASE_INSTRUCTION]
-  if (speaker === 'GUEST') {
+  if (speaker === 'HOST') {
+    parts.push(`Voice persona: ${EMMA_HOST_PERSONA_INSTRUCTION}`)
+  } else if (speaker === 'GUEST') {
     parts.push(`Voice persona: ${SYNTHSZR_GUEST_ACCENT_INSTRUCTION}`)
   }
   const style = direction?.trim()
   if (style) {
     parts.push(`Delivery style: ${style}`)
+  }
+  if (cues && cues.length > 0) {
+    parts.push(`Vocal cues: ${cues.join(' ')}`)
   }
   return parts.join('\n')
 }
@@ -50,6 +62,7 @@ export interface OpenAIRealtimeSpeechOptions {
   voice: string
   model: string
   instructions?: string
+  cues?: string[]
   speaker?: 'HOST' | 'GUEST'
   apiKey?: string
   timeoutMs?: number
@@ -160,7 +173,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
             response: {
               conversation: 'none',
               output_modalities: ['audio'],
-              instructions: buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker),
+              instructions: buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker, opts.cues),
               audio: {
                 output: {
                   voice: opts.voice,
@@ -237,7 +250,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
 /** Mit Retry bei 429, 5xx, Timeout, Verbindungsabbruch und zu kurzem Audio. */
 export async function generateSpeechOpenAIRealtime(opts: OpenAIRealtimeSpeechOptions): Promise<Buffer> {
   console.log(
-    `[TTS-OpenAI-Realtime] model=${opts.model}, voice=${opts.voice}, len=${opts.text.length}${opts.instructions ? `, emotion="${opts.instructions}"` : ', emotion=none'}`,
+    `[TTS-OpenAI-Realtime] model=${opts.model}, voice=${opts.voice}, len=${opts.text.length}${opts.instructions ? `, emotion="${opts.instructions}"` : ', emotion=none'}${opts.cues?.length ? `, cues=${opts.cues.length}` : ''}`,
   )
   return withRetry(() => requestOpenAIRealtimeSpeech(opts), `OpenAI Realtime TTS (${opts.voice})`)
 }

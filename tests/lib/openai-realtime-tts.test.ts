@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'node:events'
 import {
+  EMMA_HOST_PERSONA_INSTRUCTION,
   OPENAI_REALTIME_URL,
+  SYNTHSZR_GUEST_ACCENT_INSTRUCTION,
   buildRealtimeVerbatimInstructions,
   requestOpenAIRealtimeSpeech,
   type RealtimeSocketLike,
@@ -13,7 +15,8 @@ import {
   isOpenAIRealtimeVoice,
   openaiVoicesForModel,
 } from '@/lib/tts/podcast-voices'
-import { prepareLineForTTS } from '@/lib/tts/line-delivery'
+import { describeDelivery, prepareLineForTTS } from '@/lib/tts/line-delivery'
+import { extractEmotionTag, stripDirectiveTags } from '@/lib/tts/script-parser'
 import { isWavBuffer, wavDurationSeconds } from '@/lib/audio/wav'
 import { SUSPECT_SHORT_AUDIO_MARKER } from '@/lib/tts/retry'
 
@@ -49,24 +52,33 @@ class MockRealtimeSocket implements RealtimeSocketLike {
 }
 
 describe('buildRealtimeVerbatimInstructions', () => {
-  it('enthält strikte Verbatim-Regel, optionalen Delivery-Style und britischen Akzent nur für GUEST', () => {
+  it('setzt feste Personas für HOST & GUEST, Vermeidung von Monotonie, optionalen Delivery-Style und Vocal cues', () => {
     const plain = buildRealtimeVerbatimInstructions()
-    expect(plain).toMatch(/verbatim/i)
-    expect(plain).toMatch(/never translate/i)
+    expect(plain).toMatch(/word for word/i)
+    expect(plain).toMatch(/never.*translate/i)
+    expect(plain).not.toContain('deterministic text-to-speech')
     expect(plain).not.toContain('Delivery style:')
+    expect(plain).not.toContain('Vocal cues:')
     expect(plain).not.toContain('British accent')
 
+    const hostPlain = buildRealtimeVerbatimInstructions(undefined, 'HOST')
+    expect(hostPlain).toContain(`Voice persona: ${EMMA_HOST_PERSONA_INSTRUCTION}`)
+    expect(hostPlain).not.toContain('British accent')
+
     const hostStyled = buildRealtimeVerbatimInstructions('warm, brisk pace', 'HOST')
+    expect(hostStyled).toContain(`Voice persona: ${EMMA_HOST_PERSONA_INSTRUCTION}`)
     expect(hostStyled).toContain('Delivery style: warm, brisk pace')
     expect(hostStyled).not.toContain('British accent')
 
     const guestPlain = buildRealtimeVerbatimInstructions(undefined, 'GUEST')
+    expect(guestPlain).toContain(`Voice persona: ${SYNTHSZR_GUEST_ACCENT_INSTRUCTION}`)
     expect(guestPlain).toContain('British accent')
     expect(guestPlain).not.toContain('Delivery style:')
 
-    const guestStyled = buildRealtimeVerbatimInstructions('dry, incisive', 'GUEST')
+    const guestStyled = buildRealtimeVerbatimInstructions('dry, incisive', 'GUEST', ['End with a light chuckle.'])
     expect(guestStyled).toContain('British accent')
     expect(guestStyled).toContain('Delivery style: dry, incisive')
+    expect(guestStyled).toContain('Vocal cues: End with a light chuckle.')
   })
 })
 
@@ -96,7 +108,7 @@ describe('openaiVoicesForModel & fallbackRealtimeVoice', () => {
 })
 
 describe('prepareLineForTTS: gpt-realtime-2.1-mini', () => {
-  it('übergibt Sprechanweisungen als instructions und schaltet sie auf Wunsch ab', () => {
+  it('übergibt Sprechanweisungen ohne flachen Fallback und übersetzt Inline-Vocal-Cues mit Positionsanker', () => {
     const withDir = prepareLineForTTS({
       provider: 'openai',
       model: 'gpt-realtime-2.1-mini',
@@ -105,15 +117,70 @@ describe('prepareLineForTTS: gpt-realtime-2.1-mini', () => {
     expect(withDir.text).toBe('Synthesizer sagt nein.')
     expect(withDir.mode).toBe('instructions')
     expect(withDir.instructions).toBe('dry, quick')
+    expect(withDir.cues).toBeUndefined()
 
-    const plain = prepareLineForTTS({
+    const bracketless = prepareLineForTTS({
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      text: 'Moment. Sag das noch mal.',
+    })
+    expect(bracketless.mode).toBe('none')
+    expect(bracketless.instructions).toBeUndefined()
+    expect(bracketless.cues).toBeUndefined()
+
+    const dirOff = prepareLineForTTS({
       provider: 'openai',
       model: 'gpt-realtime-2.1-mini',
       text: '[dry, quick] Hallo.',
       withDirection: false,
     })
-    expect(plain.mode).toBe('none')
-    expect(plain.instructions).toBe('Speak naturally as a conversational podcast host.')
+    expect(dirOff.mode).toBe('none')
+    expect(dirOff.instructions).toBeUndefined()
+
+    const startCue = prepareLineForTTS({
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      text: '[sighs] Na gut.',
+    })
+    expect(startCue.text).toBe('Na gut.')
+    expect(startCue.mode).toBe('none')
+    expect(startCue.direction).toBeNull()
+    expect(startCue.instructions).toBeUndefined()
+    expect(startCue.cues).toEqual(['Start with an audible sigh before speaking.'])
+
+    const midCue = prepareLineForTTS({
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      text: '[warm] Fine. [chuckles] You got me there.',
+    })
+    expect(midCue.text).toBe('Fine. You got me there.')
+    expect(midCue.instructions).toBe('warm')
+    expect(midCue.cues).toEqual(['Insert a light chuckle right before "You got me there.".'])
+    expect(describeDelivery(midCue)).toContain('Cues: Insert a light chuckle')
+
+    const endCue = prepareLineForTTS({
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      text: 'Das war teuer. [long pause]',
+    })
+    expect(endCue.text).toBe('Das war teuer.')
+    expect(endCue.cues).toEqual(['End with a noticeable pause.'])
+
+    const shortPause = prepareLineForTTS({
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      text: 'Und dann [short pause] kam die Rechnung.',
+    })
+    expect(shortPause.text).toBe('Und dann kam die Rechnung.')
+    expect(shortPause.cues).toEqual(['Insert a brief pause right before "kam die Rechnung.".'])
+  })
+
+  it('behandelt [long pause] in script-parser sauber als Direktive', () => {
+    expect(stripDirectiveTags('Eins. [long pause] Zwei.')).toBe('Eins. Zwei.')
+    expect(extractEmotionTag('[long pause] Und weiter.')).toEqual({
+      emotion: null,
+      cleanText: '[long pause] Und weiter.',
+    })
   })
 })
 
@@ -135,6 +202,7 @@ describe('requestOpenAIRealtimeSpeech', () => {
       voice: 'marin',
       model: 'gpt-realtime-2.1-mini',
       instructions: 'warm and calm',
+      cues: ['Insert a light chuckle right before "Welt.".'],
       speaker: 'GUEST',
       apiKey: 'sk-test-123',
       createWebSocket: (url, headers) => {
@@ -160,6 +228,7 @@ describe('requestOpenAIRealtimeSpeech', () => {
     })
     expect(payload.response.instructions).toContain('British accent')
     expect(payload.response.instructions).toContain('Delivery style: warm and calm')
+    expect(payload.response.instructions).toContain('Vocal cues: Insert a light chuckle right before "Welt.".')
     expect(payload.response.input).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hallo Welt.' }] },
     ])

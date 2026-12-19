@@ -84,7 +84,7 @@ export function prepareTTSText(text: string): string {
   return result
 }
 
-const DIRECTIVE_TAG_NAMES = new Set(['beat', 'short pause', 'longer pause', 'paper rustle', 'sip'])
+const DIRECTIVE_TAG_NAMES = new Set(['beat', 'short pause', 'long pause', 'longer pause', 'paper rustle', 'sip'])
 
 export function stripEmotionTags(text: string): string {
   return text
@@ -131,7 +131,7 @@ export function emotionToInstruction(emotion: string | null): string {
 }
 
 export function stripDirectiveTags(text: string): string {
-  return text.replace(/\[(?:beat|short pause|longer pause|paper rustle|sip)\]\s*/gi, '').trim()
+  return text.replace(/\[(?:beat|short pause|long pause|longer pause|paper rustle|sip)\]\s*/gi, '').trim()
 }
 
 export function parseScriptText(rawScript: string): PodcastLine[] {

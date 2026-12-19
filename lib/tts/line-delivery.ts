@@ -8,6 +8,10 @@
  * (Befund 2026-11-16: 100 % der Zeilen der letzten acht Folgen tragen eine,
  * mitten in der Zeile stand nur zweimal „[beat]“).
  *
+ * - OpenAI gpt-realtime-2.1-mini: Anweisung → `instructions` (ohne flachen
+ *   Fallback bei Zeilen ohne Klammer); Laute und Pausen aus der Zeile werden
+ *   zu positionierten `cues` (gehen als `Vocal cues:` mit), übrige Klammern
+ *   fallen weg.
  * - OpenAI gpt-4o-mini-tts: Anweisung → `instructions`, weitere Klammern weg.
  * - OpenAI tts-1 / tts-1-hd: alle Anweisungen weg (verstehen keine).
  * - Gemini 3.8 Flash (Lite) TTS: Anweisung → `speech_metadata.style`
@@ -41,8 +45,10 @@ export type DirectionMode =
 export interface LineDelivery {
   /** Text, wie er an die Sprachsynthese geht. */
   text: string
-  /** OpenAI gpt-4o-mini-tts */
+  /** OpenAI gpt-4o-mini-tts / gpt-realtime-2.1-mini */
   instructions?: string
+  /** Positionierte Laut-/Pausen-Hinweise für OpenAI gpt-realtime-2.1-mini. */
+  cues?: string[]
   /** Gemini `speech_metadata.style` */
   style?: string
   /** Anweisung am Zeilenanfang, wie sie im Skript steht. */
@@ -109,6 +115,59 @@ export function isVocalCue(cue: string): boolean {
 
 const LINE_START_CUES = new Set<string>(SCRIPT_VOCAL_CUES)
 
+const REALTIME_CUE_DESCRIPTIONS: Record<string, string> = {
+  '<short pause>': 'a brief pause',
+  '<long pause>': 'a noticeable pause',
+  '<laugh>': 'a short, natural laugh',
+  '<chuckle>': 'a light chuckle',
+  '<giggle>': 'a soft giggle',
+  '<sigh>': 'an audible sigh',
+  '<gasp>': 'a quick gasp',
+  '<breath>': 'an audible intake of breath',
+  '<exhales>': 'an audible exhale',
+  '<snort>': 'a brief amused snort',
+  '<cough>': 'a quick cough',
+  '<groan>': 'a quiet groan',
+  '<throat-clearing>': 'a brief throat-clear',
+}
+
+/**
+ * Extrahiert Laut- und Pausen-Hinweise (`[chuckles]`, `[sighs]`, `[short pause]`,
+ * `[long pause]` …) samt Positionsanker für OpenAI gpt-realtime-2.1-mini und
+ * entfernt alle eckigen Klammern aus dem zu sprechenden Text.
+ */
+export function extractRealtimeInlineCues(text: string): { cleanText: string; cues: string[] } {
+  const cues: string[] = []
+  const bracketRe = /\[([^\]]*)\]/g
+  let match: RegExpExecArray | null
+
+  while ((match = bracketRe.exec(text)) !== null) {
+    const tag = geminiTagFor(match[1])
+    if (!tag) continue
+    const cuePhrase = REALTIME_CUE_DESCRIPTIONS[tag]
+    if (!cuePhrase) continue
+
+    const before = text.slice(0, match.index).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+    const after = text.slice(match.index + match[0].length).replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim()
+
+    if (!before) {
+      cues.push(`Start with ${cuePhrase} before speaking.`)
+    } else if (after) {
+      const anchor = after.split(/\s+/).slice(0, 4).join(' ').replace(/^["„‚'«»]+|["“”'«»,;:]+$/g, '').trim()
+      if (anchor) {
+        cues.push(`Insert ${cuePhrase} right before "${anchor}".`)
+      } else {
+        cues.push(`Insert ${cuePhrase}.`)
+      }
+    } else {
+      cues.push(`End with ${cuePhrase}.`)
+    }
+  }
+
+  const cleanText = text.replace(/\[[^\]]*\]/g, ' ').replace(/\s{2,}/g, ' ').trim()
+  return { cleanText, cues }
+}
+
 /** Klammern mitten im Text: bekannte Laute/Pausen → Inline-Tag, Rest weg. */
 export function toGeminiInlineTags(text: string): string {
   return text
@@ -167,10 +226,29 @@ export function prepareLineForTTS({ provider, model, text, withDirection = true 
     }
   }
 
-  // OpenAI: unverändert gegenüber dem Audio-Job bis 2026-11-16;
-  // gpt-realtime-2.1-mini nutzt wie gpt-4o-mini-tts die extrahierte Anweisung als instructions.
+  // OpenAI gpt-realtime-2.1-mini: eigener Zweig ohne den flachen Legacy-Fallback,
+  // mit positionierten Vocal Cues statt still gelöschter Laut-/Pausen-Tags.
+  if (model === 'gpt-realtime-2.1-mini') {
+    const trimmed = text.trim()
+    const leadingMatch = trimmed.match(/^\[([^\]]+)\]\s*/)
+    const leadingIsCue = leadingMatch !== null && isVocalCue(leadingMatch[1])
+    const extracted = leadingIsCue ? { emotion: null, cleanText: trimmed } : extractEmotionTag(trimmed)
+    const { cleanText, cues } = extractRealtimeInlineCues(extracted.cleanText)
+    const emotion = extracted.emotion
+    const useDirection = withDirection ? emotion : null
+    const instructions = useDirection ? emotionToInstruction(useDirection) : undefined
+    return {
+      text: applyPronunciations(cleanText),
+      ...(instructions ? { instructions } : {}),
+      ...(cues.length > 0 ? { cues } : {}),
+      direction: emotion,
+      mode: useDirection ? 'instructions' : 'none',
+    }
+  }
+
+  // OpenAI Legacy: unverändert gegenüber dem Audio-Job bis 2026-11-16.
   const withoutDirectives = stripDirectiveTags(text)
-  if (model === 'gpt-4o-mini-tts' || model === 'gpt-realtime-2.1-mini') {
+  if (model === 'gpt-4o-mini-tts') {
     const { emotion, cleanText } = extractEmotionTag(withoutDirectives)
     // Nur die erste Anweisung wird zu instructions; weitere Klammern mitten im
     // Satz würden sonst mitgesprochen.
@@ -192,14 +270,15 @@ export function prepareLineForTTS({ provider, model, text, withDirection = true 
 
 /** Kurzbeschreibung für den Stimmtest: wie die Anweisung beim Modell ankommt. */
 export function describeDelivery(delivery: LineDelivery): string {
+  const cueSuffix = delivery.cues?.length ? ` · Cues: ${delivery.cues.join(' ')}` : ''
   switch (delivery.mode) {
     case 'style':
-      return `style: „${delivery.style}“`
+      return `style: „${delivery.style}“${cueSuffix}`
     case 'instructions':
-      return `instructions: „${delivery.instructions}“`
+      return `instructions: „${delivery.instructions}“${cueSuffix}`
     case 'stripped':
-      return 'Anweisung entfernt (Modell versteht keine)'
+      return `Anweisung entfernt (Modell versteht keine)${cueSuffix}`
     default:
-      return delivery.direction ? 'Anweisung abgeschaltet' : 'keine Anweisung'
+      return `${delivery.direction ? 'Anweisung abgeschaltet' : 'keine Anweisung'}${cueSuffix}`
   }
 }

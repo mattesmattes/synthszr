@@ -9,7 +9,7 @@ import { estimateAudioDurationSec } from '@/lib/audio/wav'
 import { generateSpeechGemini } from '@/lib/tts/gemini-tts'
 import { DEFAULT_GEMINI_TTS_MODEL } from '@/lib/tts/gemini-voices'
 import { generateSpeechOpenAIRealtime } from '@/lib/tts/openai-realtime-tts'
-import { isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
+import { DEFAULT_OPENAI_TTS_MODEL, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { prepareLineForTTS, type LineDelivery, type TTSProviderId } from '@/lib/tts/line-delivery'
 import { MIN_AUDIO_BYTES, SUSPECT_SHORT_AUDIO_MARKER, withRetry } from '@/lib/tts/retry'
 
@@ -93,7 +93,7 @@ export interface RenderedLine {
 }
 
 export function defaultModelFor(provider: TTSProviderId): string {
-  return provider === 'gemini' ? DEFAULT_GEMINI_TTS_MODEL : 'gpt-4o-mini-tts'
+  return provider === 'gemini' ? DEFAULT_GEMINI_TTS_MODEL : DEFAULT_OPENAI_TTS_MODEL
 }
 
 /** Text vorbereiten (siehe line-delivery.ts) und beim Anbieter vertonen. */
@@ -112,6 +112,7 @@ export async function renderLine(input: RenderLineInput, delivery?: LineDelivery
       voice: input.voice,
       model,
       instructions: prepared.instructions,
+      cues: prepared.cues,
       speaker: input.speaker,
     })
     return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }

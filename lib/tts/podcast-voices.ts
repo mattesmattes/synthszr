@@ -8,6 +8,8 @@
 export const OPENAI_TTS_MODELS = ['gpt-realtime-2.1-mini', 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'] as const
 export type OpenAITTSModelId = (typeof OPENAI_TTS_MODELS)[number]
 
+export const DEFAULT_OPENAI_TTS_MODEL: OpenAITTSModelId = 'gpt-realtime-2.1-mini'
+
 export const OPENAI_REALTIME_MODELS = ['gpt-realtime-2.1-mini'] as const
 export type OpenAIRealtimeModelId = (typeof OPENAI_REALTIME_MODELS)[number]
 
