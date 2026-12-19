@@ -49,14 +49,24 @@ class MockRealtimeSocket implements RealtimeSocketLike {
 }
 
 describe('buildRealtimeVerbatimInstructions', () => {
-  it('enthält strikte Verbatim-Regel und optionalen Delivery-Style', () => {
+  it('enthält strikte Verbatim-Regel, optionalen Delivery-Style und britischen Akzent nur für GUEST', () => {
     const plain = buildRealtimeVerbatimInstructions()
     expect(plain).toMatch(/verbatim/i)
     expect(plain).toMatch(/never translate/i)
     expect(plain).not.toContain('Delivery style:')
+    expect(plain).not.toContain('British accent')
 
-    const styled = buildRealtimeVerbatimInstructions('warm, brisk pace')
-    expect(styled).toContain('Delivery style: warm, brisk pace')
+    const hostStyled = buildRealtimeVerbatimInstructions('warm, brisk pace', 'HOST')
+    expect(hostStyled).toContain('Delivery style: warm, brisk pace')
+    expect(hostStyled).not.toContain('British accent')
+
+    const guestPlain = buildRealtimeVerbatimInstructions(undefined, 'GUEST')
+    expect(guestPlain).toContain('British accent')
+    expect(guestPlain).not.toContain('Delivery style:')
+
+    const guestStyled = buildRealtimeVerbatimInstructions('dry, incisive', 'GUEST')
+    expect(guestStyled).toContain('British accent')
+    expect(guestStyled).toContain('Delivery style: dry, incisive')
   })
 })
 
@@ -125,6 +135,7 @@ describe('requestOpenAIRealtimeSpeech', () => {
       voice: 'marin',
       model: 'gpt-realtime-2.1-mini',
       instructions: 'warm and calm',
+      speaker: 'GUEST',
       apiKey: 'sk-test-123',
       createWebSocket: (url, headers) => {
         capturedUrl = url
@@ -147,6 +158,7 @@ describe('requestOpenAIRealtimeSpeech', () => {
       voice: 'marin',
       format: { type: 'audio/pcm', rate: 24000 },
     })
+    expect(payload.response.instructions).toContain('British accent')
     expect(payload.response.instructions).toContain('Delivery style: warm and calm')
     expect(payload.response.input).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hallo Welt.' }] },

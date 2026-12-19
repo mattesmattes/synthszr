@@ -78,6 +78,8 @@ export interface RenderLineInput {
   voice: string
   /** Zeilentext aus dem Skript, ohne „HOST:“/„GUEST:“. */
   text: string
+  /** Sprecherrolle (z. B. fester britischer Akzent für GUEST in OpenAI Realtime). */
+  speaker?: 'HOST' | 'GUEST'
   /** Stimmtest: Anweisung weglassen. */
   withDirection?: boolean
 }
@@ -110,6 +112,7 @@ export async function renderLine(input: RenderLineInput, delivery?: LineDelivery
       voice: input.voice,
       model,
       instructions: prepared.instructions,
+      speaker: input.speaker,
     })
     return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
   }

@@ -423,6 +423,7 @@ export function PodcastVoiceLab({ currentScript, settings, onAdoptGemini }: Prop
             model: kit.model,
             voice: line.speaker === 'HOST' ? kit.host : kit.guest,
             text: line.text,
+            speaker: line.speaker,
             withDirection,
           })
           urlsRef.current.push(audio.url)

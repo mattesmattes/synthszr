@@ -12,6 +12,7 @@ export interface LineAudioRequest {
   voice: string
   /** Zeilentext wie im Skript, mit Sprechanweisung am Anfang. */
   text: string
+  speaker?: 'HOST' | 'GUEST'
   withDirection?: boolean
 }
 

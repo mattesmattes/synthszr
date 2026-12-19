@@ -146,7 +146,10 @@ export async function POST(request: NextRequest) {
             ? fallbackRealtimeVoice(voiceId, line.speaker === 'HOST' ? 'host' : 'guest')
             : voiceId
 
-        const rendered = await renderLine({ provider, model: ttsModel, voice: effectiveVoiceId, text: line.text }, delivery)
+        const rendered = await renderLine(
+          { provider, model: ttsModel, voice: effectiveVoiceId, text: line.text, speaker: line.speaker as 'HOST' | 'GUEST' },
+          delivery,
+        )
         const buffer = rendered.buffer
 
         // Upload segment immediately after generation (Gemini: WAV, OpenAI: MP3)

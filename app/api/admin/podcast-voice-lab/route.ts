@@ -137,6 +137,7 @@ interface RenderRequest {
   model?: string
   voice?: string
   text?: string
+  speaker?: string
   withDirection?: boolean
 }
 
@@ -169,7 +170,9 @@ export async function POST(request: NextRequest) {
     )
   }
 
-  const input = { provider, model: body.model, voice: body.voice, text, withDirection: body.withDirection !== false }
+  const speaker: 'HOST' | 'GUEST' | undefined =
+    body.speaker === 'HOST' || body.speaker === 'GUEST' ? body.speaker : undefined
+  const input = { provider, model: body.model, voice: body.voice, text, speaker, withDirection: body.withDirection !== false }
   const delivery = prepareLineForTTS({ provider, model: body.model ?? '', text, withDirection: input.withDirection })
   if (!isSpeakable(delivery)) {
     return NextResponse.json({ error: 'Die Zeile enthält keinen gesprochenen Text' }, { status: 400 })

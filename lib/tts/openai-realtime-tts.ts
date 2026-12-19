@@ -24,9 +24,19 @@ const MIN_REALTIME_AUDIO_SEC = 0.15
 const VERBATIM_BASE_INSTRUCTION =
   'You are a deterministic text-to-speech voice actor. Read the exact user message aloud verbatim, word for word, in the exact language it is written in (e.g., German or English). Never translate, paraphrase, add greetings, answer questions, or omit words. Speak only the provided text.'
 
-export function buildRealtimeVerbatimInstructions(direction?: string): string {
+export const SYNTHSZR_GUEST_ACCENT_INSTRUCTION =
+  'Speak with a natural, understated British accent (refined Received Pronunciation, never caricatured).'
+
+export function buildRealtimeVerbatimInstructions(direction?: string, speaker?: 'HOST' | 'GUEST'): string {
+  const parts = [VERBATIM_BASE_INSTRUCTION]
+  if (speaker === 'GUEST') {
+    parts.push(`Voice persona: ${SYNTHSZR_GUEST_ACCENT_INSTRUCTION}`)
+  }
   const style = direction?.trim()
-  return style ? `${VERBATIM_BASE_INSTRUCTION}\nDelivery style: ${style}` : VERBATIM_BASE_INSTRUCTION
+  if (style) {
+    parts.push(`Delivery style: ${style}`)
+  }
+  return parts.join('\n')
 }
 
 export interface RealtimeSocketLike {
@@ -40,6 +50,7 @@ export interface OpenAIRealtimeSpeechOptions {
   voice: string
   model: string
   instructions?: string
+  speaker?: 'HOST' | 'GUEST'
   apiKey?: string
   timeoutMs?: number
   /** Nur für Unit-Tests. */
@@ -149,7 +160,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
             response: {
               conversation: 'none',
               output_modalities: ['audio'],
-              instructions: buildRealtimeVerbatimInstructions(opts.instructions),
+              instructions: buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker),
               audio: {
                 output: {
                   voice: opts.voice,
