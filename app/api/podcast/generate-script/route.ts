@@ -48,6 +48,12 @@ import { runDirector, summarizeCoordinates } from '@/lib/podcast/regie/director'
 import { coarsenessInstruction, renderRegieSection, textureDeviceNotes } from '@/lib/podcast/regie/render'
 import { loadRegieHistory, saveRegieEntry } from '@/lib/podcast/regie/history'
 import { applyTexturePass, articleEchoes, quotesFromMoments, splitMomentsSection } from '@/lib/podcast/texture-pass'
+import {
+  buildStoryArcBrief,
+  buildStoryArcDirectorContext,
+  buildStoryArcTextureNote,
+  getActiveStoryArc,
+} from '@/lib/podcast/story-arc'
 import { extractTextFromTiptap } from '@/lib/podcast/tiptap-text'
 import { episodeGreetingSuffix, milestoneOf, milestonePromptSection } from '@/lib/podcast/episode-number'
 import { synthszrIssueNumber } from '@/lib/i18n/config'
@@ -292,10 +298,13 @@ export async function POST(request: NextRequest) {
     ])
 
     const regieDate = postDate.toISOString().slice(0, 10)
+    const activeStoryArc = getActiveStoryArc(regieDate)
     const regieCoords = sampleRegie(regieHistory, { date: regieDate, postId: body.postId })
     const relationshipArc = buildRelationshipContinuityBrief(memoryResult.recent, ttsLang)
+    const storyArcDirectorContext = buildStoryArcDirectorContext(regieDate)
     const relationshipContext = [
       `Phase: ${personalityState.relationship_phase}, current mood: ${personalityState.current_mood}.`,
+      storyArcDirectorContext,
       relationshipArc,
     ].filter(Boolean).join('\n\n')
     const regieFill = await runDirector({
@@ -307,11 +316,15 @@ export async function POST(request: NextRequest) {
     prompt = prompt + renderRegieSection(regieCoords, regieFill, ttsLang)
     const worn = computeWornOut(recentScripts, { excludeText: `${postTitle}\n${postContent}` })
     prompt = prompt + wornSection(worn, ttsLang)
+    if (activeStoryArc) {
+      console.log(`[Podcast Script] Story-Arc aktiv: ${activeStoryArc.id} / ${activeStoryArc.phase} (Tag ${activeStoryArc.dayInPhase}/${activeStoryArc.totalDaysInPhase})`)
+    }
     console.log(`[Podcast Script] Regie: ${JSON.stringify(summarizeCoordinates(regieCoords))}, Regisseur ${regieFill ? 'ja' : 'nein'}, Beziehungs-Beat ${regieFill?.relationshipBeat ? 'ja' : 'nein'}, verbraucht: ${worn.phrases.length} Wendungen, ${worn.shortLines.length} Kurzzeilen`)
 
     // Build personality brief as system prompt (not appended to user message)
     // System prompt gets highest attention from the model — critical for longing/connection moments
     const personalityBrief = buildPersonalityBrief(personalityState, { callbackSeed: publicEpisode ?? undefined })
+    const storyArcBrief = buildStoryArcBrief(regieDate, ttsLang)
 
     // Episode memory: recent episodes + semantically similar earlier episodes
     // for callbacks, relationship continuity, and position consistency.
@@ -338,9 +351,7 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Podcast Script] Target: ${wordCount} words, max_tokens: ${scriptRequestBudget(podcastModel, maxTokens).max_tokens}, model: ${podcastModel}`)
 
-    const systemPrompt = memoryBrief
-      ? `${personalityBrief}\n\n${memoryBrief}`
-      : personalityBrief
+    const systemPrompt = [personalityBrief, storyArcBrief, memoryBrief].filter(Boolean).join('\n\n')
 
     const callModel = async (model: string) => {
       const stream = anthropic.messages.stream({
@@ -402,12 +413,17 @@ export async function POST(request: NextRequest) {
     // MOMENTS-Abschnitt bleibt unangetastet und wird wieder angehängt.
     const { body: scriptBody, moments } = splitMomentsSection(scriptContent)
     const echoes = articleEchoes(scriptBody, postContent)
+    const storyArcTextureNote = buildStoryArcTextureNote(regieDate, ttsLang)
+    const textureDevices = [
+      ...textureDeviceNotes(regieCoords, regieFill, ttsLang),
+      ...(storyArcTextureNote ? [storyArcTextureNote] : []),
+    ]
     const texture = await applyTexturePass(scriptBody, {
       lang: ttsLang,
       worn,
       coarseness: coarsenessInstruction(regieCoords, ttsLang),
       protectedQuotes: quotesFromMoments(moments),
-      devices: textureDeviceNotes(regieCoords, regieFill, ttsLang),
+      devices: textureDevices,
       echoes,
     })
     console.log(`[Podcast Script] Texturdurchgang: ${texture.applied ? 'übernommen' : `nicht übernommen (${texture.problems.join('; ')})`}`)

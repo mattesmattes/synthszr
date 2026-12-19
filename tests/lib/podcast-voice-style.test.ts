@@ -49,6 +49,13 @@ describe('Stimmen v2', () => {
     expect(DIALOGUE_STYLE_RULES_EN).toMatch(/120 to 200 words/)
     expect(DIALOGUE_STYLE_RULES_DE).toMatch(/120 bis 200 Wörtern/)
   })
+
+  it('Intro nach der Begrüßung gibt nur 2–4 Stichworte statt alle Tagesthemen vorwegzunehmen', () => {
+    for (const text of [EPISODE_SHAPE_EN, EPISODE_SHAPE_DE, DEFAULT_SCRIPT_PROMPT_EN, DEFAULT_SCRIPT_PROMPT_DE]) {
+      expect(text).not.toMatch(/rundown of today's stories|Überblick über die Geschichten des Tages/)
+      expect(text).toMatch(/2 to 4|2–4|2 bis 4/)
+    }
+  })
 })
 
 const base: PersonalityState = {

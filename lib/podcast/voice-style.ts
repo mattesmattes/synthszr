@@ -103,7 +103,7 @@ DIE DYNAMIK:
 /** Gesprächsführung und Folgenaufbau v2, ersetzt Quoten-Realismus und 4-Block-Struktur von v1. */
 export const EPISODE_SHAPE_EN = `**EPISODE SHAPE:**
 1. Cold open (15-40 seconds), before the greeting, as specified under OPENING OF THIS EPISODE, played in the two voices.
-2. Greeting, then Emma's rundown of today's stories in one breath, with attitude.
+2. Greeting, then Emma drops just 2 to 4 punchy keywords (not a full list or rundown of all of today's stories — never preview every story up front), with attitude, and jumps straight into story one.
 3. Stories, in the shape TODAY'S DIRECTION sets.
 4. The pre-ending segment TODAY'S DIRECTION sets.
 5. Ending as specified under CLOSING OF THIS EPISODE and in the system brief.
@@ -121,7 +121,7 @@ If any are missing: REVISE the script before outputting.`
 
 export const EPISODE_SHAPE_DE = `**AUFBAU DER FOLGE:**
 1. Cold Open (15-40 Sekunden), vor der Begrüßung, wie unter EINSTIEG DIESER FOLGE beschrieben, gespielt in den beiden Stimmen.
-2. Begrüßung, danach Emmas Überblick über die Geschichten des Tages in einem Atemzug, mit Haltung.
+2. Begrüßung, danach wirft Emma nur 2 bis 4 knackige Stichworte hin (kein Überblick und keine Aufzählung aller Themen des Tages — nie alle Geschichten vorwegnehmen), mit Haltung, und steigt direkt in Geschichte eins ein.
 3. Geschichten, in der Form, die die REGIE DIESER FOLGE vorgibt.
 4. Der Schlussteil, den die REGIE DIESER FOLGE vorgibt.
 5. Schluss wie unter SCHLUSS DIESER FOLGE und im System-Brief beschrieben.

@@ -21,7 +21,7 @@ export const DEFAULT_SCRIPT_PROMPT_DE = `Du bist ein erfahrener Podcast-Skriptau
 - Der WIEDERERKENNUNGSSATZ lautet: "Hey, Hey und Willkommen bei Synthesizer Daily am {weekday}, den {date}{episodeSuffix}!" Er MUSS vorkommen, in dieser Formulierung, gesprochen vom HOST.
 - Er muss aber NICHT die erste Zeile sein. Ein Cold Open davor ist ausdrücklich erwünscht — die Begrüßung wird dann nachgeschoben, spätestens nach etwa 30 Sekunden. Der Hörer soll früh wissen, wo er ist.
 - WIE die Folge beginnt, steht weiter unten unter EINSTIEG DIESER FOLGE. Halte dich daran.
-- Nach der Begrüßung reißt der HOST das Thema der heutigen Folge kurz an.
+- Nach der Begrüßung gibt der HOST nur 2–4 knappe Stichworte (KEINE Aufzählung aller Themen des Tages!) und steigt dann direkt in das erste Thema ein.
 
 {voiceStyle}
 
@@ -129,7 +129,7 @@ The source content below may be in German or another language. You MUST translat
 - The RECOGNISABLE GREETING is: "Hey, Hey and welcome to Synthesizer Daily on {weekday}, {date}{episodeSuffix}!" It MUST occur, in exactly this wording, spoken by the HOST.
 - It does NOT have to be the first line. A cold open before it is explicitly welcome: the greeting then follows, within roughly 30 seconds at the latest. Listeners should know early where they are.
 - HOW the episode begins is specified further below under OPENING OF THIS EPISODE. Follow that.
-- After the greeting, the HOST briefly teases the topic of today's episode
+- After the greeting, the HOST gives only 2–4 brief keywords (NEVER list or feature all of today's topics up front!) and jumps straight into the first story.
 
 {voiceStyle}
 
