@@ -28,7 +28,7 @@ export const EMMA_HOST_PERSONA_INSTRUCTION =
   'Sharp-tongued, warm veteran tech journalist: lively, brisk conversational energy, expressive inflection, crisp articulation, never flat or robotic.'
 
 export const SYNTHSZR_GUEST_ACCENT_INSTRUCTION =
-  'Provocative, witty business commentator speaking with a natural, understated British accent (refined Received Pronunciation, never caricatured): confident, articulate, expressive cadence.'
+  'Native Londoner — provocative, witty business commentator speaking with a strong, unmistakable London British accent (modern educated London / Southern British English, crisp non-rhotic British pronunciation, clear British vowels and cadence). Maintain this distinct London British accent consistently on every word, whether speaking English or speaking German with a clear, unmistakable English accent — never drift into an American accent or accent-free German. Confident, articulate, expressive cadence.'
 
 export function buildRealtimeVerbatimInstructions(
   direction?: string,
