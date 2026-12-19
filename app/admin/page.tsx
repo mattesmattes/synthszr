@@ -31,6 +31,7 @@ import {
   ShieldAlert,
   ListPlus,
   ClipboardEdit,
+  Newspaper,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -112,6 +113,7 @@ export default function AdminPage() {
   const [generatingExcerpt, setGeneratingExcerpt] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [changingStatus, setChangingStatus] = useState<string | null>(null)
+  const [generatingLeitartikel, setGeneratingLeitartikel] = useState<string | null>(null)
   const [bulkBusy, setBulkBusy] = useState<string | null>(null)
 
   const [editForm, setEditForm] = useState<{
@@ -664,6 +666,39 @@ export default function AdminPage() {
     }
   }
 
+  async function handleGenerateLeitartikel(post: CombinedPost) {
+    setGeneratingLeitartikel(post.id)
+    const toastId = toast.loading(`Leitartikel für „${post.title}“ wird generiert…`)
+    try {
+      const res = await fetch('/api/admin/leitartikel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ postId: post.id, source: post.source }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`)
+      }
+      const warnSuffix = data.validation?.ok === false
+        ? ` (${data.validation.errors?.length || 0} Prüfhinweis(e))`
+        : ''
+      toast.success(
+        `Leitartikel-Entwurf erstellt (${data.wordCount} Wörter, ${data.model})${warnSuffix}`,
+        { id: toastId },
+      )
+      await fetchPosts()
+    } catch (error) {
+      console.error('Error generating leitartikel:', error)
+      toast.error(
+        error instanceof Error ? error.message : 'Fehler bei der Leitartikel-Generierung',
+        { id: toastId },
+      )
+    } finally {
+      setGeneratingLeitartikel(null)
+    }
+  }
+
   async function handleSaveEdit() {
     if (!editingPost) return
 
@@ -1067,6 +1102,20 @@ export default function AdminPage() {
                     </Button>
                     <Button variant="ghost" size="icon" onClick={() => openEditDialog(post)} title="Bearbeiten">
                       <Edit2 className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleGenerateLeitartikel(post)}
+                      disabled={generatingLeitartikel !== null}
+                      title="Leitartikel generieren"
+                      className="text-indigo-600 hover:text-indigo-700"
+                    >
+                      {generatingLeitartikel === post.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Newspaper className="h-4 w-4" />
+                      )}
                     </Button>
                     {post.status === 'draft' && (
                       <Button

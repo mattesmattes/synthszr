@@ -1,0 +1,470 @@
+/**
+ * Isolierte Post-Processing-Pipeline für den „Leitartikel“-Modus (Stil 01).
+ *
+ * Wandelt einen bestehenden Synthszr-Blogpost (TipTap-JSON) in einen
+ * durcherzählten Tages-Essay aus einer Stimme um:
+ *  - Ein sachlich-analytischer Einstiegsabsatz vor der ersten H2 (ohne Meta-Reflexion)
+ *  - Exakt N H2-Abschnitte in derselben Reihenfolge wie im Original (Thumbnail-Mapping 1:1)
+ *  - Jede H2 ist ein vollständiger deutscher Aussagesatz ohne Doppelpunkt-Schema
+ *  - Keine Doppelung aus H2 + gefettetem Einstiegssatz
+ *  - Keine getrennten "Synthszr Take:"-Absätze (Inhalt wird nahtlos eingewoben)
+ *  - Kein separater Schlussabsatz nach dem letzten News-Abschnitt
+ *  - Alle Fakten, Zahlen, Zitate, {Company}-Tags und Quellen-URLs bleiben vollständig erhalten
+ *  - Deterministischer Qualitäts-Validator + bis zu 2 gezielte Auto-Repair-Runden
+ *  - Wiederherstellung der ursprünglichen H2-Attribute (queueItemId, bundleType, ...)
+ *    und deterministische Glossar-Verlinkung (identisch zu app/api/enrich/route.ts)
+ *
+ * Lässt lib/claude/ghostwriter-pipeline.ts und lib/claude/queue-article.ts unangetastet.
+ */
+
+import Anthropic from '@anthropic-ai/sdk'
+import OpenAI from 'openai'
+import { resolveModel } from '@/lib/claude/model-resolver'
+import { getGoogleGenAI } from '@/lib/ai/google-client'
+import { scheduleGoogleUsage, scheduleOpenAIUsage, withUsageLogging } from '@/lib/ai/usage-log'
+import { getModelForUseCase } from '@/lib/ai/model-config'
+import { convertTiptapToMarkdown } from '@/lib/utils/tiptap-to-markdown'
+import { markdownToTiptapServer } from '@/lib/utils/markdown-to-tiptap-server'
+import { extractSections, restorePreservedHeadingAttrs } from '@/lib/enrich/sections'
+import { ANTI_LLM_STYLE_RULES } from '@/lib/enrich/style-rules'
+import { linkPostContent } from '@/lib/glossary/backfill'
+import { getMatcherTerms, getChartProductNames, buildReservedNames } from '@/lib/glossary/terms'
+import type { TiptapDoc, TiptapNode } from '@/lib/email/tiptap-to-html'
+
+export interface LeitartikelValidation {
+  ok: boolean
+  errors: string[]
+  wordCount: number
+  originalWordCount: number
+  sectionCount: number
+  expectedSectionCount: number
+  h2Headlines: string[]
+  missingUrls: string[]
+}
+
+export interface LeitartikelResult {
+  content: TiptapDoc
+  markdown: string
+  model: string
+  wordCount: number
+  originalWordCount: number
+  attempts: number
+  validation: LeitartikelValidation
+}
+
+interface SourceSectionInfo {
+  index: number
+  originalH2Node: TiptapNode
+  headingText: string
+  markdown: string
+  urls: string[]
+  companyTags: string[]
+}
+
+const MAX_REPAIR_ATTEMPTS = 2
+
+const FORBIDDEN_PATTERNS: Array<{ label: string; regex: RegExp }> = [
+  { label: 'Negations-Reframe („nicht nur … sondern“)', regex: /\bnicht nur\b[^.!?\n]{0,140}\bsondern\b/gi },
+  { label: 'Negations-Reframe („ist nicht … sondern“)', regex: /\bist nicht\b[^.!?\n]{0,100}\bsondern\b/gi },
+  { label: 'Negations-Reframe („kein … sondern“)', regex: /\b(?:kein|keine|keinen)\b[^.!?\n]{0,100}\bsondern\b/gi },
+  { label: 'Negations-Reframe („weniger … mehr“)', regex: /\bweniger\b[^.!?\n]{0,45}\bmehr\b/gi },
+  { label: 'Negations-Reframe („gar nicht … sondern“)', regex: /\bgar nicht\b[^.!?\n]{0,90}\bsondern\b/gi },
+  { label: 'Negations-Reframe („vergiss …“)', regex: /\bvergiss\b/gi },
+  { label: 'KI-Floskel („es ist wichtig“)', regex: /\bes ist wichtig\b/gi },
+  { label: 'KI-Floskel („es ist erwähnenswert“)', regex: /\bes ist erwähnenswert\b/gi },
+  { label: 'Toter Übergang („darüber hinaus“)', regex: /\bdarüber hinaus\b/gi },
+  { label: 'Toter Übergang („zusätzlich“)', regex: /\bzusätzlich\b/gi },
+  { label: 'Toter Übergang („außerdem“)', regex: /\baußerdem\b/gi },
+  { label: 'Totes Füllwort („künftig“)', regex: /\bkünftig\b/gi },
+  { label: 'Totes Füllwort („letztlich“)', regex: /\bletztlich\b/gi },
+  { label: 'Toter Übergang („anders gesagt“)', regex: /\banders gesagt\b/gi },
+  { label: 'Werbefloskel („Gamechanger“)', regex: /\bgamechanger\b/gi },
+  { label: 'Werbefloskel („bahnbrechend“)', regex: /\bbahnbrechend\b/gi },
+  { label: 'KI-Metapher („eintauchen“)', regex: /\beintauchen\b/gi },
+  { label: 'KI-Metapher („auspacken“)', regex: /\bauspacken\b/gi },
+  { label: 'Marketing-Floskel („robust“)', regex: /\brobust\b/gi },
+  { label: 'Werbefloskel („unkompliziert“)', regex: /\bunkompliziert\b/gi },
+  { label: 'Meta-Phrase („in der heutigen“)', regex: /\bin der heutigen\b/gi },
+  { label: 'Meta-Phrase („sieben meldungen“)', regex: /\bsieben meldungen\b/gi },
+  { label: 'Meta-Phrase („eine gemeinsame frage“)', regex: /\beine gemeinsame frage\b/gi },
+  { label: 'Meta-Phrase („der heutige tag“)', regex: /\bder heutige tag\b/gi },
+  { label: 'Meta-Phrase („tagesmeldungen“)', regex: /\btagesmeldungen\b/gi },
+  { label: 'Übriges Label („Synthszr Take“)', regex: /\bsynthszr\s+(?:take|contra|update)\b/gi },
+  { label: 'Übriges Label („Mattes Synthese“)', regex: /\bmattes(?:'|’)?\s+synthese\b/gi },
+]
+
+function countMarkdownWords(markdown: string): number {
+  const plain = markdown
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\{[^}]+\}/g, ' ')
+    .replace(/[`#*_>→]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return plain ? plain.split(' ').filter(Boolean).length : 0
+}
+
+function extractUrls(markdown: string): string[] {
+  const urls = new Set<string>()
+  const re = /\[[^\]]+\]\((https?:\/\/[^)\s]+)\)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(markdown)) !== null) {
+    urls.add(m[1])
+  }
+  return Array.from(urls)
+}
+
+function extractCompanyTags(markdown: string): string[] {
+  const tags = new Set<string>()
+  const re = /\{([^{}]+)\}/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(markdown)) !== null) {
+    const t = m[1].trim()
+    if (t && !t.startsWith('lex:')) tags.add(t)
+  }
+  return Array.from(tags)
+}
+
+function stripMarkdownWrapper(raw: string): string {
+  const s = raw.trim()
+  const fenceStart = s.match(/^```(?:markdown|md)?\s*\n/i)
+  if (!fenceStart) return s
+  const after = s.slice(fenceStart[0].length)
+  const lastFence = after.lastIndexOf('```')
+  if (lastFence === -1) return after.trim()
+  return after.slice(0, lastFence).trimEnd()
+}
+
+function buildSystemInstruction(): string {
+  return `Du bist der leitende Redakteur für das deutsche Tech- und KI-Magazin Synthszr.
+Deine Aufgabe: Verwandle den übergebenen deutschen Original-Blogpost in einen durcherzählten, analytischen Tages-Essay (Stil 01) aus einer einzigen Stimme.
+
+VERBINDLICHE GRUNDREGELN:
+1. QUELLE: Ausschließlich der übergebene deutsche Blogpost. Erfinde keine Fakten, keine Zahlen, keine Zitate, keine URLs und keine fremden Metaphern.
+2. EINSTIEG (vor der ersten ##-Überschrift): Genau EIN sachlich-analytischer Absatz (65 bis 120 Wörter). Steige sofort in den gemeinsamen wirtschaftlichen oder technischen Mechanismus ein, der die Themen verbindet. Verboten sind Begrüßungen, Inhaltsverzeichnisse und Meta-Reflexionen wie „Sieben Meldungen, eine gemeinsame Frage“, „Der heutige Tag zeigt“ oder „Schaut man auf die News“.
+3. ABSCHNITTSSTRUKTUR: Erzeuge EXAKT so viele ##-Überschriften (H2) wie der Original-Blogpost News-Abschnitte hat, in EXAKT derselben Reihenfolge (damit die bestehenden Artikel-Thumbnails 1:1 passen). Keine ###-Zwischenüberschriften, keine # H1.
+4. H2-HEADLINES (strikt):
+   - Jede ##-Überschrift ist ein vollständiger, aus sich heraus verständlicher deutscher Aussagesatz mit klarem Subjekt, Verb und konkretem Fakt (maximal rund 85 Zeichen).
+   - STRIKT VERBOTEN in ##-Überschriften: Doppelpunkte (:), abstrakte Fragment-Kicker („Ein Preis gegen die Margen: …“), englische Headlines, reine PR-Floskeln.
+   - Gutes Beispiel: „Google baut seine Gemini-API mit Helium im Fünf-Wochen-Takt um“
+   - Gutes Beispiel: „Meta unterbietet Google bei Echtzeit-Sprache mit 1,41 Dollar pro Stunde“
+   - Gutes Beispiel: „OpenAI öffnet GPT-Live-1.2 per API und rationiert das Zuhören“
+5. KEIN DOPPELTER EINSTIEG: Beginne direkt nach jeder ##-Überschrift mit normalem, ungefettetem Fließtext. Niemals einen gefetteten Einleitungssatz (**...**) an den Anfang des ersten Absatzes setzen.
+6. DURCHERZÄHLTER ESSAY-FLUSS:
+   - Verbinde aufeinanderfolgende Abschnitte durch natürliche, sachlich-analytische Übergangssätze aus dem vorigen Abschnitt heraus (ohne mechanische Floskeln).
+   - KEINE „Synthszr Take:“, „Synthszr Contra:“ oder „Mattes Synthese:“ Labels oder abgetrennten Take-Absätze! Webe die analytische Einordnung jedes ursprünglichen Synthszr Takes nahtlos als Schlussabsatz (oder direkt in die Argumentation) des jeweiligen Abschnitts ein.
+   - KEIN separater Schlussabsatz nach dem letzten Abschnitt! Der Artikel endet direkt mit dem letzten News-Abschnitt und seiner Quellenzeile.
+7. FAKTEN- & LÄNGENTREUE:
+   - Übernimm ALLE konkreten Zahlen, Preise, Benchmarks, Demos, Namen und Zitate aus dem Originalpost. Nichts Wesentliches weglassen oder zusammenkürzen.
+   - Ziel-Wortumfang: 95 bis 115 Prozent der Wortzahl des Originalposts.
+8. STRUKTURMARKER ERHALTEN (zwingend für Web + Newsletter):
+   - Behalte am Ende jedes Abschnitts ALLE originalen {Company}-Tags und die originale Quellenzeile mit „→ [Quelle](URL), [Quelle2](URL)“ mit exakt unveränderten URLs.
+   - Gib keine {lex:...}-Tags aus (die Glossar-Verlinkung erfolgt anschließend automatisch).
+
+${ANTI_LLM_STYLE_RULES}
+
+ZUSÄTZLICHE STIL-HÄRTE:
+- Keine Gedankenstriche (— oder –) im gesamten Text, auch nicht in Überschriften oder Einschüben. Nutze Komma, Punkt, Doppelpunkt (außer in H2!), Semikolon oder Klammer.
+- Keine Negations-Reframes wie „kein X, sondern Y“, „nicht nur X, sondern Y“, „weniger X, mehr Y“. Formuliere direkt positiv.
+- Natürliche Verkürzungen sparsam und passend nutzen (gibt's, sind's). Variiere die Satzlänge bewusst.
+- Gib AUSSCHLIESSLICH den fertigen Markdown-Text aus. Kein Vorwort, keine Erklärung, kein umschließender Codeblock.`
+}
+
+function buildUserPrompt(
+  sections: SourceSectionInfo[],
+  originalWordCount: number,
+  title?: string,
+): string {
+  const minWords = Math.round(originalWordCount * 0.92)
+  const maxWords = Math.round(originalWordCount * 1.15)
+  const sectionBlocks = sections
+    .map(
+      (s, i) => `### Original-Abschnitt ${i + 1} (Original-H2: ${s.headingText})
+${s.urls.length ? `Pflicht-URLs: ${s.urls.join(', ')}` : 'Pflicht-URLs: keine in diesem Abschnitt'}
+${s.companyTags.length ? `Pflicht-Tags: ${s.companyTags.map((t) => `{${t}}`).join(' ')}` : ''}
+
+${s.markdown}`,
+    )
+    .join('\n\n---\n\n')
+
+  return `Formuliere den folgenden deutschen Blogpost${title ? ` („${title}“)` : ''} als durcherzählten Tages-Essay im Stil 01 um.
+
+Vorgaben für diesen Lauf:
+- Exakt ${sections.length} Abschnitte mit ##-Überschriften in derselben Reihenfolge wie unten.
+- Genau 1 sachlich-analytischer Einstiegsabsatz vor Abschnitt 1 (65–120 Wörter, ohne Meta-Reflexion).
+- Ziel-Wortumfang: ${minWords} bis ${maxWords} Wörter (Original: ${originalWordCount} Wörter).
+- Alle Pflicht-URLs und Pflicht-Tags am Ende des jeweiligen Abschnitts exakt unverändert erhalten.
+- Keine ##-Überschrift mit Doppelpunkt (:).
+- Alle Personennamen, Beispiele, Zitate und Gegenstimmen aus jedem Original-Abschnitt vollständig erhalten.
+- Kein separater Schlussabsatz nach Abschnitt ${sections.length}.
+
+ORIGINAL-BLOGPOST:
+
+${sectionBlocks}`
+}
+
+function buildRepairPrompt(
+  previousMarkdown: string,
+  errors: string[],
+  sections: SourceSectionInfo[],
+  originalWordCount: number,
+): string {
+  return `Dein vorheriger Entwurf hat folgende konkrete Verstöße gegen die verbindlichen Regeln:
+${errors.map((e, i) => `${i + 1}. ${e}`).join('\n')}
+
+Korrigiere ALLE aufgeführten Verstöße präzise und gib den VOLLSTÄNDIGEN überarbeiteten Markdown-Artikel zurück (ohne Vorwort, ohne Codeblock).
+Streiche niemals inhaltliche Absätze, Personennamen, Beispiele oder Zitate aus dem vorherigen Entwurf, außer ein Punkt oben fordert das ausdrücklich (etwa einen zusätzlichen Schlussabsatz).
+Halte dabei sämtliche übrigen Regeln ein:
+- Exakt ${sections.length} ##-Überschriften in derselben Reihenfolge, alle als vollständige deutsche Aussagesätze ohne Doppelpunkt (:).
+- Genau 1 sachlich-analytischer Einstiegsabsatz vor der ersten ##-Überschrift (65–120 Wörter).
+- Kein „Synthszr Take:“, kein gefetteter Einstiegssatz direkt nach ##, kein separater Schlussabsatz nach Abschnitt ${sections.length}.
+- 0 Gedankenstriche (— oder –), 0 Negations-Reframes, 0 tote KI-Floskeln.
+- Ziel-Wortumfang: ${Math.round(originalWordCount * 0.92)} bis ${Math.round(originalWordCount * 1.15)} Wörter.
+- Alle Pflicht-URLs und {Company}-Tags exakt unverändert beibehalten.
+
+VORHERIGER ENTWURF:
+
+${previousMarkdown}`
+}
+
+export function validateLeitartikelMarkdown(
+  markdown: string,
+  expectedSectionCount: number,
+  requiredUrls: string[],
+  originalWordCount: number,
+): LeitartikelValidation {
+  const errors: string[] = []
+  const trimmed = markdown.trim()
+
+  const h2Matches = Array.from(trimmed.matchAll(/^##\s+(.+)$/gm))
+  const h2Headlines = h2Matches.map((m) => m[1].trim())
+
+  if (h2Headlines.length !== expectedSectionCount) {
+    errors.push(`Anzahl ##-Überschriften ist ${h2Headlines.length}, erwartet waren exakt ${expectedSectionCount}.`)
+  }
+
+  for (const h2 of h2Headlines) {
+    if (h2.includes(':')) {
+      errors.push(`H2 enthält verbotenen Doppelpunkt (:): „${h2}“`)
+    }
+    if (h2.length > 105) {
+      errors.push(`H2 ist zu lang (${h2.length} Zeichen): „${h2}“`)
+    }
+  }
+
+  if (/^###\s+/m.test(trimmed) || /^#\s+/m.test(trimmed)) {
+    errors.push('Es dürfen ausschließlich ##-Überschriften (H2) verwendet werden, keine H1 oder H3.')
+  }
+
+  // Einstiegsabsatz vor der ersten H2 prüfen
+  const firstH2Idx = h2Matches[0]?.index ?? -1
+  if (firstH2Idx <= 0) {
+    errors.push('Es fehlt der analytische Einstiegsabsatz vor der ersten ##-Überschrift.')
+  } else {
+    const intro = trimmed.slice(0, firstH2Idx).trim()
+    const introWords = countMarkdownWords(intro)
+    const introParagraphs = intro.split(/\n{2,}/).filter((p) => p.trim().length > 0)
+    if (introParagraphs.length !== 1) {
+      errors.push(`Vor der ersten ##-Überschrift muss genau 1 Absatz stehen (gefunden: ${introParagraphs.length}).`)
+    }
+    if (introWords < 40 || introWords > 160) {
+      errors.push(`Der Einstiegsabsatz hat ${introWords} Wörter (Ziel: 65–120 Wörter).`)
+    }
+  }
+
+  // Gefetteter Einstiegssatz direkt nach H2
+  const boldLeadMatches = Array.from(trimmed.matchAll(/^##\s+.+\n+\*\*/gm))
+  if (boldLeadMatches.length > 0) {
+    errors.push(`${boldLeadMatches.length} Abschnitt(e) beginnen direkt nach der ##-Überschrift mit Fettschrift (**...**).`)
+  }
+
+  // Gedankenstriche
+  const emDashes = (trimmed.match(/—/g) || []).length
+  const enDashes = (trimmed.match(/–/g) || []).length
+  if (emDashes > 0 || enDashes > 0) {
+    errors.push(`Gefundene Gedankenstriche: ${emDashes}× „—“, ${enDashes}× „–“. Ersetze alle durch Komma, Punkt, Doppelpunkt, Semikolon oder Klammer.`)
+  }
+
+  // Verbotene Muster
+  for (const { label, regex } of FORBIDDEN_PATTERNS) {
+    const found = trimmed.match(regex)
+    if (found && found.length > 0) {
+      errors.push(`Verbotenes Muster ${label}: ${JSON.stringify(found.slice(0, 3))}`)
+    }
+  }
+
+  // URL-Vollständigkeit
+  const missingUrls = requiredUrls.filter((u) => !trimmed.includes(u))
+  if (missingUrls.length > 0) {
+    errors.push(`Es fehlen ${missingUrls.length} Original-Quellen-URLs: ${missingUrls.slice(0, 5).join(', ')}`)
+  }
+
+  // Wortzahl-Rahmen
+  const wordCount = countMarkdownWords(trimmed)
+  const minAllowed = Math.round(originalWordCount * 0.85)
+  const maxAllowed = Math.round(originalWordCount * 1.25)
+  if (wordCount < minAllowed) {
+    errors.push(`Text ist zu kurz: ${wordCount} Wörter (Minimum: ${minAllowed}, Original: ${originalWordCount}). Erhalte alle Fakten und Details.`)
+  } else if (wordCount > maxAllowed) {
+    errors.push(`Text ist zu lang: ${wordCount} Wörter (Maximum: ${maxAllowed}, Original: ${originalWordCount}). Etwas straffen ohne Faktenverlust.`)
+  }
+
+  // Kein separater Schlussabsatz nach der letzten Quellenzeile
+  const lastParagraph = trimmed.split(/\n{2,}/).filter((p) => p.trim().length > 0).at(-1) || ''
+  if (requiredUrls.length > 0 && !lastParagraph.includes('→') && !/https?:\/\//.test(lastParagraph)) {
+    errors.push('Nach dem letzten Abschnitt/der letzten Quellenzeile steht ein zusätzlicher Schlussabsatz. Streiche diesen komplett.')
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    wordCount,
+    originalWordCount,
+    sectionCount: h2Headlines.length,
+    expectedSectionCount,
+    h2Headlines,
+    missingUrls,
+  }
+}
+
+async function callModel(
+  systemInstruction: string,
+  userPrompt: string,
+  resolved: { provider: 'anthropic' | 'openai' | 'google'; modelId: string },
+): Promise<string> {
+  if (resolved.provider === 'google') {
+    const result = await getGoogleGenAI().models.generateContent({
+      model: resolved.modelId,
+      contents: userPrompt,
+      config: {
+        systemInstruction,
+        temperature: 0.4,
+        maxOutputTokens: 16384,
+      },
+    })
+    scheduleGoogleUsage('leitartikel', resolved.modelId, result.usageMetadata)
+    return stripMarkdownWrapper(result.text ?? '')
+  }
+
+  if (resolved.provider === 'anthropic') {
+    const anthropic = withUsageLogging(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }), 'leitartikel')
+    const resp = await anthropic.messages.create({
+      model: resolved.modelId,
+      max_tokens: 16000,
+      system: systemInstruction,
+      messages: [{ role: 'user', content: userPrompt }],
+    })
+    const text = resp.content
+      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+      .map((b) => b.text)
+      .join('')
+    return stripMarkdownWrapper(text)
+  }
+
+  const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY })
+  const resp = await openai.chat.completions.create({
+    model: resolved.modelId,
+    max_completion_tokens: 16000,
+    messages: [
+      { role: 'system', content: systemInstruction },
+      { role: 'user', content: userPrompt },
+    ],
+  })
+  scheduleOpenAIUsage('leitartikel', resolved.modelId, resp.usage)
+  return stripMarkdownWrapper(resp.choices[0]?.message?.content || '')
+}
+
+export async function generateLeitartikelFromTiptap(
+  doc: TiptapDoc,
+  options: { model?: string; title?: string; skipGlossaryLinking?: boolean } = {},
+): Promise<LeitartikelResult> {
+  const allSections = extractSections(doc)
+  const newsSections = allSections.filter((s) => !s.isTake)
+  if (newsSections.length === 0) {
+    throw new Error('Original-Blogpost enthält keine H2-News-Abschnitte für den Leitartikel.')
+  }
+
+  const fullOriginalMarkdown = convertTiptapToMarkdown(doc, { preserveCompanyTags: true })
+  const originalWordCount = countMarkdownWords(fullOriginalMarkdown)
+
+  const sourceSections: SourceSectionInfo[] = newsSections.map((section, index) => {
+    const sectionNodes = (doc.content || []).slice(section.startIndex, section.endIndex)
+    const markdown = convertTiptapToMarkdown(
+      { type: 'doc', content: sectionNodes } as TiptapDoc,
+      { preserveCompanyTags: true },
+    )
+    return {
+      index,
+      originalH2Node: sectionNodes[0],
+      headingText: section.headingText,
+      markdown,
+      urls: extractUrls(markdown),
+      companyTags: extractCompanyTags(markdown),
+    }
+  })
+
+  const requiredUrls = Array.from(new Set(sourceSections.flatMap((s) => s.urls)))
+
+  const modelStr = options.model || (await getModelForUseCase('leitartikel').catch(() => 'gemini-4-carbon'))
+  const resolved = resolveModel(modelStr)
+  if (!resolved) {
+    throw new Error(`Unbekanntes oder nicht unterstütztes Modell: ${modelStr}`)
+  }
+
+  const systemInstruction = buildSystemInstruction()
+  let markdown = await callModel(
+    systemInstruction,
+    buildUserPrompt(sourceSections, originalWordCount, options.title),
+    resolved,
+  )
+  let attempts = 1
+  let validation = validateLeitartikelMarkdown(markdown, sourceSections.length, requiredUrls, originalWordCount)
+
+  while (!validation.ok && attempts <= MAX_REPAIR_ATTEMPTS) {
+    console.warn(`[Leitartikel] Versuch ${attempts} hatte ${validation.errors.length} Regelverstöße — starte Repair:`, validation.errors)
+    markdown = await callModel(
+      systemInstruction,
+      buildRepairPrompt(markdown, validation.errors, sourceSections, originalWordCount),
+      resolved,
+    )
+    attempts++
+    validation = validateLeitartikelMarkdown(markdown, sourceSections.length, requiredUrls, originalWordCount)
+  }
+
+  const convertedDoc = (await markdownToTiptapServer(markdown)) as unknown as TiptapDoc
+  const nodes = convertedDoc.content || []
+
+  // Original-H2-Attribute (queueItemId, bundleType, ...) 1:1 nach Reihenfolge zurückschreiben,
+  // damit bestehende Artikel-Thumbnails und Bundle-Marker korrekt zugeordnet bleiben.
+  let h2Idx = 0
+  for (const node of nodes) {
+    if (node.type === 'heading' && Number(node.attrs?.level) === 2) {
+      const orig = sourceSections[h2Idx]?.originalH2Node
+      if (orig) restorePreservedHeadingAttrs(orig, node)
+      h2Idx++
+    }
+  }
+
+  let finalDoc: TiptapDoc = { type: 'doc', content: nodes }
+
+  // Glossar-Links deterministisch neu setzen (gleiches Muster wie app/api/enrich/route.ts)
+  if (!options.skipGlossaryLinking) {
+    const glossaryTerms = await getMatcherTerms('de').catch(() => null)
+    if (glossaryTerms) {
+      const glossaryReserved = buildReservedNames(await getChartProductNames().catch(() => []))
+      const relinked = await linkPostContent(finalDoc, glossaryTerms, glossaryReserved)
+      if (relinked.content && typeof relinked.content === 'object') {
+        finalDoc = relinked.content as TiptapDoc
+      }
+    }
+  }
+
+  return {
+    content: finalDoc,
+    markdown,
+    model: resolved.modelId,
+    wordCount: validation.wordCount,
+    originalWordCount,
+    attempts,
+    validation,
+  }
+}

@@ -30,6 +30,9 @@ export const AI_MODEL_LABELS: Record<string, { label: string; color: string }> =
   'claude-sonnet-4': { label: 'Claude Sonnet 4', color: 'bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200' },
   'gemini-2.5-pro': { label: 'Gemini 2.5 Pro', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
   'gemini-2.0-flash': { label: 'Gemini 2.0 Flash', color: 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-200' },
+  'gemini-4-carbon': { label: 'Gemini 4 Carbon', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
+  'gemini-4-neon': { label: 'Gemini 4 Neon', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
+  'gemini-helium': { label: 'Gemini Helium', color: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' },
   'gpt-5.2': { label: 'GPT-5.2', color: 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-200' },
   'gpt-5.2-mini': { label: 'GPT-5.2 Mini', color: 'bg-sky-50 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
   // Full provider IDs (from settings)

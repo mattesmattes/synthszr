@@ -181,7 +181,25 @@ export const MODEL_PRICING: Record<string, ModelInfo> = {
     pricing: { input: 0.15, output: 0.6 },
   },
 
-  // ── Google (verified 2026-03-16) ──────────────────────────────────────────
+  // ── Google (verified 2026-03-16; Gemini 4 entries added 2026-12-19) ───────
+  'gemini-4-carbon': {
+    id: 'gemini-4-carbon',
+    name: 'Gemini 4 Carbon',
+    provider: 'google',
+    pricing: { input: 0, output: 0 }, // Preis in Google AI Studio prüfen
+  },
+  'gemini-4-neon': {
+    id: 'gemini-4-neon',
+    name: 'Gemini 4 Neon',
+    provider: 'google',
+    pricing: { input: 0, output: 0 }, // Preis in Google AI Studio prüfen
+  },
+  'gemini-helium': {
+    id: 'gemini-helium',
+    name: 'Gemini Helium',
+    provider: 'google',
+    pricing: { input: 1.5, output: 7.5 },
+  },
   'gemini-2.5-pro': {
     id: 'gemini-2.5-pro',
     name: 'Gemini 2.5 Pro',

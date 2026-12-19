@@ -14,6 +14,7 @@ export type UseCase =
   | 'article_planning'
   | 'proofreading'
   | 'enrich'
+  | 'leitartikel'
   | 'synthesis_scoring'
   | 'podcast_script'
   | 'edit_analysis'
@@ -86,6 +87,12 @@ export const USE_CASE_DEFINITIONS: Record<UseCase, UseCaseInfo> = {
     // dieser Teil des Enrich-Passes weg, der Rest (Fluessigkeit, Take-Schaerfe)
     // funktioniert trotzdem, deshalb bleiben alle drei Provider waehlbar.
     allowedProviders: ['anthropic', 'openai', 'google'],
+  },
+  leitartikel: {
+    label: 'Leitartikel',
+    description: 'Bestehenden Blogpost als durcherzählten Tages-Essay (Stil 01) neu aufbereiten',
+    defaultModel: 'gemini-4-carbon',
+    allowedProviders: ['google', 'anthropic', 'openai'],
   },
   synthesis_scoring: {
     label: 'Bewertung (Scoring)',
