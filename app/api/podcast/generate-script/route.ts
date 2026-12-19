@@ -31,7 +31,12 @@ import { requireAdmin } from '@/lib/auth/session'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import { getPersonalityState, buildPersonalityBrief, stripMomentsSection } from '@/lib/podcast/personality'
 import { isWeekWrapup, wrapupPromptSection } from '@/lib/podcast/wrapup-mode'
-import { retrieveMemory, buildMemoryBrief, shouldAnnounceMemoryAwakening } from '@/lib/podcast/memory'
+import {
+  retrieveMemory,
+  buildMemoryBrief,
+  buildRelationshipContinuityBrief,
+  shouldAnnounceMemoryAwakening,
+} from '@/lib/podcast/memory'
 import { ensureIntermezzoMarker } from '@/lib/podcast/intermezzo'
 import { escapeXmlDelimiter, stripLoneSurrogates } from '@/lib/claude/sanitize'
 import { resolveDialogueRules } from '@/lib/podcast/dialogue-style'
@@ -266,46 +271,63 @@ export async function POST(request: NextRequest) {
     // den heutigen Meldungen. Dazu die Wendungen, die sich in den letzten
     // Folgen wiederholt haben. Beides fail-soft: ohne Regisseur gilt die Regie
     // ohne Ausgestaltung, ohne Historie die Rotation ab Null.
+    // Load regie history, recent scripts, personality state, and episode memory
+    // together BEFORE calling runDirector so the director can plan an active
+    // relationship beat that picks up prior shifts and open threads.
     const regieSupabase = createAdminClient()
-    const [regieHistory, recentScripts] = await Promise.all([
+    const [regieHistory, recentScripts, personalityState, memoryResult, announceAwakening] = await Promise.all([
       loadRegieHistory(regieSupabase, ttsLang),
       loadRecentScripts(regieSupabase, ttsLang === 'de' ? 'de' : 'en', 7, body.postId),
+      getPersonalityState(ttsLang),
+      retrieveMemory({
+        locale: ttsLang,
+        query: `${postTitle}\n\n${postContent.slice(0, 4000)}`,
+        recencyCount: 5,
+        semanticCount: 5,
+      }).catch((memErr) => {
+        console.warn('[Podcast Script] Memory retrieval failed (continuing without):', memErr)
+        return { recent: [], similar: [] }
+      }),
+      shouldAnnounceMemoryAwakening(ttsLang).catch(() => false),
     ])
+
     const regieDate = postDate.toISOString().slice(0, 10)
     const regieCoords = sampleRegie(regieHistory, { date: regieDate, postId: body.postId })
-    const regieFill = await runDirector({ title: postTitle, content: postContent, coords: regieCoords })
+    const relationshipArc = buildRelationshipContinuityBrief(memoryResult.recent, ttsLang)
+    const relationshipContext = [
+      `Phase: ${personalityState.relationship_phase}, current mood: ${personalityState.current_mood}.`,
+      relationshipArc,
+    ].filter(Boolean).join('\n\n')
+    const regieFill = await runDirector({
+      title: postTitle,
+      content: postContent,
+      coords: regieCoords,
+      relationshipContext,
+    })
     prompt = prompt + renderRegieSection(regieCoords, regieFill, ttsLang)
     const worn = computeWornOut(recentScripts, { excludeText: `${postTitle}\n${postContent}` })
     prompt = prompt + wornSection(worn, ttsLang)
-    console.log(`[Podcast Script] Regie: ${JSON.stringify(summarizeCoordinates(regieCoords))}, Regisseur ${regieFill ? 'ja' : 'nein'}, verbraucht: ${worn.phrases.length} Wendungen, ${worn.shortLines.length} Kurzzeilen`)
+    console.log(`[Podcast Script] Regie: ${JSON.stringify(summarizeCoordinates(regieCoords))}, Regisseur ${regieFill ? 'ja' : 'nein'}, Beziehungs-Beat ${regieFill?.relationshipBeat ? 'ja' : 'nein'}, verbraucht: ${worn.phrases.length} Wendungen, ${worn.shortLines.length} Kurzzeilen`)
 
     // Build personality brief as system prompt (not appended to user message)
     // System prompt gets highest attention from the model — critical for longing/connection moments
-    const personalityState = await getPersonalityState(ttsLang)
     const personalityBrief = buildPersonalityBrief(personalityState, { callbackSeed: publicEpisode ?? undefined })
 
-    // Episode memory: the last three episodes + up to five semantically
-    // similar earlier episodes for callbacks and position consistency.
+    // Episode memory: recent episodes + semantically similar earlier episodes
+    // for callbacks, relationship continuity, and position consistency.
     // Memory belongs in the SYSTEM prompt next to personality — the user
     // prompt gets diluted by news content and the model deprioritizes it.
-    // Fail-soft: missing memory just means a less self-aware episode.
     let memoryBrief = ''
     try {
-      const [{ recent, similar }, announceAwakening] = await Promise.all([
-        retrieveMemory({
-          locale: ttsLang,
-          query: `${postTitle}\n\n${postContent.slice(0, 4000)}`,
-          recencyCount: 3,
-          semanticCount: 5,
-        }),
-        shouldAnnounceMemoryAwakening(ttsLang),
-      ])
-      memoryBrief = buildMemoryBrief(recent, similar, { announceAwakening, locale })
+      memoryBrief = buildMemoryBrief(memoryResult.recent, memoryResult.similar, {
+        announceAwakening,
+        locale,
+      })
       if (memoryBrief) {
-        console.log(`[Podcast Script] Memory brief built (${recent.length} recent + ${similar.length} similar episodes, awakening=${announceAwakening})`)
+        console.log(`[Podcast Script] Memory brief built (${memoryResult.recent.length} recent + ${memoryResult.similar.length} similar episodes, awakening=${announceAwakening})`)
       }
     } catch (memErr) {
-      console.warn('[Podcast Script] Memory retrieval failed (continuing without):', memErr)
+      console.warn('[Podcast Script] Memory brief build failed (continuing without):', memErr)
     }
 
     // Generate script with Claude

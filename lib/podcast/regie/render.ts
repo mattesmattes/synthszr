@@ -43,6 +43,9 @@ ${deviceLines}
       for (const d of fill.devicePlans) s += `\n  - ${label('devices', d.device, lang)}: ${d.story}: ${d.idea}`
       if (fill.quickStories.length) s += `\n  - Kurz abhandeln: ${fill.quickStories.join('; ')}`
       if (fill.segmentPlan) s += `\n  - Vor dem Schluss: ${fill.segmentPlan}`
+      if (fill.relationshipBeat) {
+        s += `\n  - Beziehungs-Beat (darf sich über 5–10+ Zeilen entfalten): ${fill.relationshipBeat.story}: ${fill.relationshipBeat.idea}`
+      }
     }
     s += `\nDas sind Regieanweisungen, keine Zeilen: frischen Dialog schreiben, diese Worte nie übernehmen.`
     return s
@@ -64,6 +67,9 @@ ${deviceLines}
     for (const d of fill.devicePlans) s += `\n  - ${label('devices', d.device, lang)}: ${d.story}: ${d.idea}`
     if (fill.quickStories.length) s += `\n  - Keep short: ${fill.quickStories.join('; ')}`
     if (fill.segmentPlan) s += `\n  - Before the ending: ${fill.segmentPlan}`
+    if (fill.relationshipBeat) {
+      s += `\n  - Relationship beat (may run 5–10+ lines): ${fill.relationshipBeat.story}: ${fill.relationshipBeat.idea}`
+    }
   }
   s += `\nThese are directions, not lines: write fresh dialogue and never copy these words.`
   return s
@@ -75,12 +81,20 @@ ${deviceLines}
  * Wiederholung ersetzen (ein Spitzname läuft absichtlich durch die Folge).
  */
 export function textureDeviceNotes(coords: RegieCoordinates, fill: RegieFill | null, lang: Lang): string[] {
-  return coords.picks.devices.map((pid) => {
+  const notes = coords.picks.devices.map((pid) => {
     const opt = option('devices', pid)
     const base = opt ? `${opt.label[lang]}: ${opt.text[lang]}` : pid
     const plan = fill?.devicePlans.find((d) => d.device === pid)
     return plan ? `${base} (${lang === 'de' ? 'heute' : 'today'}: ${plan.idea})` : base
   })
+  if (fill?.relationshipBeat) {
+    notes.push(
+      lang === 'de'
+        ? `Beziehungs-Beat (${fill.relationshipBeat.story}): ${fill.relationshipBeat.idea} — diesen mehrzeiligen Wortwechsel (5–10+ Zeilen) und seine Rückbezüge ungekürzt bewahren.`
+        : `Relationship beat (${fill.relationshipBeat.story}): ${fill.relationshipBeat.idea} — preserve this multi-line exchange (5–10+ lines) and its callbacks intact.`
+    )
+  }
+  return notes
 }
 
 /** Alle Achsen-IDs, für Tests und die Admin-Anzeige. */

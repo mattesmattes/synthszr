@@ -18,6 +18,7 @@ export interface RegieFill {
   devicePlans: Array<{ device: string; story: string; idea: string }>
   quickStories: string[]
   segmentPlan: string | null
+  relationshipBeat?: { story: string; idea: string } | null
 }
 
 export const REGIE_TOOL = {
@@ -63,6 +64,15 @@ export const REGIE_TOOL = {
       },
       quick_stories: { type: 'array', items: { type: 'string' }, description: 'Stories to treat briefly' },
       segment_plan: { type: 'string', description: 'How the pre-ending segment plays out today, max 30 words' },
+      relationship_beat: {
+        type: 'object',
+        description: 'Optional extended relationship beat picking up a prior shift or open thread between Emma and Synthesizer',
+        properties: {
+          story: { type: 'string', description: 'Which story or transition into the ending carries the exchange' },
+          idea: { type: 'string', description: 'How Emma and Synthesizer pick up a prior relationship shift/open thread and evolve it over 5-10+ lines, max 40 words' },
+        },
+        required: ['story', 'idea'],
+      },
     },
     required: ['fight', 'rants', 'device_plans', 'segment_plan'],
   },
@@ -87,12 +97,20 @@ export function describeCoordinates(coords: RegieCoordinates): string {
   ].join('\n')
 }
 
-export function buildDirectorPrompt(input: { title: string; content: string; coords: RegieCoordinates }): string {
+export function buildDirectorPrompt(input: {
+  title: string
+  content: string
+  coords: RegieCoordinates
+  relationshipContext?: string
+}): string {
+  const relationshipBlock = input.relationshipContext?.trim()
+    ? `\nOngoing relationship continuity between Emma and Synthesizer:\n${input.relationshipContext.trim()}\n- relationship_beat: plan one substantial moment (5-10+ dialogue lines, longer than 4 lines is welcome) that picks up a prior relationship shift or open thread above inside one of today's stories or the lead-in to the ending, and moves their dynamic forward today. No melodrama, no episode numbers.\n`
+    : ''
   return `You are the episode director of "Synthesizer Daily", a daily two-voice tech and business podcast. HOST Emma is a hot-tempered veteran tech reporter; GUEST Synthesizer is a provocative business professor with a big ego. The writers will turn your directions into dialogue.
 
 Today's direction was chosen by rotation (do not change it):
 ${describeCoordinates(input.coords)}
-
+${relationshipBlock}
 Your job: make it concrete for today's article.
 - fight: the story and the exact point where they clash (for "agreement day", the one disagreement that blows up).
 - rants: two or three targets for Emma's rants, each a person or company that is named in the article, with the charge she makes; the charge must be supported by the article.
@@ -100,7 +118,7 @@ Your job: make it concrete for today's article.
 - quick_stories: the stories that should go by fast.
 - segment_plan: how the pre-ending segment plays out today.
 
-Rules: use only people, companies, numbers and events that appear in the article; write short directions, never dialogue lines or jokes; no more than 25 words per field.
+Rules: use only people, companies, numbers and events that appear in the article; write short directions, never dialogue lines or jokes; no more than 25 words per field (40 for relationship_beat).
 
 Today's article:
 ---
@@ -142,9 +160,14 @@ export function parseRegieFill(raw: unknown, ctx: { content: string; coords: Reg
 
   const quickStories = (Array.isArray(r.quick_stories) ? r.quick_stories : []).map((x) => clip(x, 120)).filter(Boolean).slice(0, 5)
   const segmentPlan = clip(r.segment_plan) || null
+  const rb = r.relationship_beat as Record<string, unknown> | undefined
+  const relationshipBeat =
+    rb && clip(rb.story) && clip(rb.idea, 300)
+      ? { story: clip(rb.story), idea: clip(rb.idea, 300) }
+      : null
 
-  if (!fight && rants.length === 0 && devicePlans.length === 0) return null
-  return { fight, rants, devicePlans, quickStories, segmentPlan }
+  if (!fight && rants.length === 0 && devicePlans.length === 0 && !relationshipBeat) return null
+  return { fight, rants, devicePlans, quickStories, segmentPlan, relationshipBeat }
 }
 
 /** Ein Ziel gilt als belegt, wenn sein Name (oder sein letztes Wort, etwa der Nachname) im Artikel steht. */
@@ -157,7 +180,12 @@ function targetInArticle(target: string, haystack: string): boolean {
 }
 
 /** Der Modellaufruf. Fail-soft: jeder Fehler ergibt `null`. */
-export async function runDirector(input: { title: string; content: string; coords: RegieCoordinates }): Promise<RegieFill | null> {
+export async function runDirector(input: {
+  title: string
+  content: string
+  coords: RegieCoordinates
+  relationshipContext?: string
+}): Promise<RegieFill | null> {
   if (!process.env.ANTHROPIC_API_KEY) return null
   try {
     const Anthropic = (await import('@anthropic-ai/sdk')).default

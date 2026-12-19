@@ -244,6 +244,7 @@ KEEP EXACTLY (any change here makes your edit unusable):
 - The format: every spoken line is \`HOST: text\` or \`GUEST: text\`, optionally with \` (overlapping)\` right after the speaker and optionally one voice direction in brackets at the very start of the text, in English; inside a line only the sound cues ${CUE_LIST}.
 - The total length, within ten percent.
 - Every line of more than 100 words stays one unbroken line: the long riffs are the point. You may edit words inside it, never split it.
+- Extended relationship exchanges and callbacks to previous episodes between Emma and Synthesizer: never shorten, flatten, or cut them down to one-liners.
 
 DO:
 1. Thin out the punchlines: at most one crafted punchline or wordplay per story, not counting today's devices; turn the rest into plain talk or a pivot, or simply let the exchange stop. Most turns end plainly: where a turn closes on a neat antithesis or aphorism, flatten or cut that last sentence, except once per story.

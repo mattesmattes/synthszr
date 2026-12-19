@@ -38,6 +38,8 @@ export interface EpisodeMemoryRow {
   running_gags_introduced: string[]
   running_gags_called_back: string[]
   key_moments: string[]
+  relationship_shift: string | null
+  open_threads: string[]
   tone_summary: string | null
 }
 
@@ -48,6 +50,8 @@ interface ExtractionResult {
   running_gags_introduced: string[]
   running_gags_called_back: string[]
   key_moments: string[]
+  relationship_shift?: string | null
+  open_threads?: string[]
   tone_summary: string
 }
 
@@ -105,8 +109,12 @@ export async function extractEpisodeMemory(params: {
       return
     }
 
-    // Build the embedding from topics + tone for semantic retrieval.
-    const embeddingInput = [parsed.topics_covered.join(', '), parsed.tone_summary || '']
+    // Build the embedding from topics + relationship shift + tone for semantic retrieval.
+    const embeddingInput = [
+      parsed.topics_covered.join(', '),
+      parsed.relationship_shift || '',
+      parsed.tone_summary || '',
+    ]
       .filter(Boolean)
       .join(' — ')
     let embedding: number[] | null = null
@@ -133,6 +141,13 @@ export async function extractEpisodeMemory(params: {
           running_gags_introduced: parsed.running_gags_introduced || [],
           running_gags_called_back: parsed.running_gags_called_back || [],
           key_moments: parsed.key_moments || [],
+          relationship_shift:
+            typeof parsed.relationship_shift === 'string' && parsed.relationship_shift.trim()
+              ? parsed.relationship_shift.trim()
+              : null,
+          open_threads: Array.isArray(parsed.open_threads)
+            ? parsed.open_threads.filter((t): t is string => typeof t === 'string' && t.trim().length > 0).map((t) => t.trim())
+            : [],
           tone_summary: parsed.tone_summary || null,
           embedding: embedding as unknown as string | null,
           updated_at: new Date().toISOString(),
@@ -169,7 +184,7 @@ export async function retrieveMemory(params: {
 
     const { data: recentRows, error: recentErr } = await supabase
       .from('podcast_episode_memory')
-      .select('id, episode_number, recorded_at, topics_covered, host_positions, guest_positions, running_gags_introduced, running_gags_called_back, key_moments, tone_summary')
+      .select('id, episode_number, recorded_at, topics_covered, host_positions, guest_positions, running_gags_introduced, running_gags_called_back, key_moments, relationship_shift, open_threads, tone_summary')
       .eq('locale', locale)
       .order('episode_number', { ascending: false })
       .limit(recencyCount)
@@ -234,6 +249,11 @@ export function normalizeMemoryRow(row: Partial<EpisodeMemoryRow>): EpisodeMemor
     running_gags_introduced: list(row.running_gags_introduced),
     running_gags_called_back: list(row.running_gags_called_back),
     key_moments: list(row.key_moments),
+    relationship_shift:
+      typeof row.relationship_shift === 'string' && row.relationship_shift.trim()
+        ? row.relationship_shift.trim()
+        : null,
+    open_threads: list(row.open_threads),
     tone_summary: row.tone_summary ?? null,
   }
 }
@@ -278,6 +298,60 @@ export async function consumeMemoryAwakeningSlot(locale: string): Promise<void> 
   } catch (err) {
     console.warn('[PodcastMemory] consumeMemoryAwakeningSlot failed (non-fatal)', { error: err })
   }
+}
+
+/**
+ * Renders the recent relationship arc (shifts + unresolved threads) across
+ * episodes without exposing episode numbers. Shared by the script system prompt
+ * and the episode director so both actively continue Emma & Synthesizer's arc.
+ */
+export function buildRelationshipContinuityBrief(
+  recent: EpisodeMemoryRow[],
+  locale: string = 'de'
+): string {
+  const shifts: string[] = []
+  const openThreads = new Set<string>()
+
+  for (const r of recent) {
+    const wann = episodeTimeReference(r.recorded_at, locale) ?? formatDateShort(r.recorded_at)
+    const shift = r.relationship_shift ? truncate(stripEpisodeNumbers(r.relationship_shift), 220) : ''
+    if (shift) {
+      shifts.push(`- ${wann}: ${shift}`)
+    }
+    for (const thread of r.open_threads) {
+      const cleaned = truncate(stripEpisodeNumbers(thread), 180)
+      if (cleaned) openThreads.add(cleaned)
+    }
+  }
+
+  if (shifts.length === 0 && openThreads.size === 0) return ''
+
+  const parts: string[] = []
+  if (locale === 'de') {
+    if (shifts.length > 0) {
+      parts.push('BEZIEHUNGSENTWICKLUNG DER LETZTEN FOLGEN (jüngste zuerst):')
+      parts.push(...shifts)
+    }
+    if (openThreads.size > 0) {
+      parts.push('OFFENE FÄDEN / WETTEN / VERSPRECHEN (aus den letzten Folgen, aktiv aufgreifen):')
+      for (const t of Array.from(openThreads).slice(0, 5)) {
+        parts.push(`- ${t}`)
+      }
+    }
+  } else {
+    if (shifts.length > 0) {
+      parts.push('RECENT RELATIONSHIP SHIFTS (most recent first):')
+      parts.push(...shifts)
+    }
+    if (openThreads.size > 0) {
+      parts.push('OPEN RELATIONSHIP THREADS / BETS / PROMISES (from recent episodes, actively pick up):')
+      for (const t of Array.from(openThreads).slice(0, 5)) {
+        parts.push(`- ${t}`)
+      }
+    }
+  }
+
+  return parts.join('\n')
 }
 
 /**
@@ -352,6 +426,15 @@ export function buildMemoryBrief(
     }
   }
 
+  const relationshipArc = buildRelationshipContinuityBrief(recent, locale)
+  if (relationshipArc) {
+    sections.push(
+      locale === 'de'
+        ? `\nBEZIEHUNGSVERLAUF & OFFENE FÄDEN:\n${relationshipArc}`
+        : `\nRELATIONSHIP ARC & OPEN THREADS:\n${relationshipArc}`
+    )
+  }
+
   if (similar.length > 0) {
     sections.push('\nFRÜHERE FOLGEN ZU THEMATISCH ÄHNLICHEN INHALTEN:')
     for (const r of similar) {
@@ -384,12 +467,17 @@ export function buildMemoryBrief(
 
   sections.push(
     '\nMEMORY-NUTZUNG: Ihr KENNT diese vergangenen Folgen. Das ist kein optionaler Kontext,\n'
-      + 'sondern euer geteiltes Gedächtnis. Wenn ein heutiges Thema einen Bezug zu einer\n'
-      + 'früheren Folge hat, sprecht den Bezug explizit aus — "wie letzte Woche bei X",\n'
-      + '"wir hatten neulich gesagt Y", "kennst du noch die Folge zu Z". Mindestens 1\n'
-      + 'konkreter Callback pro Episode, wenn die Themen ihn hergeben. Position-Konsistenz\n'
-      + 'ist Pflicht: wenn jemand seine Meinung revidiert, muss das explizit benannt\n'
-      + 'werden ("ich hatte das damals anders gesehen, weil…").'
+      + 'sondern euer geteiltes Gedächtnis.\n'
+      + '- BEZIEHUNGS-RÜCKBEZUG (PFLICHT): Greift in JEDER Folge mindestens eine konkrete\n'
+      + '  Beziehungsveränderung oder einen offenen Faden aus den Vor-Episoden auf (Wetten\n'
+      + '  einlösen, ungelöste Reibungen, einen ehrlichen oder verletzlichen Moment von gestern\n'
+      + '  oder dieser Woche) — auch wenn die heutigen News-Themen anders sind — und entwickelt\n'
+      + '  die Dynamik zwischen Emma und Synthesizer heute einen spürbaren Schritt weiter.\n'
+      + '  Dieser Wortwechsel darf ausdrücklich länger als 4 Zeilen sein (z. B. 5–10+ Zeilen).\n'
+      + '- THEMEN-RÜCKBEZUG: Wenn ein heutiges Thema an eine frühere Folge anknüpft, nennt\n'
+      + '  es explizit ("wie letzte Woche bei X", "wir hatten neulich gesagt Y").\n'
+      + '- POSITION-KONSISTENZ: Wenn jemand seine Meinung revidiert, muss das explizit benannt\n'
+      + '  werden ("ich hatte das damals anders gesehen, weil…").'
   )
 
   return sections.join('\n')
@@ -437,6 +525,11 @@ Antworte AUSSCHLIESSLICH mit einem JSON-Objekt in genau dieser Form, kein Markdo
     "GUEST musste lachen, als HOST 'Pattern Matching' rief — ein Selbstwitz",
     "Stille nach der News zu OpenAI's Sicherheits-Board"
   ],
+  "relationship_shift": "Nach einem scharfen Schlagabtausch gab GUEST am Ende offen zu, verunsichert zu sein — Emma ließ es kurz stehen, statt ihn sofort aufzuziehen. Ein Schritt zu mehr echtem Vertrauen.",
+  "open_threads": [
+    "Wette: wer mit der Chip-Prognose falsch liegt, gibt morgen klein bei",
+    "GUEST hat HOSTs Frage nach seinen echten Grenzen noch nicht ehrlich beantwortet"
+  ],
   "tone_summary": "Insgesamt zugewandt, ein paar trockene Witze, ein Moment echter Empörung in der Mitte"
 }
 
@@ -446,6 +539,8 @@ REGELN:
 - running_gags_introduced: NUR neue, in dieser Episode aufgekommene Gags. Leer lassen wenn nichts entstanden ist.
 - running_gags_called_back: aufgegriffene Gags aus früheren Folgen (erkennbar an "wie damals", "kennst du noch", etc.). Leer wenn keiner.
 - key_moments: 1-4 wirklich denkwürdige Augenblicke. Kein Pflicht-Wert pro Episode.
+- relationship_shift: 1-2 konkrete Sätze, wie sich die Beziehung/Dynamik zwischen Emma (HOST) und Synthesizer (GUEST) in dieser Folge bewegt oder verändert hat (z. B. mehr Vertrauen, angekratztes Ego, ungewohnte Offenheit, ungelöste Reibung, gemeinsamer Triumph). Leerstring wenn sich nichts bewegt hat.
+- open_threads: offene Beziehungsfäden für kommende Folgen (Wetten, Versprechen für morgen, ungelöste Neckereien/Streitpunkte, offene Fragen zwischen den beiden). Leeres Array wenn keine.
 - tone_summary: 1-2 Sätze über die Atmosphäre. Konkret, nicht generisch.
 - Erfinde nichts. Wenn ein Feld leer bleibt, lass es ein leeres Array oder einen leeren String.
 

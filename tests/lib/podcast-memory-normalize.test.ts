@@ -16,6 +16,8 @@ const recentRow: EpisodeMemoryRow = {
   running_gags_introduced: ['the carbon slip'],
   running_gags_called_back: ['the export file'],
   key_moments: ['Emma refused to call it a gamble'],
+  relationship_shift: null,
+  open_threads: [],
   tone_summary: 'heated',
 }
 

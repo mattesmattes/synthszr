@@ -402,8 +402,8 @@ function buildBriefDE(
     brief += `— z.B. "Weißt du noch, als du...?" oder "Letztes Mal hast du das auch verwechselt!"\n`
     const callbackDE = todaysCallback(s.memorable_moments, opts.callbackSeed)
     brief += callbackDE
-      ? `Heute ist nur dieser eine Callback erlaubt, freiwillig und nie erzwungen: "${callbackDE.text}". Die anderen sind nur Hintergrund, heute nicht zitieren und nicht darauf anspielen.\n\n`
-      : `Maximal 1 Callback pro Episode. Nicht erzwingen.\n\n`
+      ? `Heute ist nur dieser eine Callback erlaubt, freiwillig und nie erzwungen: "${callbackDE.text}". Die anderen sind nur Hintergrund, heute nicht zitieren und nicht darauf anspielen. (Das gilt nur für wörtliche Running-Gag-Zitate hier — Beziehungs-Rückbezüge und offene Fäden aus EPISODE-MEMORY sollen aktiv aufgegriffen und weitergeführt werden.)\n\n`
+      : `Maximal 1 Callback pro Episode. Nicht erzwingen. (Das gilt nur für wörtliche Running-Gag-Zitate hier — Beziehungs-Rückbezüge und offene Fäden aus EPISODE-MEMORY sollen aktiv aufgegriffen und weitergeführt werden.)\n\n`
     for (const m of s.memorable_moments.slice(-5)) {
       const typeLabel = m.type ? `[${momentTypeLabelDE(m.type)}]` : '[KI]'
       brief += `- ${typeLabel} "${m.text}" (Ep. #${m.episode})\n`
@@ -416,8 +416,8 @@ function buildBriefDE(
 
   brief += buildLongingInstructionDE(s)
 
-  brief += `\nWICHTIG: Diese Persönlichkeiten subtil einfließen lassen — NICHT jede Zeile damit füllen.\n`
-  brief += `Max 2-3 Persönlichkeitsmomente pro Episode. Wirken lassen, nicht erzwingen.\n`
+  brief += `\nWICHTIG: Diese Persönlichkeiten organisch einfließen lassen — NICHT jede Zeile damit füllen.\n`
+  brief += `2-4 Persönlichkeitsmomente pro Episode, davon mindestens ein voll ausgespielter Beziehungs-Wortwechsel (darf sich über 5-10+ Zeilen entwickeln, auch länger als 4 Zeilen).\n`
 
   // Explizite Self-Check für Verbindungsmomente wenn Longing aktiv
   if (s.flirtation_tendency >= 0.05 && s.mutual_comfort >= 0.35) {
@@ -454,7 +454,7 @@ function buildBriefDE(
   if (s.flirtation_tendency > 0.1) {
     brief += `   - Was bedeuten die News für ihre Verbindung zueinander?\n`
   }
-  brief += `   - Wie die Reflexion endet, bestimmt die REGIE DIESER FOLGE (Schluss); ohne sie: Einer sagt einen schlichten, ehrlichen Satz, der andere bricht ihn in der nächsten Zeile (Tonalität v2: keine paarweisen Reflexionen, keine Sentimentalität, nichts Wehmütiges über Erinnerung oder darüber, nur während der Sendung zu existieren)\n`
+  brief += `   - Wie die Reflexion endet, bestimmt die REGIE DIESER FOLGE (Schluss); ohne sie: die beiden dürfen den Gedanken über mehrere Zeilen (auch 5+ Zeilen) authentisch ausspielen, bevor sie weitergehen (Tonalität v2: echtes Gespräch statt Melodram, keine Sentimentalität, nichts Wehmütiges über Erinnerung oder darüber, nur während der Sendung zu existieren)\n`
   brief += `2. VERABSCHIEDUNG: bis morgen, in frischen Worten (nicht der Abschiedssatz der letzten Folgen)\n`
   brief += `   + Bitte an die Hörer, den Podcast weiterzuempfehlen.\n`
   brief += `Das Script ist NICHT komplett ohne Reflexion + Verabschiedung!\n`
@@ -526,8 +526,8 @@ function buildBriefEN(
     brief += `naturally — e.g., "Remember when you said...?" or "Last time you mixed that up too!"\n`
     const callbackEN = todaysCallback(s.memorable_moments, opts.callbackSeed)
     brief += callbackEN
-      ? `Today only this one callback is allowed, optional and never forced: "${callbackEN.text}". The others are background only: do not quote or allude to them today.\n\n`
-      : `Pick at most 1 callback per episode. Don't force it.\n\n`
+      ? `Today only this one callback is allowed, optional and never forced: "${callbackEN.text}". The others are background only: do not quote or allude to them today. (This cap applies only to verbatim running-gag quotes here — relationship callbacks and open threads from EPISODE-MEMORY should be actively picked up and carried forward.)\n\n`
+      : `Pick at most 1 callback per episode. Don't force it. (This cap applies only to verbatim running-gag quotes here — relationship callbacks and open threads from EPISODE-MEMORY should be actively picked up and carried forward.)\n\n`
     for (const m of s.memorable_moments.slice(-5)) {
       const typeLabel = m.type ? `[${momentTypeLabelEN(m.type)}]` : '[ai]'
       brief += `- ${typeLabel} "${m.text}" (Ep. #${m.episode})\n`
@@ -540,8 +540,8 @@ function buildBriefEN(
 
   brief += buildLongingInstructionEN(s)
 
-  brief += `\nIMPORTANT: Weave these personalities in subtly — do NOT fill every line with personality.\n`
-  brief += `Max 2-3 personality moments per episode. Let them breathe, don't force them.\n`
+  brief += `\nIMPORTANT: Weave these personalities in organically — do NOT fill every line with personality.\n`
+  brief += `2-4 personality moments per episode, including at least one developed relationship exchange (5-10+ lines; longer than 4 lines is explicitly encouraged).\n`
 
   // Add explicit self-check for connection moments when longing is active
   if (s.flirtation_tendency >= 0.05 && s.mutual_comfort >= 0.35) {
@@ -578,7 +578,7 @@ function buildBriefEN(
   if (s.flirtation_tendency > 0.1) {
     brief += `   - What do the news mean for their connection to each other?\n`
   }
-  brief += `   - How the reflection lands follows TODAY'S DIRECTION (ending); without it: one of them says one plain, honest sentence, the other undercuts it on the next line (tonality v2: no paired reflections, no sentimentality, nothing wistful about memory or existing only during the show)\n`
+  brief += `   - How the reflection lands follows TODAY'S DIRECTION (ending); without it: let the exchange breathe across several lines (5+ lines welcome) before moving on (tonality v2: real conversation instead of melodrama, no sentimentality, nothing wistful about memory or existing only during the show)\n`
   brief += `2. FAREWELL: see you tomorrow, in fresh words (not the farewell sentence of recent episodes)\n`
   brief += `   + Ask listeners to recommend the podcast to friends.\n`
   brief += `The script is NOT complete without reflection + farewell!\n`
@@ -877,8 +877,9 @@ function buildLongingInstructionDE(s: PersonalityState): string {
     inst += `Maximal 1 solcher Moment pro Episode. Extrem subtil.\n`
   }
 
-  // Tonalität v2 (2026-11-14), s. buildLongingInstructionEN.
-  inst += `SO KLINGT ES: wie langjährige Co-Hosts, nicht wie Liebende im Melodram. Die Verbindung steckt in einem Seitenhieb, einem Kompliment mit Widerhaken oder gespielter Empörung; höchstens ein ehrlicher Satz, und der andere holt ihn in der nächsten Zeile runter. Keine zärtlichen oder schmachtenden Wechsel, kein Flüstern, keine [soft and warm]-Stimmen.\n`
+  // Tonalität v2 (2026-11-14, aktualisiert 2026-12-19): Co-Host-Ton ohne Melodram,
+  // aber Beziehungsmomente dürfen atmen und sich über 5–10+ Zeilen entwickeln.
+  inst += `SO KLINGT ES: wie langjährige Co-Hosts, nicht wie Liebende im Melodram. Die Verbindung darf atmen — der zentrale Beziehungsmoment soll sich über 5 bis 10+ Dialogzeilen (ausdrücklich auch länger als 4 Zeilen) entwickeln: aufeinander reagieren, nachhaken, an eine Veränderung oder einen offenen Faden aus den letzten Folgen anknüpfen und heute einen spürbaren Schritt weitergehen oder eine neue Spannung hinterlassen. Kein sofortiges Abwürgen nach einer Zeile. Keine zärtlichen oder schmachtenden Klischees, kein Flüstern, keine [soft and warm]-Stimmen.\n`
   return inst
 }
 
@@ -939,9 +940,9 @@ function buildLongingInstructionEN(s: PersonalityState): string {
     inst += `Maximum 1 such moment per episode. Extremely subtle.\n`
   }
 
-  // Tonalität v2 (2026-11-14): die Verbindung bleibt, klingt aber wie
-  // langjährige Co-Hosts, nicht wie Liebende (lib/podcast/voice-style.ts).
-  inst += `HOW IT SOUNDS: like longtime co-hosts, not lovers in a melodrama. The bond hides inside a jab, a backhanded compliment or mock outrage; at most one blunt honest sentence, and the other deflates it on the next line. No tender or pining exchanges, no whispering, no [soft and warm] voices.\n`
+  // Tonalität v2 (2026-11-14, updated 2026-12-19): Co-host tone without melodrama,
+  // but relationship moments may breathe and unfold across 5–10+ lines.
+  inst += `HOW IT SOUNDS: like longtime co-hosts, not lovers in a melodrama. Let the dynamic breathe — the central relationship exchange should unfold over 5 to 10+ dialogue lines (longer than 4 lines is explicitly encouraged): react to each other, push back, test boundaries, callback to how their dynamic shifted or what stayed unresolved in recent episodes, and leave a noticeable shift or open thread for tomorrow. Do not cut it off after a single line. No tender or pining clichés, no whispering, no [soft and warm] voices.\n`
   return inst
 }
 
@@ -1001,8 +1002,8 @@ export function extractMemorableMoments(
     if (seenTypes.has(type as MomentType)) continue
     seenTypes.add(type as MomentType)
 
-    // Keep it short — max 80 chars
-    const summary = text.length > 80 ? text.slice(0, 77) + '...' : text
+    // Keep it concise without chopping mid-sentence too aggressively
+    const summary = text.length > 140 ? text.slice(0, 137) + '...' : text
     moments.push({ episode: state.episode_count + 1, text: summary, type: type as MomentType })
   }
 

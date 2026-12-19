@@ -8,7 +8,7 @@
  * Uses maxDuration to allow longer processing time.
  */
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
 import { put } from '@vercel/blob'
@@ -377,24 +377,35 @@ export async function POST(request: NextRequest) {
       }
 
       // Persistent episode memory — distil the just-shipped script into a
-      // structured row (topics, positions, gags, key moments) for use in
-      // future script generations. Fire-and-forget on a copy of the
-      // identifiers; failures stay non-fatal to the audio job.
-      extractEpisodeMemory({
-        jobId: job.id,
-        postId: job.post_id,
-        episodeNumber: nextEpisodeNumber,
-        locale: personalityLocale,
-        script: job.script,
-        recordedAt: new Date().toISOString(),
-      }).catch((memErr) => {
-        console.warn('[Podcast Jobs] Memory extraction failed (non-fatal):', memErr)
-      })
+      // structured row (topics, positions, relationship shift, open threads,
+      // gags, key moments) for future script generations. Run inside Next.js
+      // after() so Vercel keeps the worker alive until extraction + embedding
+      // + upsert finish instead of killing a fire-and-forget promise on return.
+      const jobId = job.id
+      const postId = job.post_id
+      const script = job.script
+      const recordedAt = new Date().toISOString()
+      after(async () => {
+        try {
+          await extractEpisodeMemory({
+            jobId,
+            postId,
+            episodeNumber: nextEpisodeNumber,
+            locale: personalityLocale,
+            script,
+            recordedAt,
+          })
+        } catch (memErr) {
+          console.warn('[Podcast Jobs] Memory extraction failed (non-fatal):', memErr)
+        }
 
-      // Burn one memory-awakening announcement slot. The next script-gen
-      // for this locale only sees the awakening block while slots remain.
-      consumeMemoryAwakeningSlot(personalityLocale).catch((slotErr) => {
-        console.warn('[Podcast Jobs] Awakening slot decrement failed (non-fatal):', slotErr)
+        // Burn one memory-awakening announcement slot. The next script-gen
+        // for this locale only sees the awakening block while slots remain.
+        try {
+          await consumeMemoryAwakeningSlot(personalityLocale)
+        } catch (slotErr) {
+          console.warn('[Podcast Jobs] Awakening slot decrement failed (non-fatal):', slotErr)
+        }
       })
     }
 
