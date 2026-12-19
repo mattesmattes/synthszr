@@ -5,6 +5,7 @@ import { parseScriptText } from '@/lib/tts/script-parser'
 import { detectLanguage } from '@/lib/agents/language'
 import { isGeminiTTSModel, isGeminiVoiceId, type GeminiLibraryVoice } from '@/lib/tts/gemini-voices'
 import { listGeminiVoices } from '@/lib/tts/gemini-tts'
+import { OPENAI_REALTIME_VOICE_IDS, OPENAI_TTS_MODELS, isOpenAIRealtimeModel, isOpenAIRealtimeVoice } from '@/lib/tts/podcast-voices'
 import { renderLine } from '@/lib/tts/render-line'
 import { isSpeakable, prepareLineForTTS, type TTSProviderId } from '@/lib/tts/line-delivery'
 
@@ -26,7 +27,7 @@ export const maxDuration = 300
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LOCALES = new Set(['de', 'en', 'cs', 'nds'])
-const OPENAI_MODELS = new Set(['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'])
+const OPENAI_MODELS = new Set<string>(OPENAI_TTS_MODELS)
 const OPENAI_VOICES = new Set(['alloy', 'echo', 'fable', 'nova', 'onyx', 'shimmer', 'coral', 'ash', 'sage', 'ballad', 'verse', 'marin', 'cedar'])
 const MAX_TEXT_CHARS = 3000
 const LIST_LIMIT = 15
@@ -160,6 +161,12 @@ export async function POST(request: NextRequest) {
   const voiceOk = provider === 'gemini' ? isGeminiVoiceId(body.voice) : OPENAI_VOICES.has(body.voice ?? '')
   if (!voiceOk || !body.voice) {
     return NextResponse.json({ error: 'Unbekannte Stimme' }, { status: 400 })
+  }
+  if (provider === 'openai' && isOpenAIRealtimeModel(body.model) && !isOpenAIRealtimeVoice(body.voice)) {
+    return NextResponse.json(
+      { error: `Stimme wird von ${body.model} nicht unterstützt. Unterstützt: ${OPENAI_REALTIME_VOICE_IDS.join(', ')}.` },
+      { status: 400 },
+    )
   }
 
   const input = { provider, model: body.model, voice: body.voice, text, withDirection: body.withDirection !== false }

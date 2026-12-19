@@ -11,6 +11,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
 import { parseScriptText, type PodcastLine } from '@/lib/tts/script-parser'
 import { isGeminiTTSModel, isGeminiVoiceId } from '@/lib/tts/gemini-voices'
+import { OPENAI_REALTIME_VOICE_IDS, isOpenAIRealtimeModel, isOpenAIRealtimeVoice } from '@/lib/tts/podcast-voices'
 
 interface CreateJobRequest {
   script: string | PodcastLine[]
@@ -61,6 +62,15 @@ export async function POST(request: NextRequest) {
       }
       if (!isGeminiVoiceId(body.hostVoiceId) || !isGeminiVoiceId(body.guestVoiceId)) {
         return NextResponse.json({ error: 'Unbekannte Gemini-Stimme' }, { status: 400 })
+      }
+    }
+
+    if ((body.provider ?? 'openai') === 'openai' && isOpenAIRealtimeModel(body.model)) {
+      if (!isOpenAIRealtimeVoice(body.hostVoiceId) || !isOpenAIRealtimeVoice(body.guestVoiceId)) {
+        return NextResponse.json(
+          { error: `Stimme wird von ${body.model} nicht unterstützt. Unterstützt: ${OPENAI_REALTIME_VOICE_IDS.join(', ')}.` },
+          { status: 400 },
+        )
       }
     }
 

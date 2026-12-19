@@ -18,10 +18,12 @@ import {
   type GeminiTTSModel,
   type PodcastTTSProvider,
 } from '@/lib/tts/gemini-voices'
+import { generateSpeechOpenAIRealtime } from '@/lib/tts/openai-realtime-tts'
+import { isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 
 // OpenAI TTS voices
-export type TTSVoice = 'alloy' | 'ash' | 'coral' | 'echo' | 'fable' | 'nova' | 'onyx' | 'sage' | 'shimmer'
-export type TTSModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts'
+export type TTSVoice = 'alloy' | 'ash' | 'ballad' | 'cedar' | 'coral' | 'echo' | 'fable' | 'marin' | 'nova' | 'onyx' | 'sage' | 'shimmer' | 'verse'
+export type TTSModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts' | 'gpt-realtime-2.1-mini'
 
 export interface TTSSettings {
   tts_news_voice_de: TTSVoice
@@ -105,6 +107,10 @@ export async function generateSpeech(
   voice: TTSVoice,
   model: TTSModel = 'tts-1'
 ): Promise<Buffer> {
+  if (isOpenAIRealtimeModel(model)) {
+    return generateSpeechOpenAIRealtime({ text, voice, model })
+  }
+
   // ~70 bytes/sec MP3 → ein 1-Sek-Take ist ≥4 KB.
   // Alles unter 1 KB ist mit hoher Wahrscheinlichkeit ein leeres/abgebrochenes Result.
   const MIN_BYTES = 1024

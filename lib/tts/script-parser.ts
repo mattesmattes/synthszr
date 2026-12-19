@@ -26,7 +26,7 @@ export type OpenAIVoice =
   | 'marin'
   | 'cedar'
 
-export type OpenAIModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts'
+export type OpenAIModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts' | 'gpt-realtime-2.1-mini'
 
 export interface PodcastScript {
   lines: PodcastLine[]

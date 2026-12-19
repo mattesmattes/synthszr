@@ -8,6 +8,8 @@
 import { estimateAudioDurationSec } from '@/lib/audio/wav'
 import { generateSpeechGemini } from '@/lib/tts/gemini-tts'
 import { DEFAULT_GEMINI_TTS_MODEL } from '@/lib/tts/gemini-voices'
+import { generateSpeechOpenAIRealtime } from '@/lib/tts/openai-realtime-tts'
+import { isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { prepareLineForTTS, type LineDelivery, type TTSProviderId } from '@/lib/tts/line-delivery'
 import { MIN_AUDIO_BYTES, SUSPECT_SHORT_AUDIO_MARKER, withRetry } from '@/lib/tts/retry'
 
@@ -99,6 +101,16 @@ export async function renderLine(input: RenderLineInput, delivery?: LineDelivery
 
   if (input.provider === 'gemini') {
     const buffer = await generateSpeechGemini({ text: prepared.text, style: prepared.style, voice: input.voice, model })
+    return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
+  }
+
+  if (isOpenAIRealtimeModel(model)) {
+    const buffer = await generateSpeechOpenAIRealtime({
+      text: prepared.text,
+      voice: input.voice,
+      model,
+      instructions: prepared.instructions,
+    })
     return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
   }
 

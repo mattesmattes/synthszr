@@ -30,7 +30,14 @@ import {
 } from '@/lib/tts/gemini-voices'
 import { GeminiVoiceSelect, libraryStatusText, useGeminiLibraryVoices } from '@/components/admin/gemini-voice-settings'
 import { describeDelivery, prepareLineForTTS, spokenText } from '@/lib/tts/line-delivery'
-import { GEMINI_MODEL_LABELS, OPENAI_MODEL_LABELS, OPENAI_PODCAST_VOICES, OPENAI_TTS_MODELS } from '@/lib/tts/podcast-voices'
+import {
+  GEMINI_MODEL_LABELS,
+  OPENAI_MODEL_LABELS,
+  OPENAI_TTS_MODELS,
+  fallbackRealtimeVoice,
+  isOpenAIRealtimeModel,
+  openaiVoicesForModel,
+} from '@/lib/tts/podcast-voices'
 import { requestLineAudio, type LineAudio } from '@/lib/tts/voice-lab-client'
 import { VOICE_LAB_SAMPLE_SCRIPTS } from '@/lib/tts/voice-lab-samples'
 import { detectLanguage } from '@/lib/agents/language'
@@ -97,6 +104,7 @@ export function buildPresets(settings: VoiceLabSettings, lang: PodcastTTSLang): 
     { id: 'live', label: `Live-Besetzung (${kitLabel(live)})`, kit: live },
     { id: 'gemini-flash', label: 'Gemini 3.8 Flash TTS', kit: { provider: 'gemini', model: 'gemini-3.8-flash-tts', host: gemini.host, guest: gemini.guest } },
     { id: 'gemini-lite', label: 'Gemini 3.8 Flash Lite TTS', kit: { provider: 'gemini', model: 'gemini-3.8-flash-lite-tts', host: gemini.host, guest: gemini.guest } },
+    { id: 'openai-realtime', label: 'OpenAI gpt-realtime-2.1-mini', kit: { provider: 'openai', model: 'gpt-realtime-2.1-mini', host: fallbackRealtimeVoice(settings.openaiHost, 'host'), guest: fallbackRealtimeVoice(settings.openaiGuest, 'guest') } },
     { id: 'openai-mini', label: 'OpenAI gpt-4o-mini-tts', kit: { provider: 'openai', model: 'gpt-4o-mini-tts', host: settings.openaiHost, guest: settings.openaiGuest } },
     { id: 'openai-hd', label: 'OpenAI tts-1-hd', kit: { provider: 'openai', model: 'tts-1-hd', host: settings.openaiHost, guest: settings.openaiGuest } },
   ]
@@ -155,7 +163,7 @@ function KitEditor({
   lang: PodcastTTSLang
   library: GeminiLibraryVoice[]
 }) {
-  const voices = OPENAI_PODCAST_VOICES.map((v) => ({ id: v.id, label: `${v.name} – ${v.description}` }))
+  const voices = openaiVoicesForModel(kit.model).map((v) => ({ id: v.id, label: `${v.name} – ${v.description}` }))
   const models = kit.provider === 'gemini'
     ? GEMINI_TTS_MODELS.map((m) => ({ id: m as string, label: GEMINI_MODEL_LABELS[m] ?? m }))
     : OPENAI_TTS_MODELS.map((m) => ({ id: m as string, label: OPENAI_MODEL_LABELS[m] }))
@@ -190,7 +198,21 @@ function KitEditor({
         </div>
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">Modell</Label>
-          <Select value={kit.model} onValueChange={(model) => onChange({ ...kit, model })}>
+          <Select
+            value={kit.model}
+            onValueChange={(model) => {
+              if (kit.provider === 'openai' && isOpenAIRealtimeModel(model)) {
+                onChange({
+                  ...kit,
+                  model,
+                  host: fallbackRealtimeVoice(kit.host, 'host'),
+                  guest: fallbackRealtimeVoice(kit.guest, 'guest'),
+                })
+                return
+              }
+              onChange({ ...kit, model })
+            }}
+          >
             <SelectTrigger aria-label={`Modell Kit ${name}`}><SelectValue /></SelectTrigger>
             <SelectContent>
               {models.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}
@@ -228,9 +250,11 @@ function KitEditor({
       <p className="text-xs text-muted-foreground">
         {kit.provider === 'gemini'
           ? `${GEMINI_TTS_PRICE_HINT[isGeminiTTSModel(kit.model) ? kit.model : DEFAULT_GEMINI_TTS_MODEL]}. Stimmen für ${LANG_NAMES[lang]} aus den Aufnahme-Einstellungen.`
-          : kit.model === 'gpt-4o-mini-tts'
-            ? 'Sprechanweisung geht als instructions mit.'
-            : 'tts-1 / tts-1-hd verstehen keine Sprechanweisung; sie wird entfernt.'}
+          : isOpenAIRealtimeModel(kit.model)
+            ? 'Realtime WebSocket (24 kHz WAV, ≈ 0,48 USD/Folge); Sprechanweisung geht als instructions mit.'
+            : kit.model === 'gpt-4o-mini-tts'
+              ? 'Sprechanweisung geht als instructions mit.'
+              : 'tts-1 / tts-1-hd verstehen keine Sprechanweisung; sie wird entfernt.'}
       </p>
     </div>
   )
@@ -256,7 +280,7 @@ export function PodcastVoiceLab({ currentScript, settings, onAdoptGemini }: Prop
   const [withDirection, setWithDirection] = useState(true)
   const presets = useMemo(() => buildPresets(settings, lang), [settings, lang])
   const [kitA, setKitA] = useState<VoiceKit>(() => presets[0].kit)
-  const [kitB, setKitB] = useState<VoiceKit>(() => (presets[0].kit.provider === 'gemini' ? presets[4].kit : presets[1].kit))
+  const [kitB, setKitB] = useState<VoiceKit>(() => (presets[0].kit.provider === 'gemini' ? (presets.find((p) => p.id === 'openai-realtime')?.kit ?? presets[3].kit) : presets[1].kit))
   const [results, setResults] = useState<Record<string, LineResult>>({})
   const [busy, setBusy] = useState<{ A: boolean; B: boolean }>({ A: false, B: false })
   const [playing, setPlaying] = useState<string | null>(null)

@@ -16,7 +16,7 @@ export type TTSVoice =
   | 'marin'
   | 'cedar'
 
-export type TTSModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts'
+export type TTSModel = 'tts-1' | 'tts-1-hd' | 'gpt-4o-mini-tts' | 'gpt-realtime-2.1-mini'
 
 export interface TTSSettings {
   tts_news_voice_de: TTSVoice

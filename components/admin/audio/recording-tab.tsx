@@ -15,7 +15,13 @@ import { EnvelopeEditor } from '@/components/admin/envelope-editor'
 import type { AudioEnvelope } from '@/lib/audio/envelope'
 import { legacyIntroToEnvelopes, legacyOutroToEnvelopes, legacyIntermezzoToEnvelopes } from '@/lib/audio/envelope'
 import type { PodcastTTSProvider } from '@/lib/tts/gemini-voices'
-import { OPENAI_PODCAST_VOICES } from '@/lib/tts/podcast-voices'
+import {
+  OPENAI_MODEL_LABELS,
+  OPENAI_TTS_MODELS,
+  fallbackRealtimeVoice,
+  isOpenAIRealtimeModel,
+  openaiVoicesForModel,
+} from '@/lib/tts/podcast-voices'
 import type { MixingSettings, TTSModel, TTSSettings, TTSVoice } from './types'
 
 interface RecordingTabProps {
@@ -399,21 +405,35 @@ export function RecordingTab({
                       <Badge variant={ttsProvider === 'openai' ? 'default' : 'outline'}>{ttsProvider === 'openai' ? 'aktiv' : 'nicht aktiv'}</Badge>
                     </Label>
                     <p className="text-sm text-muted-foreground">
-                      ~$0.20/Podcast
+                      {isOpenAIRealtimeModel(openaiModel)
+                        ? '~$0.48/Podcast (WebSocket, 24 kHz WAV)'
+                        : '~$0.20/Podcast'}
                     </p>
                   </div>
-                  <Select value={openaiModel} onValueChange={(v) => setOpenaiModel(v as TTSModel)}>
-                    <SelectTrigger className="w-56">
+                  <Select
+                    value={openaiModel}
+                    onValueChange={(v) => {
+                      const nextModel = v as TTSModel
+                      setOpenaiModel(nextModel)
+                      if (isOpenAIRealtimeModel(nextModel)) {
+                        const nextHost = fallbackRealtimeVoice(openaiHostVoice, 'host') as TTSVoice
+                        const nextGuest = fallbackRealtimeVoice(openaiGuestVoice, 'guest') as TTSVoice
+                        if (nextHost !== openaiHostVoice) setOpenaiHostVoice(nextHost)
+                        if (nextGuest !== openaiGuestVoice) setOpenaiGuestVoice(nextGuest)
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="w-72">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="gpt-4o-mini-tts">gpt-4o-mini-tts (Sprechanweisungen)</SelectItem>
-                      <SelectItem value="tts-1">tts-1 (schnell, günstiger)</SelectItem>
-                      <SelectItem value="tts-1-hd">tts-1-hd (HD Qualität)</SelectItem>
+                      {OPENAI_TTS_MODELS.map((m) => (
+                        <SelectItem key={m} value={m}>{OPENAI_MODEL_LABELS[m]}</SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
-                {openaiModel !== 'gpt-4o-mini-tts' && (
+                {openaiModel !== 'gpt-4o-mini-tts' && !isOpenAIRealtimeModel(openaiModel) && (
                   <Alert className="bg-yellow-500/10 border-yellow-500/30">
                     <AlertTriangle className="h-4 w-4 text-yellow-600" />
                     <AlertDescription className="text-sm">
@@ -421,11 +441,12 @@ export function RecordingTab({
                     </AlertDescription>
                   </Alert>
                 )}
-                {openaiModel === 'gpt-4o-mini-tts' && (
+                {(openaiModel === 'gpt-4o-mini-tts' || isOpenAIRealtimeModel(openaiModel)) && (
                   <Alert className="bg-green-500/10 border-green-500/30">
                     <Sparkles className="h-4 w-4 text-green-600" />
                     <AlertDescription className="text-sm">
-                      <strong>Sprechanweisungen aktiv!</strong> Voice-Directions wie <code className="bg-muted px-1 rounded">[cheerful and warm, faster pacing]</code> werden direkt an gpt-4o-mini-tts weitergegeben.
+                      <strong>Sprechanweisungen aktiv!</strong> Voice-Directions wie <code className="bg-muted px-1 rounded">[cheerful and warm, faster pacing]</code> werden direkt an {openaiModel} weitergegeben.
+                      {isOpenAIRealtimeModel(openaiModel) && ' Läuft per WebSocket (24 kHz PCM16 → WAV) mit strikter Verbatim-Instruktion; unterstützt 10 Realtime-Stimmen (ohne nova/fable/onyx).'}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -440,7 +461,7 @@ export function RecordingTab({
                     <Select value={openaiHostVoice} onValueChange={(v) => setOpenaiHostVoice(v as TTSVoice)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {OPENAI_PODCAST_VOICES.map((voice) => (
+                        {openaiVoicesForModel(openaiModel).map((voice) => (
                           <SelectItem key={voice.id} value={voice.id}>{voice.name} - {voice.description}</SelectItem>
                         ))}
                       </SelectContent>
@@ -451,7 +472,7 @@ export function RecordingTab({
                     <Select value={openaiGuestVoice} onValueChange={(v) => setOpenaiGuestVoice(v as TTSVoice)}>
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {OPENAI_PODCAST_VOICES.map((voice) => (
+                        {openaiVoicesForModel(openaiModel).map((voice) => (
                           <SelectItem key={voice.id} value={voice.id}>{voice.name} - {voice.description}</SelectItem>
                         ))}
                       </SelectContent>

@@ -167,9 +167,10 @@ export function prepareLineForTTS({ provider, model, text, withDirection = true 
     }
   }
 
-  // OpenAI: unverändert gegenüber dem Audio-Job bis 2026-11-16.
+  // OpenAI: unverändert gegenüber dem Audio-Job bis 2026-11-16;
+  // gpt-realtime-2.1-mini nutzt wie gpt-4o-mini-tts die extrahierte Anweisung als instructions.
   const withoutDirectives = stripDirectiveTags(text)
-  if (model === 'gpt-4o-mini-tts') {
+  if (model === 'gpt-4o-mini-tts' || model === 'gpt-realtime-2.1-mini') {
     const { emotion, cleanText } = extractEmotionTag(withoutDirectives)
     // Nur die erste Anweisung wird zu instructions; weitere Klammern mitten im
     // Satz würden sonst mitgesprochen.

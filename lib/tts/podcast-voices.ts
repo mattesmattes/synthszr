@@ -1,11 +1,39 @@
 /**
  * Auswahllisten für das Podcast Studio (Aufnahme-Tab und Stimmtest), ohne
  * Server-Abhängigkeiten. OpenAI-Stimmen wie bisher auf der Admin-Seite;
- * ballad, verse, marin und cedar gibt es nur mit gpt-4o-mini-tts.
+ * ballad, verse, marin und cedar gibt es mit gpt-4o-mini-tts und gpt-realtime-2.1-mini;
+ * nova, fable und onyx nur mit den älteren REST-Modellen (/v1/audio/speech).
  */
 
-export const OPENAI_TTS_MODELS = ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'] as const
+export const OPENAI_TTS_MODELS = ['gpt-realtime-2.1-mini', 'gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'] as const
 export type OpenAITTSModelId = (typeof OPENAI_TTS_MODELS)[number]
+
+export const OPENAI_REALTIME_MODELS = ['gpt-realtime-2.1-mini'] as const
+export type OpenAIRealtimeModelId = (typeof OPENAI_REALTIME_MODELS)[number]
+
+export function isOpenAIRealtimeModel(model: unknown): model is OpenAIRealtimeModelId {
+  return typeof model === 'string' && (OPENAI_REALTIME_MODELS as readonly string[]).includes(model)
+}
+
+export const OPENAI_REALTIME_VOICE_IDS = [
+  'alloy',
+  'ash',
+  'ballad',
+  'coral',
+  'echo',
+  'sage',
+  'shimmer',
+  'verse',
+  'marin',
+  'cedar',
+] as const
+export type OpenAIRealtimeVoiceId = (typeof OPENAI_REALTIME_VOICE_IDS)[number]
+
+const REALTIME_VOICE_SET = new Set<string>(OPENAI_REALTIME_VOICE_IDS)
+
+export function isOpenAIRealtimeVoice(voice: unknown): voice is OpenAIRealtimeVoiceId {
+  return typeof voice === 'string' && REALTIME_VOICE_SET.has(voice)
+}
 
 export const OPENAI_PODCAST_VOICES: Array<{ id: string; name: string; description: string }> = [
   { id: 'nova', name: 'Nova', description: 'Warm, engaging female' },
@@ -23,7 +51,18 @@ export const OPENAI_PODCAST_VOICES: Array<{ id: string; name: string; descriptio
   { id: 'cedar', name: 'Cedar', description: 'Natural, recommended' },
 ]
 
+export function openaiVoicesForModel(model: string): Array<{ id: string; name: string; description: string }> {
+  return isOpenAIRealtimeModel(model)
+    ? OPENAI_PODCAST_VOICES.filter((v) => REALTIME_VOICE_SET.has(v.id))
+    : OPENAI_PODCAST_VOICES
+}
+
+export function fallbackRealtimeVoice(voice: string, role: 'host' | 'guest'): string {
+  return isOpenAIRealtimeVoice(voice) ? voice : (role === 'host' ? 'marin' : 'cedar')
+}
+
 export const OPENAI_MODEL_LABELS: Record<OpenAITTSModelId, string> = {
+  'gpt-realtime-2.1-mini': 'gpt-realtime-2.1-mini (Realtime Nachfolger, WebSocket)',
   'gpt-4o-mini-tts': 'gpt-4o-mini-tts (Sprechanweisungen)',
   'tts-1': 'tts-1 (schnell, günstiger)',
   'tts-1-hd': 'tts-1-hd (HD Qualität)',

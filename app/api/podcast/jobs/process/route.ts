@@ -18,6 +18,7 @@ import { estimateAudioDurationSec } from '@/lib/audio/wav'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import { isSpeakable, prepareLineForTTS, type TTSProviderId } from '@/lib/tts/line-delivery'
 import { defaultModelFor, renderLine } from '@/lib/tts/render-line'
+import { fallbackRealtimeVoice, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { MIN_AUDIO_BYTES } from '@/lib/tts/retry'
 import { getPersonalityState, advanceState } from '@/lib/podcast/personality'
 import { extractEpisodeMemory, consumeMemoryAwakeningSlot } from '@/lib/podcast/memory'
@@ -105,7 +106,7 @@ export async function POST(request: NextRequest) {
     // OpenAI (die Spalte hat den Default 'elevenlabs' aus der Anfangszeit).
     const provider: TTSProviderId = job.provider === 'gemini' ? 'gemini' : 'openai'
     const ttsModel: string = job.model || defaultModelFor(provider)
-    const batchSize = provider === 'gemini' ? GEMINI_TTS_BATCH_SIZE : TTS_BATCH_SIZE
+    const batchSize = provider === 'gemini' || isOpenAIRealtimeModel(ttsModel) ? GEMINI_TTS_BATCH_SIZE : TTS_BATCH_SIZE
 
     console.log(`[Podcast Jobs] Generating ${lines.length} segments with ${provider === 'gemini' ? 'Gemini' : 'OpenAI'} ${ttsModel} (parallel batches of ${batchSize})`)
 
@@ -140,7 +141,12 @@ export async function POST(request: NextRequest) {
           return null
         }
 
-        const rendered = await renderLine({ provider, model: ttsModel, voice: voiceId, text: line.text }, delivery)
+        const effectiveVoiceId =
+          provider === 'openai' && isOpenAIRealtimeModel(ttsModel)
+            ? fallbackRealtimeVoice(voiceId, line.speaker === 'HOST' ? 'host' : 'guest')
+            : voiceId
+
+        const rendered = await renderLine({ provider, model: ttsModel, voice: effectiveVoiceId, text: line.text }, delivery)
         const buffer = rendered.buffer
 
         // Upload segment immediately after generation (Gemini: WAV, OpenAI: MP3)

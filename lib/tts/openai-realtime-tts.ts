@@ -1,0 +1,232 @@
+/**
+ * OpenAI Realtime-TTS über WebSocket (wss://api.openai.com/v1/realtime).
+ *
+ * Offizieller Nachfolger von gpt-4o-mini-tts (Abschaltung am 6. Januar 2027):
+ * `gpt-realtime-2.1-mini` läuft nicht über /v1/audio/speech, sondern per
+ * WebSocket im GA-Protokoll (ohne OpenAI-Beta-Header). Pro Turn wird eine
+ * isolierte Out-of-Band-Antwort (`conversation: 'none'`) mit strikter
+ * Verbatim-Instruktion angefordert; die 24-kHz-PCM16-Chunks werden als WAV
+ * verpackt zurückgegeben.
+ *
+ * Nur Server-Code (importiert `undici`).
+ */
+
+import { WebSocket as UndiciWebSocket } from 'undici'
+import { ensureWav, wavDurationSeconds } from '@/lib/audio/wav'
+import { OPENAI_REALTIME_VOICE_IDS, isOpenAIRealtimeVoice } from '@/lib/tts/podcast-voices'
+import { SUSPECT_SHORT_AUDIO_MARKER, withRetry } from '@/lib/tts/retry'
+
+export const OPENAI_REALTIME_URL = 'wss://api.openai.com/v1/realtime'
+
+const REALTIME_TIMEOUT_MS = 60_000
+const MIN_REALTIME_AUDIO_SEC = 0.15
+
+const VERBATIM_BASE_INSTRUCTION =
+  'You are a deterministic text-to-speech voice actor. Read the exact user message aloud verbatim, word for word, in the exact language it is written in (e.g., German or English). Never translate, paraphrase, add greetings, answer questions, or omit words. Speak only the provided text.'
+
+export function buildRealtimeVerbatimInstructions(direction?: string): string {
+  const style = direction?.trim()
+  return style ? `${VERBATIM_BASE_INSTRUCTION}\nDelivery style: ${style}` : VERBATIM_BASE_INSTRUCTION
+}
+
+export interface RealtimeSocketLike {
+  addEventListener(type: 'open' | 'message' | 'error' | 'close', listener: (event: unknown) => void): void
+  send(data: string): void
+  close(code?: number, reason?: string): void
+}
+
+export interface OpenAIRealtimeSpeechOptions {
+  text: string
+  voice: string
+  model: string
+  instructions?: string
+  apiKey?: string
+  timeoutMs?: number
+  /** Nur für Unit-Tests. */
+  createWebSocket?: (url: string, headers: Record<string, string>) => RealtimeSocketLike
+}
+
+interface RealtimeServerEvent {
+  type?: string
+  delta?: string
+  error?: { message?: string; code?: string; type?: string }
+  response?: {
+    status?: string
+    status_details?: { error?: { message?: string; code?: string } }
+  }
+}
+
+function defaultCreateWebSocket(url: string, headers: Record<string, string>): RealtimeSocketLike {
+  return new UndiciWebSocket(url, { headers }) as unknown as RealtimeSocketLike
+}
+
+function parseEventData(event: unknown): RealtimeServerEvent | null {
+  const raw = (event as { data?: unknown } | null)?.data
+  if (raw === undefined || raw === null) return null
+  const text = typeof raw === 'string' ? raw : Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw)
+  try {
+    return JSON.parse(text) as RealtimeServerEvent
+  } catch {
+    return null
+  }
+}
+
+function extractSocketError(event: unknown): string {
+  const e = event as { message?: unknown; error?: { message?: unknown } } | null
+  if (typeof e?.message === 'string' && e.message.trim()) return e.message.trim()
+  if (typeof e?.error?.message === 'string' && e.error.message.trim()) return e.error.message.trim()
+  return 'WebSocket connection error'
+}
+
+function formatRealtimeApiError(err: RealtimeServerEvent['error'], fallback: string): string {
+  const parts = [err?.code, err?.message].filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+  const msg = parts.length > 0 ? parts.join(': ') : fallback
+  const isRateLimit = err?.code?.includes('rate_limit') || err?.type?.includes('rate_limit') || /rate.?limit|429/i.test(msg)
+  return isRateLimit ? `OpenAI Realtime TTS API error: 429 - ${msg}` : `OpenAI Realtime TTS API error: ${msg}`
+}
+
+/** Ein einzelner WebSocket-Aufruf ohne Retry. */
+export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOptions): Promise<Buffer> {
+  const apiKey = opts.apiKey ?? process.env.OPENAI_API_KEY
+  if (!apiKey) throw new Error('OPENAI_API_KEY not set')
+
+  const cleanText = opts.text.trim()
+  if (!cleanText) return Buffer.alloc(0)
+
+  if (!isOpenAIRealtimeVoice(opts.voice)) {
+    throw new Error(
+      `Stimme '${opts.voice}' wird von ${opts.model} nicht unterstützt. Unterstützt: ${OPENAI_REALTIME_VOICE_IDS.join(', ')}.`,
+    )
+  }
+
+  const timeoutMs = opts.timeoutMs ?? REALTIME_TIMEOUT_MS
+  const url = `${OPENAI_REALTIME_URL}?model=${encodeURIComponent(opts.model)}`
+  const headers = { Authorization: `Bearer ${apiKey}` }
+  const createSocket = opts.createWebSocket ?? defaultCreateWebSocket
+
+  const socket = createSocket(url, headers)
+  const audioChunks: Buffer[] = []
+
+  return new Promise<Buffer>((resolve, reject) => {
+    let settled = false
+    let timeoutId: ReturnType<typeof setTimeout> | null = null
+
+    const cleanup = () => {
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+        timeoutId = null
+      }
+      try {
+        socket.close(1000, 'done')
+      } catch {
+        // Socket evtl. bereits geschlossen
+      }
+    }
+
+    const finishOk = (wav: Buffer) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(wav)
+    }
+
+    const finishErr = (err: Error) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(err)
+    }
+
+    timeoutId = setTimeout(() => {
+      finishErr(new Error(`OpenAI Realtime TTS timeout after ${timeoutMs}ms`))
+    }, timeoutMs)
+
+    socket.addEventListener('open', () => {
+      try {
+        socket.send(
+          JSON.stringify({
+            type: 'response.create',
+            response: {
+              conversation: 'none',
+              output_modalities: ['audio'],
+              instructions: buildRealtimeVerbatimInstructions(opts.instructions),
+              audio: {
+                output: {
+                  voice: opts.voice,
+                  format: { type: 'audio/pcm', rate: 24000 },
+                },
+              },
+              input: [
+                {
+                  type: 'message',
+                  role: 'user',
+                  content: [{ type: 'input_text', text: cleanText }],
+                },
+              ],
+            },
+          }),
+        )
+      } catch (err) {
+        finishErr(err instanceof Error ? err : new Error(`OpenAI Realtime TTS connection error: ${String(err)}`))
+      }
+    })
+
+    socket.addEventListener('message', (event) => {
+      const msg = parseEventData(event)
+      if (!msg?.type) return
+
+      if (msg.type === 'response.output_audio.delta' || msg.type === 'response.audio.delta') {
+        if (typeof msg.delta === 'string' && msg.delta.length > 0) {
+          audioChunks.push(Buffer.from(msg.delta, 'base64'))
+        }
+        return
+      }
+
+      if (msg.type === 'error') {
+        finishErr(new Error(formatRealtimeApiError(msg.error, 'Unknown Realtime error')))
+        return
+      }
+
+      if (msg.type === 'response.done') {
+        if (msg.response?.status === 'failed') {
+          const detail = msg.response.status_details?.error
+          finishErr(new Error(formatRealtimeApiError(detail, 'Realtime response failed')))
+          return
+        }
+
+        const pcm = Buffer.concat(audioChunks)
+        const wav = ensureWav(pcm, 'audio/l16;rate=24000')
+        const seconds = wavDurationSeconds(wav)
+        if (seconds < MIN_REALTIME_AUDIO_SEC) {
+          finishErr(
+            new Error(
+              `${SUSPECT_SHORT_AUDIO_MARKER}: OpenAI Realtime lieferte ${seconds.toFixed(2)} s für "${cleanText.slice(0, 60)}…"`,
+            ),
+          )
+          return
+        }
+        finishOk(wav)
+      }
+    })
+
+    socket.addEventListener('error', (event) => {
+      finishErr(new Error(`OpenAI Realtime TTS connection error: ${extractSocketError(event)}`))
+    })
+
+    socket.addEventListener('close', (event) => {
+      if (settled) return
+      const info = event as { code?: number; reason?: string } | null
+      const code = info?.code ?? 'unknown'
+      const reason = typeof info?.reason === 'string' && info.reason ? ` (${info.reason})` : ''
+      finishErr(new Error(`OpenAI Realtime TTS connection closed before response.done (code=${code}${reason})`))
+    })
+  })
+}
+
+/** Mit Retry bei 429, 5xx, Timeout, Verbindungsabbruch und zu kurzem Audio. */
+export async function generateSpeechOpenAIRealtime(opts: OpenAIRealtimeSpeechOptions): Promise<Buffer> {
+  console.log(
+    `[TTS-OpenAI-Realtime] model=${opts.model}, voice=${opts.voice}, len=${opts.text.length}${opts.instructions ? `, emotion="${opts.instructions}"` : ', emotion=none'}`,
+  )
+  return withRetry(() => requestOpenAIRealtimeSpeech(opts), `OpenAI Realtime TTS (${opts.voice})`)
+}

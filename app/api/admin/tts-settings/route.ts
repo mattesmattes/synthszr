@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth/session'
 import { getTTSSettings, generatePreviewAudio, TTSVoice, TTSModel } from '@/lib/tts/openai-tts'
 import { DIALOGUE_STYLE_RULES_EN } from '@/lib/podcast/dialogue-style'
 import { isGeminiTTSModel, isGeminiVoiceId } from '@/lib/tts/gemini-voices'
+import { OPENAI_TTS_MODELS } from '@/lib/tts/podcast-voices'
 
 /**
  * GET /api/admin/tts-settings
@@ -61,7 +62,7 @@ interface UpdateSettingsRequest {
 const GEMINI_VOICE_KEYS = ['gemini_host_voice_de', 'gemini_guest_voice_de', 'gemini_host_voice_en', 'gemini_guest_voice_en'] as const
 
 const VALID_VOICES: TTSVoice[] = ['alloy', 'echo', 'fable', 'nova', 'onyx', 'shimmer']
-const VALID_MODELS: TTSModel[] = ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts']
+const VALID_MODELS: TTSModel[] = [...OPENAI_TTS_MODELS]
 
 /**
  * PUT /api/admin/tts-settings
