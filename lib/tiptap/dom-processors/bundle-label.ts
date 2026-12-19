@@ -25,7 +25,7 @@ export function processBundleLabels(container: HTMLElement, locale: string): voi
     if (!isBundleType(type)) return
 
     const badge = document.createElement('div')
-    badge.className = `${BUNDLE_LABEL_CLASS} inline-block mb-2 rounded-full bg-foreground px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-background`
+    badge.className = BUNDLE_LABEL_CLASS
     badge.textContent = bundleLabel(type, locale)
     heading.parentNode?.insertBefore(badge, heading)
     heading.dataset.bundleLabelProcessed = 'true'

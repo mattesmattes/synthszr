@@ -358,11 +358,13 @@ export function convertNodeToHtml(node: TiptapNode, locale: string = 'de'): stri
       }
 
       const bundleType = node.attrs?.bundleType as string | undefined
-      const badgeHtml = isBundleType(bundleType)
-        ? `<div style="display:inline-block;background:#000;color:#fff;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;padding:4px 10px;border-radius:999px;margin:0 0 6px 0;">${escapeHtml(bundleLabel(bundleType, locale))}</div><br/>`
+      const hasBundleBadge = isBundleType(bundleType)
+      const badgeHtml = hasBundleBadge
+        ? `<div style="display:inline-block;background-color:rgba(0,0,0,0.06);border-radius:3px;padding:2px 7px;font-family:'Space Mono',ui-monospace,SFMono-Regular,monospace;font-size:10px;font-weight:700;line-height:1.25;letter-spacing:0.09em;text-transform:uppercase;color:#3f3f46;white-space:nowrap;margin:16px 0 6px 0;">${escapeHtml(bundleLabel(bundleType, locale))}</div><br/>`
         : ''
+      const headingTopMargin = hasBundleBadge ? '0' : '16px'
 
-      return `${badgeHtml}<h${level} style="font-size: ${fontSize}; margin: 16px 0 8px 0;">${headingHtml}</h${level}>`
+      return `${badgeHtml}<h${level} style="font-size: ${fontSize}; margin: ${headingTopMargin} 0 8px 0;">${headingHtml}</h${level}>`
     }
     case 'bulletList':
       return `<ul>${node.content?.map(li => `<li>${renderContent(li.content?.[0]?.content, locale)}</li>`).join('')}</ul>`

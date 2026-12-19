@@ -12,6 +12,7 @@ describe('convertTiptapToHtml — bundle label badge', () => {
     const de = convertTiptapToHtml(doc)
     expect(de).toContain('Thema des Tages')
     expect(de.indexOf('Thema des Tages')).toBeLessThan(de.indexOf('<h2'))
+    expect(de).toContain('margin: 0 0 8px 0;')
 
     const en = convertTiptapToHtml(doc, 'en')
     expect(en).toContain('Topic of the Day')
@@ -26,7 +27,7 @@ describe('convertTiptapToHtml — bundle label badge', () => {
     }
     const html = convertTiptapToHtml(doc)
     expect(html).toContain('Deep Dive')
-    expect(html).toContain('border-radius:999px')
+    expect(html).toContain('border-radius:3px')
   })
 
   it('renders the badge for bundleType "long_read"', () => {
@@ -38,7 +39,7 @@ describe('convertTiptapToHtml — bundle label badge', () => {
     }
     const html = convertTiptapToHtml(doc, 'de')
     expect(html).toContain('Long Read')
-    expect(html).toContain('border-radius:999px')
+    expect(html).toContain('border-radius:3px')
   })
 
   it('renders no badge for a heading without bundleType', () => {
@@ -49,7 +50,8 @@ describe('convertTiptapToHtml — bundle label badge', () => {
       ],
     }
     const html = convertTiptapToHtml(doc)
-    expect(html).not.toContain('border-radius:999px')
+    expect(html).not.toContain('border-radius:3px')
+    expect(html).toContain('margin: 16px 0 8px 0;')
   })
 
   it('escapes raw text content to prevent HTML/content injection', () => {

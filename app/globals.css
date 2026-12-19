@@ -638,6 +638,40 @@ a.synthszr-chart-pill:hover {
   font-weight: 700;
 }
 
+/* Bundle-Label (Variante D — Soft-Tint Micro-Tag) */
+.bundle-label-badge {
+  display: inline-block;
+  margin-top: 1.25rem;
+  margin-bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background-color: rgba(0, 0, 0, 0.06);
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #3f3f46;
+  white-space: nowrap;
+}
+
+.dark .bundle-label-badge {
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #d4d4d8;
+}
+
+.article-thumbnail-container + .bundle-label-badge {
+  margin-top: 0;
+}
+
+.prose-article .ProseMirror .bundle-label-badge + h2,
+.tiptap-content .bundle-label-badge + h2,
+.ProseMirror .bundle-label-badge + h2,
+.bundle-label-badge + h2 {
+  margin-top: 0;
+}
+
 @supports (color: color(display-p3 0 0 0)) {
   .synthszr-last-sentence {
     background-color: color(display-p3 0 1 1);
