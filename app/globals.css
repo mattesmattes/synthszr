@@ -559,6 +559,85 @@
   -webkit-box-decoration-break: clone;
 }
 
+/* Prototyp-Chart-Pills (Leitartikel, Look & Feel aus synthszr-magazin-richtung-1-leitartikel.html) */
+.synthszr-chart-pills-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.prose a.synthszr-chart-pill,
+.prose-article a.synthszr-chart-pill,
+.tiptap-content a.synthszr-chart-pill,
+.ProseMirror a.synthszr-chart-pill,
+a.synthszr-chart-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  color: var(--foreground);
+  white-space: nowrap;
+  transition: opacity 0.15s ease;
+}
+
+.prose a.synthszr-chart-pill:hover,
+.prose-article a.synthszr-chart-pill:hover,
+.tiptap-content a.synthszr-chart-pill:hover,
+.ProseMirror a.synthszr-chart-pill:hover,
+a.synthszr-chart-pill:hover {
+  opacity: 0.78;
+  text-decoration: none;
+}
+
+.synthszr-chart-pill[data-trend="up"] {
+  background-color: rgba(57, 255, 20, 0.18);
+}
+
+.synthszr-chart-pill[data-trend="up"] .synthszr-chart-pill-arrow {
+  color: #16a34a;
+}
+
+.dark .synthszr-chart-pill[data-trend="up"] .synthszr-chart-pill-arrow {
+  color: #4ade80;
+}
+
+.synthszr-chart-pill[data-trend="down"] {
+  background-color: rgba(255, 77, 0, 0.16);
+}
+
+.synthszr-chart-pill[data-trend="down"] .synthszr-chart-pill-arrow {
+  color: #dc2626;
+}
+
+.dark .synthszr-chart-pill[data-trend="down"] .synthszr-chart-pill-arrow {
+  color: #f87171;
+}
+
+.synthszr-chart-pill[data-trend="flat"] {
+  background-color: rgba(0, 255, 255, 0.22);
+}
+
+.synthszr-chart-pill[data-trend="flat"] .synthszr-chart-pill-arrow {
+  color: #0891b2;
+}
+
+.dark .synthszr-chart-pill[data-trend="flat"] .synthszr-chart-pill-arrow {
+  color: #22d3ee;
+}
+
+.synthszr-chart-pill-arrow {
+  font-weight: 700;
+}
+
 @supports (color: color(display-p3 0 0 0)) {
   .synthszr-last-sentence {
     background-color: color(display-p3 0 1 1);

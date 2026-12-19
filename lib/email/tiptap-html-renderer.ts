@@ -82,9 +82,10 @@ export function barometerHtml(
   anchor: string | null,
   slug: string | undefined,
   locale?: string,
+  force: boolean = false,
 ): string {
   if (node.type !== 'paragraph' || !anchor || !slug) return ''
-  if (!/synthszr (take|contra|update):?/i.test(extractTextFromNode(node))) return ''
+  if (!force && !/synthszr (take|contra|update):?/i.test(extractTextFromNode(node))) return ''
 
   const lang = locale || 'de'
   const link = (v: 'agree' | 'disagree') =>

@@ -88,6 +88,65 @@ export function sectionsOf(content: unknown): FeedSection[] {
     }
     report.push(text)
   }
+
+  // Leitartikel-Fallback: nur wenn kein einziger Take-Marker im gesamten Dokument vorkommt.
+  // Anker-Regel bleibt identisch zu take-barometer.ts (queueItemId der H2, sonst idx:N, ~n-Suffix).
+  if (out.length === 0) {
+    let curHeadline = ''
+    let curId: string | null = null
+    let curParas: string[] = []
+    let inSection = false
+    let secIndex = 0
+    const secSeen = new Map<string, number>()
+
+    const flush = () => {
+      if (!inSection || curParas.length === 0) return
+      const base = curId ?? `idx:${secIndex}`
+      secIndex++
+      const occ = (secSeen.get(base) ?? 0) + 1
+      secSeen.set(base, occ)
+      const take = curParas[curParas.length - 1]
+      const reportText = curParas.length > 1 ? curParas.slice(0, -1).join('\n\n') : take
+      out.push({
+        sectionAnchor: occ > 1 ? `${base}~${occ}` : base,
+        headline: curHeadline,
+        report: reportText,
+        take,
+        agentTakes: 0,
+      })
+    }
+
+    for (const node of nodes) {
+      if (node.type === 'heading') {
+        const level = Number(node.attrs?.level ?? 2)
+        if (level === 2) {
+          flush()
+          const hText = textOf(node).trim()
+          curHeadline = hText
+          const id = node.attrs?.queueItemId
+          if (typeof id === 'string' && id) curId = id
+          curParas = []
+          inSection = !/mattes(?:'|’)?\s+synthese|synthszr\s+(?:take|contra|update|vote|meent)|pohled\s+synthszr|synthszr\s+(?:říká|hodnocení)/i.test(hText)
+          continue
+        }
+        if (level === 1) {
+          flush()
+          const id = node.attrs?.queueItemId
+          if (typeof id === 'string' && id) curId = id
+          curParas = []
+          inSection = false
+          continue
+        }
+        continue
+      }
+      if (!inSection || node.type !== 'paragraph') continue
+      const text = textOf(node).trim()
+      if (!text || text.startsWith('Update-Quellen:')) continue
+      curParas.push(text)
+    }
+    flush()
+  }
+
   return out
 }
 

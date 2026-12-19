@@ -24,6 +24,7 @@ import {
   fetchRatings,
   findCompaniesInText,
   findProductsInText,
+  generateChartPillsHtml,
   generateChartsBadgesHtml,
   getChartProducts,
   injectProductLinksIntoHtml,
@@ -298,6 +299,48 @@ export async function generateEmailContentWithVotes(
     paragraphProducts.set(para.index, findProductsInText(para.text, chartProducts))
   }
 
+  // Artikel-Abschnitte (von H2 bis zur nächsten H2, ohne Synthese-Headings)
+  const articleSections: Array<{ startIndex: number; endIndex: number }> = []
+  let currentArticleStart: number | null = null
+
+  doc.content.forEach((node, index) => {
+    if (node.type === 'heading' && (node.attrs?.level === 2 || node.attrs?.level === '2')) {
+      const headingText = extractTextFromNode(node).toLowerCase()
+      if (!headingText.includes('synthszr take') && !headingText.includes('synthszr contra') && !headingText.includes('mattes synthese')) {
+        if (currentArticleStart !== null) {
+          articleSections.push({ startIndex: currentArticleStart, endIndex: index - 1 })
+        }
+        currentArticleStart = index
+      }
+    }
+  })
+  if (currentArticleStart !== null) {
+    articleSections.push({ startIndex: currentArticleStart, endIndex: doc.content.length - 1 })
+  }
+
+  // Leitartikel-Fallback (keine Synthszr-Take-Marker im gesamten Post):
+  // Daumen + Prototyp-Chart-Pills hängen am letzten Absatz jeder H2-Sektion.
+  const leitartikelTargetIndices = new Set<number>()
+  if (synthszrTakeParagraphs.length === 0) {
+    for (const section of articleSections) {
+      let lastParaIdx = -1
+      let sectionText = ''
+      for (let i = section.startIndex; i <= section.endIndex; i++) {
+        const n = doc.content[i]
+        if (!n) continue
+        const txt = extractTextFromNode(n).trim()
+        if (txt) sectionText += (sectionText ? ' ' : '') + txt
+        if (n.type === 'paragraph' && txt && !txt.startsWith('Update-Quellen:')) {
+          lastParaIdx = i
+        }
+      }
+      if (lastParaIdx >= 0) {
+        leitartikelTargetIndices.add(lastParaIdx)
+        paragraphProducts.set(lastParaIdx, findProductsInText(sectionText, chartProducts))
+      }
+    }
+  }
+
   // ALSO scan for explicit {Company} tags in the ENTIRE document
   // This catches companies tagged anywhere, not just near "Synthszr Take" sections
   const explicitTagPattern = /\{([^}]+)\}/g
@@ -392,24 +435,6 @@ export async function generateEmailContentWithVotes(
     'NONE': '#00FFFF'
   }
 
-  const articleSections: Array<{ startIndex: number; endIndex: number }> = []
-  let currentArticleStart: number | null = null
-
-  doc.content.forEach((node, index) => {
-    if (node.type === 'heading' && (node.attrs?.level === 2 || node.attrs?.level === '2')) {
-      const headingText = extractTextFromNode(node).toLowerCase()
-      if (!headingText.includes('synthszr take') && !headingText.includes('synthszr contra') && !headingText.includes('mattes synthese')) {
-        if (currentArticleStart !== null) {
-          articleSections.push({ startIndex: currentArticleStart, endIndex: index - 1 })
-        }
-        currentArticleStart = index
-      }
-    }
-  })
-  if (currentArticleStart !== null) {
-    articleSections.push({ startIndex: currentArticleStart, endIndex: doc.content.length - 1 })
-  }
-
   // Thumbnail-Farbe pro Artikel-Abschnitt nach dem Produkt-TREND (statt Company-Vote):
   // das prominenteste genannte Chart-Produkt (höchster Score) bestimmt die Farbe.
   const articleVoteColors: string[] = articleSections.map(section => {
@@ -479,16 +504,19 @@ export async function generateEmailContentWithVotes(
       baseHtml = injectProductLinksIntoHtml(baseHtml, chartProducts, baseUrl, locale)
     }
 
-    // Synthszr-Charts-Badges an Synthszr-Take-Absätze anhängen (statt Vote-Badges)
+    // Synthszr-Charts-Badges an Synthszr-Take-Absätze (oder Prototyp-Pills an Leitartikel-Sektionsenden)
+    const isLeitartikelTarget = leitartikelTargetIndices.has(index)
+    const daumen = barometerHtml(node, abschnittsAnker, post.slug, locale, isLeitartikelTarget)
     const prods = paragraphProducts.get(index)
     if (prods && prods.length > 0) {
-      const chartsBadges = generateChartsBadgesHtml(prods, baseUrl, locale)
+      const chartsBadges = isLeitartikelTarget
+        ? generateChartPillsHtml(prods, baseUrl, locale)
+        : generateChartsBadgesHtml(prods, baseUrl, locale)
       // Daumen zuerst, dann die Charts — beide INNERHALB des Absatzes, damit sie
       // in derselben Zeile wie der letzte Satz bleiben (Betreiber-Wunsch).
-      return prefix + baseHtml.replace(/<\/p>$/, `${barometerHtml(node, abschnittsAnker, post.slug, locale)}${chartsBadges}</p>`)
+      return prefix + baseHtml.replace(/<\/p>\s*$/, `${daumen}${chartsBadges}</p>`)
     }
 
-    const daumen = barometerHtml(node, abschnittsAnker, post.slug, locale)
     return prefix + (daumen ? baseHtml.replace(/<\/p>\s*$/, `${daumen}</p>`) : baseHtml)
   })
 

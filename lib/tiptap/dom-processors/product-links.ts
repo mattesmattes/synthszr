@@ -7,6 +7,7 @@
 // Ersetzt die frühere Company-Vote-Logik.
 
 import { isAutolinkStopword } from '@/lib/rankings/product-exclusions'
+import { findLeitartikelSections, hasTakeMarkers } from './utils'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 const LOCALES = ['de', 'en', 'cs', 'nds']
@@ -28,6 +29,35 @@ function localeFrom(): string {
 }
 
 const TREND_COLOR = { up: '#16a34a', down: '#dc2626', flat: '#06b6d4' } as const
+const PROTOTYPE_PILL_ARROW = { up: '↑', down: '↓', flat: '→' } as const
+
+/** Prototyp-Chart-Pill (Leitartikel): kompakte Monospace-Pill mit Trend-Tönung, Produktname und Pfeil. */
+function buildPrototypeChartPill(entry: ProductLinkEntry, locale: string): HTMLElement {
+  const trend = entry.trend ?? 'flat'
+  const arrow = PROTOTYPE_PILL_ARROW[trend]
+  const pill = document.createElement('a')
+  pill.className = 'synthszr-chart-pill'
+  pill.dataset.trend = trend
+  pill.href = `/${locale}/rankings/${entry.slug}`
+  pill.title = entry.rank
+    ? `${entry.displayName} (#${entry.rank} — Synthszr Charts)`
+    : `${entry.displayName} — Synthszr Charts`
+
+  const name = document.createElement('span')
+  name.className = 'synthszr-chart-pill-name'
+  name.textContent = entry.displayName
+  pill.appendChild(name)
+
+  pill.appendChild(document.createTextNode(' '))
+
+  const arrowSpan = document.createElement('span')
+  arrowSpan.className = 'synthszr-chart-pill-arrow'
+  arrowSpan.setAttribute('aria-hidden', 'true')
+  arrowSpan.textContent = arrow
+  pill.appendChild(arrowSpan)
+
+  return pill
+}
 
 /** Momentum-Pill: farbige Mini-Sparkline (Trend-Farbe) + Score. */
 function buildVotePill(entry: ProductLinkEntry, locale: string): HTMLElement {
@@ -83,7 +113,12 @@ export function injectProductLinks(container: HTMLElement, products: ProductLink
       acceptNode(node: Node) {
         let parent = node.parentNode
         while (parent && parent !== para) {
-          if (parent.nodeName === 'A' || (parent instanceof Element && parent.classList.contains('synthszr-product-vote'))) {
+          if (
+            parent.nodeName === 'A' ||
+            (parent instanceof Element &&
+              (parent.classList.contains('synthszr-product-vote') ||
+                parent.classList.contains('take-barometer-slot')))
+          ) {
             return NodeFilter.FILTER_REJECT
           }
           parent = parent.parentNode
@@ -162,6 +197,24 @@ export function appendProductVoteBlock(container: HTMLElement, products: Product
   const entries = [...products.values()].filter((e) => e.displayName.trim().length >= 4 && !isAutolinkStopword(e.displayName)).sort((a, b) => b.displayName.length - a.displayName.length)
 
   const markers = container.querySelectorAll('.mattes-synthese, .mattes-synthese-heading')
+  if (markers.length === 0 && !hasTakeMarkers(container)) {
+    const sections = findLeitartikelSections(container)
+    for (const { targetParagraph, sectionText } of sections) {
+      if (targetParagraph.classList.contains('synthszr-product-vote-processed')) continue
+      const found = mentionedProducts(sectionText, entries).slice(0, 6)
+      targetParagraph.classList.add('synthszr-product-vote-processed')
+      if (found.length === 0) continue
+
+      const block = document.createElement('span')
+      block.className = 'synthszr-product-vote synthszr-chart-pills-inline'
+      for (const entry of found) {
+        block.appendChild(buildPrototypeChartPill(entry, locale))
+      }
+      targetParagraph.appendChild(block)
+    }
+    return
+  }
+
   markers.forEach((marker) => {
     let mc: Element | null = marker
     while (mc && mc.tagName !== 'P' && mc !== container) mc = mc.parentElement

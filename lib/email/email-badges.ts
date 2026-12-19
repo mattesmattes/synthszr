@@ -50,6 +50,12 @@ export const EMAIL_TREND = {
   flat: { arrow: '→', color: '#06b6d4' },
 } as const
 
+export const EMAIL_PILL_STYLE = {
+  up: { arrow: '↑', color: '#16a34a', bg: 'rgba(57,255,20,0.18)' },
+  down: { arrow: '↓', color: '#dc2626', bg: 'rgba(255,77,0,0.16)' },
+  flat: { arrow: '→', color: '#0891b2', bg: 'rgba(0,255,255,0.22)' },
+} as const
+
 export const TREND_BG = { up: '#39FF14', down: '#FF4D00', flat: '#00FFFF' } as const
 
 export async function fetchRatings(
@@ -247,6 +253,20 @@ export function generateChartsBadgesHtml(products: ChartProductEntry[], baseUrl:
     return `${prefix}<a href="${href}" style="color: inherit; text-decoration: none;">${escapeHtml(p.name)}</a> <a href="${href}" style="color: ${tr.color}; font-weight: bold; font-size: 12px; text-decoration: none;">${tr.arrow}${pos}</a>`
   }).join('')
   return `<br/><span style="display: inline-block; margin-top: 8px;">${items}</span>`
+}
+
+export function generateChartPillsHtml(products: ChartProductEntry[], baseUrl: string, locale?: string): string {
+  if (products.length === 0) return ''
+  const localePath = locale && locale !== 'de' ? `/${locale}` : ''
+  const items = products.map((p) => {
+    const st = EMAIL_PILL_STYLE[p.trend ?? 'flat']
+    const href = escapeAttr(`${baseUrl}${localePath}/rankings/${encodeURIComponent(p.slug)}`)
+    const title = escapeAttr(
+      p.rank ? `${p.name} (#${p.rank} — Synthszr Charts)` : `${p.name} — Synthszr Charts`,
+    )
+    return `<a href="${href}" title="${title}" style="display:inline-block;padding:1px 7px;margin-left:4px;border-radius:999px;background:${st.bg};font-family:'Space Mono',ui-monospace,SFMono-Regular,monospace;font-size:11px;font-weight:600;color:#111111;text-decoration:none;white-space:nowrap;vertical-align:middle;">${escapeHtml(p.name)} <span style="color:${st.color};font-weight:700;">${st.arrow}</span></a>`
+  }).join('')
+  return `<span style="margin-left:4px;vertical-align:middle;">${items}</span>`
 }
 
 export function injectProductLinksIntoHtml(paraHtml: string, products: ChartProductEntry[], baseUrl: string, locale?: string): string {

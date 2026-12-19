@@ -4,6 +4,8 @@
 // wie alle Prozessoren idempotent (dataset-Flag), weil processContent bei
 // Re-Renders mehrfach laufen kann.
 
+import { findLeitartikelSections, hasTakeMarkers } from './utils'
+
 /** Ein gesetzter Platzhalter: `anchor` identifiziert den Take stabil,
  *  `element` ist das Portal-Ziel für die React-Komponente. */
 export interface TakeBarometerPortal {
@@ -36,7 +38,14 @@ const TAKE_RE = /^\s*(Synthszr Take|Synthszr Update|Mattes Synthese)\s*:/i
 export function insertTakeBarometers(container: HTMLElement): TakeInjectionResult {
   const barometers: TakeBarometerPortal[] = []
   const sectionComments: TakeBarometerPortal[] = []
-  const paragraphs = container.querySelectorAll('p')
+  const takeParagraphs = Array.from(container.querySelectorAll('p')).filter((p) =>
+    TAKE_RE.test(p.textContent ?? ''),
+  )
+  const targets =
+    takeParagraphs.length > 0 || hasTakeMarkers(container)
+      ? takeParagraphs
+      : findLeitartikelSections(container).map((s) => s.targetParagraph)
+
   let index = 0
   // Zählt, wie oft ein Basis-Anker schon vorkam. Im Wochenrückblick können zwei
   // gebündelte News DIESELBE queueItemId tragen — dann teilten sich beide Takes
@@ -45,8 +54,7 @@ export function insertTakeBarometers(container: HTMLElement): TakeInjectionResul
   // Anker (bestehende Daten matchen weiter), 2.+ bekommt ein #n-Suffix.
   const seen = new Map<string, number>()
 
-  paragraphs.forEach((p) => {
-    if (!TAKE_RE.test(p.textContent ?? '')) return
+  targets.forEach((p) => {
     const found = findAnchor(p)
     const base = found?.id ?? `idx:${index}`
     const headline = found?.headline ?? ''
@@ -66,7 +74,12 @@ export function insertTakeBarometers(container: HTMLElement): TakeInjectionResul
       const slot = document.createElement('span')
       slot.dataset.takeBarometer = anchor
       slot.className = 'take-barometer-slot'
-      p.appendChild(slot)
+      const existingVote = p.querySelector(':scope > .synthszr-product-vote')
+      if (existingVote) {
+        p.insertBefore(slot, existingVote)
+      } else {
+        p.appendChild(slot)
+      }
       barometers.push({ anchor, headline, element: slot })
     }
 
