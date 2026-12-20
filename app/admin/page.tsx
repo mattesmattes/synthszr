@@ -498,7 +498,16 @@ export default function AdminPage() {
           word_count: countWords(parsedContent as Record<string, unknown>),
           urlsClean: urlVerification.isClean,
           urlIssueCount: urlVerification.issues.length,
-          isLeitartikel: isLeitartikelPost({ id: p.id, slug: p.slug || '', title: p.title }, leitartikelIdSet),
+          isLeitartikel: isLeitartikelPost(
+            {
+              id: p.id,
+              slug: p.slug || '',
+              title: p.title,
+              source: 'manual',
+              content: parsedContent as Record<string, unknown>,
+            },
+            leitartikelIdSet,
+          ),
         }
       }),
       ...(aiPosts || []).map(p => {
@@ -525,7 +534,16 @@ export default function AdminPage() {
           ai_model: p.ai_model,
           urlsClean: urlVerification.isClean,
           urlIssueCount: urlVerification.issues.length,
-          isLeitartikel: isLeitartikelPost({ id: p.id, slug: p.slug || '', title: p.title }, leitartikelIdSet),
+          isLeitartikel: isLeitartikelPost(
+            {
+              id: p.id,
+              slug: p.slug || '',
+              title: p.title,
+              source: 'ai',
+              content: parsedContent as Record<string, unknown>,
+            },
+            leitartikelIdSet,
+          ),
         }
       })
     ]

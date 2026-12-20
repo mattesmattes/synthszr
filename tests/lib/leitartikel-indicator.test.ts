@@ -40,4 +40,46 @@ describe('isLeitartikelPost', () => {
       ),
     ).toBe(false)
   })
+
+  it('erkennt AI-Leitartikel strukturell (>= 2 H2 ohne Synthszr Take), auch ohne ID/Slug/Titel', () => {
+    const empty = new Set<string>()
+    const leitartikelDoc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Erstes Thema' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Einordnung ohne Take-Marker.' }] },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Zweites Thema' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Noch mehr Analyse.' }] },
+      ],
+    }
+    const regularDoc = {
+      type: 'doc',
+      content: [
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Erstes Thema' }] },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Synthszr Take: Kurze Einschätzung.' }] },
+        { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Zweites Thema' }] },
+      ],
+    }
+
+    expect(
+      isLeitartikelPost(
+        { id: 'x', slug: 'umbenannt', title: 'Neuer Titel', source: 'ai', content: leitartikelDoc },
+        empty,
+      ),
+    ).toBe(true)
+
+    expect(
+      isLeitartikelPost(
+        { id: 'y', slug: 'umbenannt', title: 'Neuer Titel', source: 'ai', content: regularDoc },
+        empty,
+      ),
+    ).toBe(false)
+
+    expect(
+      isLeitartikelPost(
+        { id: 'z', slug: 'umbenannt', title: 'Neuer Titel', source: 'manual', content: leitartikelDoc },
+        empty,
+      ),
+    ).toBe(false)
+  })
 })

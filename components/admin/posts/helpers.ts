@@ -16,12 +16,38 @@ export interface CombinedPost {
 }
 
 export function isLeitartikelPost(
-  post: { id: string; slug: string; title: string },
+  post: {
+    id: string
+    slug: string
+    title: string
+    source?: 'ai' | 'manual'
+    content?: Record<string, unknown>
+  },
   leitartikelIds: ReadonlySet<string>,
 ): boolean {
   if (leitartikelIds.has(post.id)) return true
   if (/-leitartikel(-\d+)?$/i.test(post.slug)) return true
   if (/\(leitartikel\)\s*$/i.test(post.title)) return true
+
+  // Structural fallback for AI posts: Leitartikel have >= 2 H2 sections and no "Synthszr Take" marker
+  if (post.source === 'ai' && post.content) {
+    let h2Count = 0
+    let hasSynthszrTake = false
+    const walk = (node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const n = node as { type?: string; attrs?: { level?: number }; text?: string; content?: unknown[] }
+      if (n.type === 'heading' && n.attrs?.level === 2) h2Count++
+      if (typeof n.text === 'string' && /synthszr\s+take/i.test(n.text)) {
+        hasSynthszrTake = true
+      }
+      if (Array.isArray(n.content)) {
+        for (const child of n.content) walk(child)
+      }
+    }
+    walk(post.content)
+    if (h2Count >= 2 && !hasSynthszrTake) return true
+  }
+
   return false
 }
 
