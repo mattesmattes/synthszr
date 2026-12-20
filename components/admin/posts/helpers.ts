@@ -12,6 +12,17 @@ export interface CombinedPost {
   ai_model?: string | null
   urlsClean?: boolean
   urlIssueCount?: number
+  isLeitartikel?: boolean
+}
+
+export function isLeitartikelPost(
+  post: { id: string; slug: string; title: string },
+  leitartikelIds: ReadonlySet<string>,
+): boolean {
+  if (leitartikelIds.has(post.id)) return true
+  if (/-leitartikel(-\d+)?$/i.test(post.slug)) return true
+  if (/\(leitartikel\)\s*$/i.test(post.title)) return true
+  return false
 }
 
 export interface ArticleThumbnailItem {

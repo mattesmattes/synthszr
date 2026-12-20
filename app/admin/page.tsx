@@ -32,6 +32,7 @@ import {
   ListPlus,
   ClipboardEdit,
   Newspaper,
+  Check,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -84,6 +85,7 @@ import {
   extractTextPreview,
   generateSlug,
   getModelBadge,
+  isLeitartikelPost,
   type ArticleThumbnailItem,
   type CombinedPost,
 } from '@/components/admin/posts/helpers'
@@ -436,7 +438,7 @@ export default function AdminPage() {
   async function fetchPosts() {
     setLoading(true)
 
-    const [manualPostsRes, aiPostsRes] = await Promise.all([
+    const [manualPostsRes, aiPostsRes, leitartikelRes] = await Promise.all([
       fetch(
         `/api/admin/posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at')}`,
         { credentials: 'include' }
@@ -445,9 +447,10 @@ export default function AdminPage() {
         `/api/admin/generated-posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at, word_count, ai_model')}`,
         { credentials: 'include' }
       ),
+      fetch('/api/admin/leitartikel', { credentials: 'include' }),
     ])
 
-    const [manualPosts, aiPosts]: [
+    const [manualPosts, aiPosts, leitartikelData]: [
       Array<{
         id: string; title: string; slug: string; excerpt: string | null
         content: string | Record<string, unknown>; category: string | null; status: string | null; created_at: string
@@ -457,10 +460,18 @@ export default function AdminPage() {
         content: string | Record<string, unknown>; category: string | null; status: string; created_at: string
         word_count: number | null; ai_model: string | null
       }>,
+      { postIds?: unknown },
     ] = await Promise.all([
       manualPostsRes.ok ? manualPostsRes.json() : Promise.resolve([]),
       aiPostsRes.ok ? aiPostsRes.json() : Promise.resolve([]),
+      leitartikelRes.ok ? leitartikelRes.json().catch(() => ({})) : Promise.resolve({}),
     ])
+
+    const leitartikelIdSet = new Set<string>(
+      Array.isArray(leitartikelData?.postIds)
+        ? leitartikelData.postIds.filter((id): id is string => typeof id === 'string')
+        : []
+    )
 
     // Combine and normalize
     const combined: CombinedPost[] = [
@@ -487,6 +498,7 @@ export default function AdminPage() {
           word_count: countWords(parsedContent as Record<string, unknown>),
           urlsClean: urlVerification.isClean,
           urlIssueCount: urlVerification.issues.length,
+          isLeitartikel: isLeitartikelPost({ id: p.id, slug: p.slug || '', title: p.title }, leitartikelIdSet),
         }
       }),
       ...(aiPosts || []).map(p => {
@@ -513,6 +525,7 @@ export default function AdminPage() {
           ai_model: p.ai_model,
           urlsClean: urlVerification.isClean,
           urlIssueCount: urlVerification.issues.length,
+          isLeitartikel: isLeitartikelPost({ id: p.id, slug: p.slug || '', title: p.title }, leitartikelIdSet),
         }
       })
     ]
@@ -1108,11 +1121,27 @@ export default function AdminPage() {
                       size="icon"
                       onClick={() => handleGenerateLeitartikel(post)}
                       disabled={generatingLeitartikel !== null}
-                      title="Leitartikel generieren"
-                      className="text-indigo-600 hover:text-indigo-700"
+                      title={
+                        post.isLeitartikel
+                          ? 'Leitartikel (bereits generiert — Klick zum erneuten Generieren)'
+                          : 'Leitartikel generieren'
+                      }
+                      className={
+                        post.isLeitartikel
+                          ? 'text-orange-500 hover:text-orange-600'
+                          : 'text-indigo-600 hover:text-indigo-700'
+                      }
                     >
                       {generatingLeitartikel === post.id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : post.isLeitartikel ? (
+                        <span className="relative inline-flex items-center justify-center">
+                          <Newspaper className="h-4 w-4" />
+                          <Check
+                            className="h-2.5 w-2.5 absolute -bottom-1 -right-1.5 rounded-full bg-background stroke-[3]"
+                            aria-hidden="true"
+                          />
+                        </span>
                       ) : (
                         <Newspaper className="h-4 w-4" />
                       )}

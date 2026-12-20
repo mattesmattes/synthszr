@@ -7,6 +7,37 @@ import { generateLeitartikelFromTiptap } from '@/lib/leitartikel/pipeline'
 export const runtime = 'nodejs'
 export const maxDuration = 300
 
+const LEITARTIKEL_IDS_SETTING_KEY = 'leitartikel_post_ids'
+
+async function readLeitartikelPostIds(
+  supabase: ReturnType<typeof createAdminClient>,
+): Promise<string[]> {
+  const { data } = await supabase
+    .from('settings')
+    .select('value')
+    .eq('key', LEITARTIKEL_IDS_SETTING_KEY)
+    .maybeSingle()
+
+  const raw = data?.value
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))]
+}
+
+/**
+ * GET /api/admin/leitartikel
+ * Liefert alle Post-IDs, die über die Leitartikel-Pipeline erzeugt wurden.
+ */
+export async function GET() {
+  const session = await getSession()
+  if (!session?.isAdmin) {
+    return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  }
+
+  const supabase = createAdminClient()
+  const postIds = await readLeitartikelPostIds(supabase)
+  return NextResponse.json({ postIds })
+}
+
 /**
  * POST /api/admin/leitartikel
  *
@@ -122,6 +153,24 @@ export async function POST(request: NextRequest) {
         { error: insertError?.message || 'Entwurf konnte nicht gespeichert werden' },
         { status: 500 },
       )
+    }
+
+    // Erzeugte Leitartikel-ID dauerhaft merken (überlebt Umbenennen von Titel/Slug)
+    try {
+      const existingIds = await readLeitartikelPostIds(supabase)
+      if (!existingIds.includes(newPost.id)) {
+        const { error: settingsErr } = await supabase
+          .from('settings')
+          .upsert(
+            { key: LEITARTIKEL_IDS_SETTING_KEY, value: [...existingIds, newPost.id] },
+            { onConflict: 'key' },
+          )
+        if (settingsErr) {
+          console.warn('[Leitartikel] Speichern der Leitartikel-ID fehlgeschlagen:', settingsErr.message)
+        }
+      }
+    } catch (settingsErr) {
+      console.warn('[Leitartikel] Speichern der Leitartikel-ID fehlgeschlagen:', settingsErr)
     }
 
     // Cover- und Artikel-Thumbnails vom Originalpost kopieren (nur completed)
