@@ -51,6 +51,7 @@ import { applyTexturePass, articleEchoes, quotesFromMoments, splitMomentsSection
 import {
   buildStoryArcBrief,
   buildStoryArcDirectorContext,
+  buildStoryArcOpenerOverride,
   buildStoryArcTextureNote,
   getActiveStoryArc,
 } from '@/lib/podcast/story-arc'
@@ -226,19 +227,36 @@ export async function POST(request: NextRequest) {
     // Die Modi der laufenden Woche (lib/podcast/mode-generator.ts). Ohne
     // erzeugten Satz greifen die eingebauten — der Podcast entsteht in jedem
     // Fall.
+    const regieDate = postDate.toISOString().slice(0, 10)
+    const activeStoryArc = getActiveStoryArc(regieDate)
+    const storyArcOpener = buildStoryArcOpenerOverride(regieDate, ttsLang)
+    const isStoryArcDay1 =
+      activeStoryArc?.phase === 'identity_crisis' && activeStoryArc.dayInPhase === 1
+
     const { set: modeSet, fallback: modesFallback } = await loadModes(createAdminClient(), ttsLang)
     const opener = pickOpener(episodeNo, modeSet.openers)
     const closer = pickCloser(episodeNo, modeSet.closers)
+    const activeOpenerInstruction = storyArcOpener ?? opener.instruction
+    const greetingTimingLine = ttsLang === 'de'
+      ? isStoryArcDay1
+        ? `Der Wiedererkennungssatz ("Hey, Hey und Willkommen bei Synthesizer Daily am ${weekday}, den ${date}${episodeSuffix}!") folgt ERST NACH den 4–5 chaotischen Einstiegs-Wechseln (überschreibt das 30-Sekunden-Limit!), bevor sie sich langsam der ersten News annähern.`
+        : `Der Wiedererkennungssatz ("Hey, Hey und Willkommen bei Synthesizer Daily am ${weekday}, den ${date}${episodeSuffix}!") folgt DANACH — spätestens nach etwa 30 Sekunden.`
+      : isStoryArcDay1
+        ? `The recognisable greeting follows AFTER those 4–5 chaotic discovery exchanges (this explicitly overrides the 30-second limit!), right before they slowly ease into story one.`
+        : `The recognisable greeting follows AFTER that — within roughly 30 seconds.`
     prompt = prompt + (ttsLang === 'de'
-      ? `\n\n**EINSTIEG DIESER FOLGE (verbindlich):**\n${opener.instruction}\nDer Wiedererkennungssatz ("Hey, Hey und Willkommen bei Synthesizer Daily am ${weekday}, den ${date}${episodeSuffix}!") folgt DANACH — spätestens nach etwa 30 Sekunden.\n\n**SCHLUSS DIESER FOLGE (verbindlich):**\n${closer.instruction}\nDie beiden Pflicht-Elemente (morgen wieder, Weiterempfehlung) gehören hinein, aber NEU formuliert — keine der oben genannten verbrauchten Wendungen.`
-      : `\n\n**OPENING OF THIS EPISODE (mandatory):**\n${opener.instruction}\nThe recognisable greeting follows AFTER that — within roughly 30 seconds.\n\n**CLOSING OF THIS EPISODE (mandatory):**\n${closer.instruction}\nBoth mandatory elements (see you tomorrow, please recommend us) must be there, but freshly worded.`)
+      ? `\n\n**EINSTIEG DIESER FOLGE (verbindlich):**\n${activeOpenerInstruction}\n${greetingTimingLine}\n\n**SCHLUSS DIESER FOLGE (verbindlich):**\n${closer.instruction}\nDie beiden Pflicht-Elemente (morgen wieder, Weiterempfehlung) gehören hinein, aber NEU formuliert — keine der oben genannten verbrauchten Wendungen.`
+      : `\n\n**OPENING OF THIS EPISODE (mandatory):**\n${activeOpenerInstruction}\n${greetingTimingLine}\n\n**CLOSING OF THIS EPISODE (mandatory):**\n${closer.instruction}\nBoth mandatory elements (see you tomorrow, please recommend us) must be there, but freshly worded.`)
     // Runde Folgen (350, 400, 450 …) werden gefeiert. Angehängt wie Einstieg
     // und Smalltalk, damit auch ein eigener customPrompt es bekommt.
     prompt = prompt + milestonePromptSection(publicEpisode, ttsLang)
     if (publicEpisode) {
       console.log(`[Podcast Script] Folgennummer ${publicEpisode}${milestoneOf(publicEpisode) !== 'none' ? ' — Jubiläumsfolge' : ''}`)
     }
-    console.log(`[Podcast Script] Folge ${episodeNo}: Einstieg "${opener.key}", Schluss "${closer.key}" (Satz: ${modesFallback ? 'eingebaut' : modeSet.week})`)
+    const loggedOpenerKey = storyArcOpener && activeStoryArc
+      ? `story-arc:${activeStoryArc.phase}:d${activeStoryArc.dayInPhase}`
+      : opener.key
+    console.log(`[Podcast Script] Folge ${episodeNo}: Einstieg "${loggedOpenerKey}", Schluss "${closer.key}" (Satz: ${modesFallback ? 'eingebaut' : modeSet.week})`)
 
     // Was zuletzt lief, im Wortlaut — damit sich innerhalb eines Modus nicht
     // dieselbe Formulierung einschleift. Acht Einstiege sind sonst nach ein
@@ -297,8 +315,6 @@ export async function POST(request: NextRequest) {
       shouldAnnounceMemoryAwakening(ttsLang).catch(() => false),
     ])
 
-    const regieDate = postDate.toISOString().slice(0, 10)
-    const activeStoryArc = getActiveStoryArc(regieDate)
     const regieCoords = sampleRegie(regieHistory, { date: regieDate, postId: body.postId })
     const relationshipArc = buildRelationshipContinuityBrief(memoryResult.recent, ttsLang)
     const storyArcDirectorContext = buildStoryArcDirectorContext(regieDate)
