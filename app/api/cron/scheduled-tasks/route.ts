@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { runSynthesisPipelineWithProgress } from '@/lib/synthesis/pipeline'
-import { processWebcrawl } from '@/lib/webcrawl/processor'
+import { runWebcrawlWatchlist } from '@/lib/webcrawl/crawler'
 import { processNewsletters } from '@/lib/newsletter/processor'
 import { processAnalysis } from '@/lib/analysis/processor'
 import { expireOldItems as expireOldQueueItems, resetStuckSelectedItems, syncPublishedPostsQueueItems } from '@/lib/news-queue/service'
@@ -173,16 +173,19 @@ export async function GET(request: NextRequest) {
     if (shouldRun && !recentlyRan) {
       console.log('[Scheduler] Running webcrawl fetch...')
       try {
-        const crawlResult = await processWebcrawl()
-        console.log('[Scheduler] WebCrawl fetch completed:', crawlResult.message || `${crawlResult.articles} articles`)
-        // Gleiche Regel wie beim Newsletter-Abruf: ein Lauf ohne Ausbeute ist
-        // nicht erledigt, sondern wartet auf den naechsten Versuch.
-        const crawlDone = isStepComplete({ success: crawlResult.success, produced: crawlResult.articles })
+        const crawlReport = await runWebcrawlWatchlist()
+        console.log(
+          `[Scheduler] WebCrawl v2 completed: ${crawlReport.sourcesProcessed}/${crawlReport.totalSources} sources, ${crawlReport.totalSaved} saved, ${crawlReport.totalQueued} queued`,
+        )
+        const crawlDone = isStepComplete({
+          success: crawlReport.totalErrors < crawlReport.sourcesProcessed || crawlReport.totalSaved > 0,
+          produced: crawlReport.totalSaved,
+        })
         if (crawlDone) await markTaskRun(supabase, 'webcrawl_fetch')
         results.webcrawlFetch = crawlDone
           ? 'completed'
-          : (crawlResult.success ? 'waiting_for_articles' : 'error')
-        if (crawlResult.articles !== undefined) results.webcrawlArticles = crawlResult.articles.toString()
+          : (crawlReport.totalErrors === 0 ? 'waiting_for_articles' : 'error')
+        results.webcrawlArticles = crawlReport.totalSaved.toString()
       } catch (error) {
         console.error('[Scheduler] WebCrawl fetch error:', error)
         results.webcrawlFetch = 'error'

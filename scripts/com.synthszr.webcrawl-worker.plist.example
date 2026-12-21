@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS LaunchAgent für den lokalen Stufe-3-WebCrawl-Worker (Playwright + Claude Vision).
+  Installation auf MacBook / Mac Studio:
+    1. Pfade anpassen (Projektverzeichnis & Node/npx-Pfad via `which npx`).
+    2. Kopieren nach ~/Library/LaunchAgents/com.synthszr.webcrawl-worker.plist
+    3. Aktivieren: launchctl load ~/Library/LaunchAgents/com.synthszr.webcrawl-worker.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.synthszr.webcrawl-worker</string>
+
+  <key>WorkingDirectory</key>
+  <string>/Users/mattes/Dropbox/dev/synthszr</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/npx</string>
+    <string>tsx</string>
+    <string>scripts/webcrawl-browser-worker.ts</string>
+    <string>--direct</string>
+  </array>
+
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>4</integer>
+    <key>Minute</key>
+    <integer>15</integer>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>/tmp/synthszr-webcrawl-worker.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/synthszr-webcrawl-worker.err.log</string>
+
+  <key>RunAtLoad</key>
+  <false/>
+</dict>
+</plist>

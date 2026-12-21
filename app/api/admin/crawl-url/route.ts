@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { extractArticleContent } from '@/lib/scraper/article-extractor'
+import { extractWebcrawlPage } from '@/lib/webcrawl/extractor'
 
 export async function POST(request: NextRequest) {
   const session = await getSession()
@@ -51,18 +51,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Crawl the URL
+    // Crawl the URL via WebCrawl v2 cascade (Readability → Jina → markdown.new → Firecrawl)
     console.log(`[CrawlURL] Crawling: ${url}`)
-    const article = await extractArticleContent(url)
+    const page = await extractWebcrawlPage({ url, discoveredVia: 'html_links' }, 'auto')
 
-    if (!article) {
+    if (!page) {
       return NextResponse.json(
         { error: 'URL konnte nicht gecrawlt werden — kein Artikelinhalt gefunden' },
         { status: 422 }
       )
     }
 
-    if (!article.textContent || article.textContent.trim().length < 50) {
+    if (!page.content || page.content.trim().length < 50) {
       return NextResponse.json(
         { error: 'Extrahierter Inhalt ist zu kurz oder leer' },
         { status: 422 }
@@ -74,10 +74,10 @@ export async function POST(request: NextRequest) {
       .from('daily_repo')
       .insert({
         source_type: 'article',
-        source_url: article.finalUrl || url,
-        title: article.title || url,
-        content: article.textContent,
-        raw_html: article.content,
+        source_url: page.url || url,
+        title: page.title || url,
+        content: page.content,
+        raw_html: null,
         newsletter_date,
         source_email: null,
         newsletter_source_id: null,
@@ -94,9 +94,9 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    console.log(`[CrawlURL] Saved: "${article.title}" (${article.textContent.length} chars)`)
+    console.log(`[CrawlURL] Saved (${page.extractedVia}): "${page.title}" (${page.content.length} chars)`)
 
-    return NextResponse.json({ item: inserted })
+    return NextResponse.json({ item: inserted, extractedVia: page.extractedVia })
   } catch (error) {
     console.error('[CrawlURL] Error:', error)
     return NextResponse.json(

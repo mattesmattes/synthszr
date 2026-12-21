@@ -19,6 +19,7 @@
     "test:watch": "vitest",
     "test:api": "vitest run tests/api",
     "test:e2e": "playwright test",
+    "webcrawl:worker": "tsx scripts/webcrawl-browser-worker.ts",
     "taste:backfill": "tsx scripts/backfill-taste-features.ts",
     "taste:baseline": "tsx scripts/measure-reranker-baseline.ts",
     "taste:export": "tsx scripts/export-taste-dataset.ts",

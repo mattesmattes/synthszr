@@ -334,66 +334,61 @@ export default function DailyRepoPage() {
     setWebCrawlSummary(null)
 
     try {
-      const response = await fetch('/api/admin/webcrawl-fetch', {
+      const response = await fetch('/api/admin/webcrawl/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ targetDate: webCrawlTargetDate || undefined }),
       })
 
-      if (!response.ok) {
-        throw new Error(`Fetch failed (${response.status})`)
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.report) {
+        throw new Error(data.error || `Fetch failed (${response.status})`)
       }
 
-      const reader = response.body?.getReader()
-      if (!reader) throw new Error('No reader')
+      const report = data.report as {
+        sourcesProcessed: number
+        totalSaved: number
+        totalErrors: number
+        totalExtracted: number
+        results: Array<{
+          sourceName: string
+          status: string
+          saved: number
+          extracted: number
+          discoveredVia: string | null
+          error?: string
+        }>
+      }
 
-      const decoder = new TextDecoder()
-      let buffer = ''
+      setWebCrawlItems(
+        report.results.map((r) => ({
+          title: `${r.sourceName} (${r.discoveredVia || r.status}): ${r.saved}/${r.extracted} übernommen${r.error ? ` — ${r.error}` : ''}`,
+          status:
+            r.status === 'error'
+              ? 'error'
+              : r.saved > 0
+                ? 'success'
+                : r.status === 'skipped_local_worker' || r.status === 'empty'
+                  ? 'skipped'
+                  : 'processing',
+        })),
+      )
 
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
+      setWebCrawlSummary({
+        emails: report.sourcesProcessed,
+        articles: report.totalSaved,
+        errors: report.totalErrors,
+        totalCharacters: report.totalExtracted * 1000,
+      })
+      setWebCrawlPhase('done')
 
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split('\n\n')
-        buffer = lines.pop() || ''
-
-        for (const line of lines) {
-          if (line.startsWith('data: ')) {
-            try {
-              const event = JSON.parse(line.slice(6))
-
-              if (event.phase) setWebCrawlPhase(event.phase)
-
-              if (event.item) {
-                setWebCrawlItems(prev => {
-                  const existing = prev.findIndex(i => i.title === event.item.title)
-                  if (existing >= 0) {
-                    const updated = [...prev]
-                    updated[existing] = event.item
-                    return updated
-                  }
-                  return [...prev, event.item]
-                })
-              }
-
-              if (event.type === 'complete' && event.summary) {
-                setWebCrawlSummary(event.summary)
-                // Refresh data — switch to target date if specified
-                fetchRepoSummaries()
-                const refreshDate = webCrawlTargetDate || selectedDate
-                if (webCrawlTargetDate && webCrawlTargetDate !== selectedDate) {
-                  setSelectedDate(webCrawlTargetDate)
-                } else {
-                  fetchItemsForDate(refreshDate)
-                }
-              }
-            } catch (e) {
-              console.error('Error parsing SSE:', e)
-            }
-          }
-        }
+      fetchRepoSummaries()
+      const refreshDate = webCrawlTargetDate || selectedDate
+      if (webCrawlTargetDate && webCrawlTargetDate !== selectedDate) {
+        setSelectedDate(webCrawlTargetDate)
+      } else {
+        fetchItemsForDate(refreshDate)
       }
     } catch (error) {
       console.error('WebCrawl error:', error)
@@ -985,7 +980,10 @@ export default function DailyRepoPage() {
               WebCrawl
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Importiert Artikel aus +synthszr-webcrawler E-Mails
+              Crawlt die kuratierte Watchlist (RSS/Sitemap → Jina/Firecrawl + AI-Triage).{' '}
+              <a href="/admin/webcrawl" className="underline hover:text-foreground">
+                Quellen verwalten
+              </a>
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 min-h-0 overflow-y-auto space-y-3">
@@ -1001,8 +999,8 @@ export default function DailyRepoPage() {
                   />
                   <p className="text-[10px] text-muted-foreground">
                     {webCrawlTargetDate
-                      ? `Importiert E-Mails vom ${new Date(webCrawlTargetDate + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })}`
-                      : 'Leer = neueste E-Mail (letzte 48h)'}
+                      ? `Speichert Treffer unter ${new Date(webCrawlTargetDate + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short' })}`
+                      : 'Leer = heutiges Datum (letzte 72h der Watchlist)'}
                   </p>
                 </div>
               </div>
@@ -1028,15 +1026,15 @@ export default function DailyRepoPage() {
               <div className="grid grid-cols-4 gap-2 p-3 bg-muted/50 rounded-lg text-center">
                 <div>
                   <div className="text-lg font-bold text-blue-600">{webCrawlSummary.emails}</div>
-                  <div className="text-[10px] text-muted-foreground">E-Mails</div>
+                  <div className="text-[10px] text-muted-foreground">Quellen</div>
                 </div>
                 <div>
                   <div className="text-lg font-bold text-green-600">{webCrawlSummary.articles}</div>
-                  <div className="text-[10px] text-muted-foreground">Artikel</div>
+                  <div className="text-[10px] text-muted-foreground">Übernommen</div>
                 </div>
                 <div>
-                  <div className="text-lg font-bold text-purple-600">{(webCrawlSummary.totalCharacters / 1000).toFixed(0)}k</div>
-                  <div className="text-[10px] text-muted-foreground">Zeichen</div>
+                  <div className="text-lg font-bold text-purple-600">{Math.round(webCrawlSummary.totalCharacters / 1000)}</div>
+                  <div className="text-[10px] text-muted-foreground">Extrahiert</div>
                 </div>
                 <div>
                   <div className="text-lg font-bold text-red-600">{webCrawlSummary.errors}</div>

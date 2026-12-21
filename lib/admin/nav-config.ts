@@ -290,6 +290,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['gmail', 'absender', 'quellen'],
       },
       {
+        label: 'WebCrawl',
+        href: '/admin/webcrawl',
+        icon: Globe,
+        keywords: ['webcrawl', 'crawler', 'firecrawl', 'playwright', 'sources', 'quellen', 'exa'],
+      },
+      {
         label: 'Paywall-Credentials',
         href: '/admin/credentials',
         icon: Key,
