@@ -79,6 +79,7 @@ import {
   MULTI_SELECT_ROW_CLASS,
 } from '@/components/admin/multi-select'
 import { runBatched } from '@/lib/admin/run-batched'
+import { cn } from '@/lib/utils'
 import {
   CATEGORIES,
   countWords,
@@ -1039,7 +1040,12 @@ export default function AdminPage() {
             <Card
               key={`${post.source}-${post.id}`}
               {...selection.rowSelectionProps(key)}
-              className={isSelected ? MULTI_SELECT_ROW_CLASS : undefined}
+              className={cn(
+                post.status === 'published' &&
+                  !isSelected &&
+                  'bg-[linear-gradient(135deg,#CCFF00_0%,#ffffff_33%)] dark:bg-[linear-gradient(135deg,rgba(204,255,0,0.25)_0%,transparent_33%)]',
+                isSelected && MULTI_SELECT_ROW_CLASS,
+              )}
             >
               <CardContent className="py-4">
                 <div className="flex items-start justify-between gap-4">
