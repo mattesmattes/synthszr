@@ -1,3 +1,4 @@
+import { loadDuePromises } from '@/lib/podcast/episode-continuity'
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -43,5 +44,6 @@ export async function GET(request: NextRequest) {
     preview = { ...sampleRegie(history, { date, postId }), title: post.title }
   }
 
-  return NextResponse.json(buildRegieOverview({ lang, history, preview }))
+  const duePromises = await loadDuePromises(supabase, lang, preview?.date ?? new Date().toISOString().slice(0, 10), preview?.postId)
+  return NextResponse.json({ ...buildRegieOverview({ lang, history, preview }), duePromises })
 }

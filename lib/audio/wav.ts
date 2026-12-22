@@ -9,7 +9,7 @@
  */
 
 /** Byte-Rate, mit der der Mischer MP3-Segmente schon immer schätzt (128 kbps). */
-export const MP3_BYTES_PER_SECOND = (128 * 1024) / 8
+export const MP3_BYTES_PER_SECOND = (128 * 1000) / 8
 
 export interface WavInfo {
   sampleRate: number
@@ -61,6 +61,22 @@ export function wavDurationSeconds(buf: Buffer): number {
   if (!info) return 0
   const bytesPerSecond = info.sampleRate * info.channels * (info.bitsPerSample / 8)
   return bytesPerSecond > 0 ? info.dataBytes / bytesPerSecond : 0
+}
+
+/** Scan our MPEG-1 Layer III stream. Encoder padding is part of playback.
+ * Reject truncated frames and unexpected sample clocks before linking a job. */
+export function masterDurationSeconds(mp3: Buffer): number {
+  let frames = 0
+  for (let i = 0; i < mp3.length;) {
+    if (i + 4 > mp3.length || mp3[i] !== 0xff || (mp3[i + 1] & 0xfe) !== 0xfa || (mp3[i + 2] & 0xfc) !== 0x90) {
+      throw new Error('Ungültiger MP3-Frame bei Byte ' + i)
+    }
+    i += Math.floor(144 * 128000 / 44100) + ((mp3[i + 2] >> 1) & 1)
+    if (i > mp3.length) throw new Error('Unvollständiger letzter MP3-Frame')
+    frames++
+  }
+  if (!frames) throw new Error('Leerer MP3-Master')
+  return frames * 1152 / 44100
 }
 
 /** Dauer eines Segments: WAV aus dem Kopf, MP3 mit der 128-kbps-Annahme des Mischers. */

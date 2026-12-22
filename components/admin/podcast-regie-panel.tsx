@@ -162,6 +162,19 @@ export function PodcastRegiePanel({ postId, locale, refreshKey = 0 }: Props) {
       <CardContent className="space-y-6">
         {error && <p className="text-sm text-destructive">Tagesregie nicht ladbar ({error}).</p>}
 
+        {data?.duePromises?.length ? (
+          <section className="space-y-2 rounded-md border p-3">
+            <h3 className="text-sm font-semibold">Fällige Zusagen für die nächste Folge</h3>
+            {data.duePromises.map((item, i) => (
+              <div key={i} className="text-sm">
+                <p className="text-xs text-muted-foreground">
+                  {item.speaker === 'HOST' ? 'Emma' : 'Synthesizer'} · {item.sourceDate} · fällig am {item.date}
+                </p>
+                <blockquote>{item.text}</blockquote>
+              </div>
+            ))}
+          </section>
+        ) : null}
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Nächste Folge</h3>
           {data?.preview ? (

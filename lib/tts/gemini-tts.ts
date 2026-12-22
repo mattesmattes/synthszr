@@ -142,6 +142,8 @@ export async function requestGeminiSpeech(opts: GeminiSpeechOptions): Promise<Bu
     }
 
     const json = (await response.json()) as unknown
+    const state = asRecord(json)?.status
+    if (state && state !== 'completed') throw new Error(SUSPECT_SHORT_AUDIO_MARKER + ': Gemini status=' + state)
     const audio = extractGeminiAudio(json)
     if (!audio) {
       const status = asRecord(json)?.status

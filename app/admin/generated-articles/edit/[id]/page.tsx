@@ -782,66 +782,27 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
         }
       })
 
-      // Generate podcast script for EN (runs in parallel with translations)
-      // Only EN for now since all audio playback uses English version
-      console.log(`[Podcast] Triggering podcast script generation for post ${id} (EN only)`)
+      // Only the first publication starts an English production. The server
+      // owns both phases once the reservation is acknowledged.
       setPodcastStatus('generating')
-      setPodcastMessage('Podcast-Script wird generiert...')
-
-      // Generate script for EN only
-      fetch('/api/podcast/generate-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          postId: id,
-          locale: 'en',
-          durationMinutes: 30, // Default 30 minutes
-        }),
-      })
-        .then(async (res) => {
-          if (!res.ok) {
-            const errorData = await res.json().catch(() => ({ error: 'Unknown error' }))
-            console.error(`[Podcast] Script generation failed:`, errorData.error)
-            setPodcastStatus('error')
-            setPodcastMessage('Script-Generierung fehlgeschlagen')
-            return
-          }
-
-          const data = await res.json()
-          console.log(`[Podcast] Script generated: ${data.lineCount} lines, ~${data.estimatedDuration} min`)
-
-          // Store the script in post_podcasts table for later TTS generation
-          const saveRes = await fetch('/api/admin/post-podcasts', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-              post_id: id,
-              locale: 'en',
-              script_content: data.script,
-              status: 'pending', // Ready for TTS generation
-              duration_seconds: data.estimatedDuration * 60,
-            }),
-          })
-
-          if (!saveRes.ok) {
-            const saveError = await saveRes.json().catch(() => ({}))
-            console.error(`[Podcast] Failed to save script:`, saveError.error)
-            setPodcastStatus('error')
-            setPodcastMessage('Script-Speicherung fehlgeschlagen')
-            return
-          }
-
-          console.log(`[Podcast] Script saved successfully`)
-          setPodcastStatus('success')
-          setPodcastMessage('Script generiert')
+      setPodcastMessage('Podcast wird eingeplant …')
+      try {
+        const response = await fetch('/api/podcast/generate-script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ postId: id, autoProduce: true }),
         })
-        .catch((err) => {
-          console.error(`[Podcast] Script generation error:`, err)
-          setPodcastStatus('error')
-          setPodcastMessage('Script-Generierung fehlgeschlagen')
-        })
+        const result = await response.json()
+        if (!response.ok) throw new Error(result.error)
+        setPodcastStatus('success')
+        setPodcastMessage(result.state === 'reserved' ? 'Podcast-Produktion gestartet'
+          : result.state === 'disabled' ? 'Sprachausgabe deaktiviert' : 'Keine neue Aufnahme nötig')
+      } catch (err) {
+        console.error('[Podcast] Production could not start', err)
+        setPodcastStatus('error')
+        setPodcastMessage('Podcast-Auftrag fehlgeschlagen')
+      }
     }
 
     // Re-index thumbnails on EVERY save to match current article order

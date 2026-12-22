@@ -227,6 +227,7 @@ export const DEFAULT_MOMENT_STYLE = { label: 'Moment', color: 'bg-gray-500/20 te
 
 /** Was die Route über Tagesregie und Texturdurchgang meldet (2026-11-14). */
 export interface ScriptRunInfo {
+  editorial?: { words: number; seconds: number; issues: string[]; scenes: { name: string; seconds: number; words: number }[] }
   regie?: { picks: Record<string, string[]>; directed: boolean }
   texture?: { applied: boolean; problems: string[] }
 }
@@ -239,7 +240,7 @@ export async function readScriptResponse(res: Response): Promise<{ script: strin
     const auszug = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)
     throw new Error(data.error ?? `HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}: ${auszug || 'leere Antwort'}`)
   }
-  return { script: data.script, regie: data.regie, texture: data.texture }
+  return { script: data.script, editorial: data.editorial, regie: data.regie, texture: data.texture }
 }
 
 /** Eine Zeile für die Admin-Anzeige: welche Regie heute galt und ob die Textur übernommen wurde. */

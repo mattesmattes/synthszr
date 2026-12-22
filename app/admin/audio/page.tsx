@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Volume2, Mic, CheckCircle, Loader2, Save, Play, AlertTriangle, Info, Pause, Sparkles, Clock, FileText, Headphones, Users, History, Radio, FlaskConical } from 'lucide-react'
 import { StereoPodcastPlayer } from '@/components/stereo-podcast-player'
+import { episodeWords } from '@/lib/tts/script-parser'
 import type { SegmentMetadata } from '@/lib/audio/stereo-mixer'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -102,7 +103,7 @@ function AudioPage() {
   }, [searchParams, router])
 
   // Podcast-specific state
-  const [podcastDuration, setPodcastDuration] = useState(30)
+  const [podcastDuration, setPodcastDuration] = useState(15)
   const [podcastScript, setPodcastScript] = useState(EXAMPLE_PODCAST_SCRIPT)
   const [podcastGenerating, setPodcastGenerating] = useState(false)
   const [podcastAudioUrl, setPodcastAudioUrl] = useState<string | null>(null)
@@ -222,7 +223,7 @@ function AudioPage() {
   const [podcastTotalLines, setPodcastTotalLines] = useState(0)
 
   // Estimated word count
-  const estimatedWordCount = Math.round(podcastDuration * 150)
+  const estimatedWordCount = episodeWords(podcastDuration)
 
   // Script line count
   const scriptLineCount = podcastScript.split('\n').filter(line =>
@@ -951,6 +952,13 @@ function AudioPage() {
                 <p className="text-xs text-muted-foreground">
                   Format: <code className="bg-muted px-1 rounded">HOST:</code> oder <code className="bg-muted px-1 rounded">GUEST:</code> gefolgt von Voice-Directions wie <code className="bg-muted px-1 rounded">[indignant, emphatic, fast]</code>.
                 </p>
+                {scriptGenerated && !scriptModified && scriptRunInfo?.editorial && (
+                  <details className="text-sm" open={!!scriptRunInfo.editorial.issues.length}>
+                    <summary>Gesamtlektüre · {scriptRunInfo.editorial.words} Wörter · ca. {Math.floor(scriptRunInfo.editorial.seconds / 60)}:{String(scriptRunInfo.editorial.seconds % 60).padStart(2, '0')} min</summary>
+                    {scriptRunInfo.editorial.issues.map((issue, i) => <p className="text-destructive" key={i}>{issue}</p>)}
+                    {scriptRunInfo.editorial.scenes.map((scene, i) => <p key={i}>{scene.name} · {scene.seconds} s · {scene.words} Wörter</p>)}
+                  </details>
+                )}
                 {scriptGenerated && describeRun(scriptRunInfo) && (
                   <p className="text-xs text-muted-foreground">{describeRun(scriptRunInfo)}</p>
                 )}

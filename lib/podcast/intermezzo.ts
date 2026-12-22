@@ -42,6 +42,16 @@ export async function ensureIntermezzoMarker(
 ): Promise<string> {
   if (!script.trim()) return script
 
+  // Preserve a correctly placed bridge. Removing just its marker would
+  // leave the original dialogue in place and generate a second scene.
+  const bridges = [...script.matchAll(/^\s*\[INTERMEZZO\]\s*$/gim)]
+  if (bridges.length === 1) {
+    const following = script.slice(bridges[0].index! + bridges[0][0].length)
+    const next = following.match(/^\s*\[ARTICLE\s+(\d+)\]\s*$/im)
+    if (next && (next[1] === '5' || !/\[ARTICLE\s+5\]/i.test(script)) &&
+      /^(?:HOST|GUEST)\b/im.test(following.slice(0, next.index))) return script
+  }
+
   // Strip any [INTERMEZZO] line the model placed on its own — its
   // judgement is not trustworthy, we'll re-anchor deterministically.
   const cleaned = script.replace(/^\[\s*INTERMEZZO\s*\]\s*\n?/gim, '')
@@ -194,14 +204,14 @@ export function buildReflectionPrompt(
 
 LANGUAGE — CRITICAL: Write every spoken word of the dialog in ${lang}. The rest of this podcast is in ${lang} and the intermezzo MUST match it exactly — never switch languages mid-episode. Mirror the language of the CONTEXT lines below (they are in ${lang}). The ONLY English elements allowed are the speech-direction tags inside square brackets (e.g. [reflective, slower delivery]); every actual word HOST and GUEST say is ${lang}.
 
-CONTENT: HOST and GUEST talk about themselves — their role as AI voices, the meta-layer of the conversation, a human studio moment, or a brief reflection on what they just discussed. The transition should grow organically out of the last block (do NOT abruptly change topic) and taper gently toward the next topic.
+CONTENT: Use a concrete detail from the preceding story to force a personal choice in the next. Ask a question that can actually be answered there. Save every farewell and the request to share for the very end.
 
-LENGTH: 6-10 lines, alternating HOST and GUEST. Quieter than the rest of the episode, but still the same two voices: HOST is dry, direct and teasing, never gushing; GUEST turns earnest for a sentence and then undercuts it with a joke. Affection shows as teasing, no pining, no poetry. One open question, one honest observation, one concrete moment.
+LENGTH: 4–6 alternating turns, 25–35 seconds, about 60–75 spoken words. Keep HOST dry and direct. Give GUEST space for an honest observation or a consequential joke.
 
 FORMAT (mandatory):
-- Each line starts with "HOST:" or "GUEST:" followed by an emotion tag in square brackets, then the spoken text in ${lang}.
+- Start each line with "HOST:" or "GUEST:". Use a short emotional direction only when the sound changes.
 - The bracketed direction tag stays English; the spoken text is ${lang}. Example shape (write yours in ${lang}): HOST: [reflective, slower delivery] <one reflective sentence in ${lang}>
-- Directions like [short pause], [beat], [paper rustle], [sip] are allowed as their own line.
+- Write complete spoken lines. Avoid standalone cues and leading sound or pause tags.
 - No markdown, no preamble, no explanation. ONLY the dialog lines.
 
 CONTEXT FROM THE PREVIOUS BLOCK (build on this — same language as your output):

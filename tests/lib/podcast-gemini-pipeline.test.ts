@@ -18,7 +18,7 @@ import { pcm16ToWav } from '@/lib/audio/wav'
 
 const PROCESS_ROUTE = readFileSync('app/api/podcast/jobs/process/route.ts', 'utf-8')
 const JOBS_ROUTE = readFileSync('app/api/podcast/jobs/route.ts', 'utf-8')
-const MIXER = readFileSync('lib/audio/crossfade.ts', 'utf-8')
+const MIXER = readFileSync('lib/audio/podcast-mix.ts', 'utf-8')
 const ADMIN_PAGE = readFileSync('app/admin/audio/page.tsx', 'utf-8')
 const SETTINGS_API = readFileSync('app/api/admin/tts-settings/route.ts', 'utf-8')
 
@@ -39,7 +39,7 @@ afterEach(() => {
 
 describe('renderLine', () => {
   it('OpenAI: MP3, Anweisung nur für gpt-4o-mini-tts als instructions', async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array(32768), { status: 200 }))
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(new Uint8Array(32000), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const hd = await renderLine({ provider: 'openai', model: 'tts-1-hd', voice: 'shimmer', text: '[dry, quick] Synthszr says no.' })
@@ -75,7 +75,7 @@ describe('Audio-Job und Mischer', () => {
   it('verzweigt nach Anbieter und nutzt die gemeinsame Umsetzung', () => {
     expect(PROCESS_ROUTE).toMatch(/job\.provider === 'gemini' \? 'gemini' : 'openai'/)
     expect(PROCESS_ROUTE).toMatch(/prepareLineForTTS\(/)
-    expect(PROCESS_ROUTE).toMatch(/renderLine\(/)
+    expect(PROCESS_ROUTE).toMatch(/renderVerifiedTake\(/)
     expect(PROCESS_ROUTE).toMatch(/seg\$\{globalIndex\.toString\(\)\.padStart\(3, '0'\)\}\.\$\{rendered\.format\}/)
     expect(PROCESS_ROUTE).toMatch(/contentType: rendered\.contentType/)
     expect(PROCESS_ROUTE).toMatch(/estimateAudioDurationSec\(seg\.buffer\)/)
@@ -91,8 +91,8 @@ describe('Audio-Job und Mischer', () => {
 
   it('dekodiert Segmente als WAV oder MP3', () => {
     expect(MIXER).not.toMatch(/decodeMP3\((segments\[0\]|segments\[i\]|seg)\.buffer\)/)
-    expect(MIXER.match(/decodeAudio\((segments\[0\]|segments\[i\]|seg)\.buffer\)/g)).toHaveLength(3)
-    expect(MIXER).toMatch(/estimateAudioDurationSec\(segments\[i\]\.buffer\)/)
+    expect(MIXER).toContain('await decodeAudio(s.buffer)')
+    expect(MIXER).toContain('speechBounds(pcm, rate)')
   })
 
   it('prüft Gemini-Modell und -Stimmen beim Anlegen des Jobs', () => {

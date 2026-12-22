@@ -201,13 +201,6 @@ export function validateTexture(original: string, revised: string, lang: Texture
     if (lostNames.length) problems.push(`Namen fehlen: ${lostNames.slice(0, 4).join(', ')}`)
   }
 
-  // Die langen Riffs sind das Markenzeichen der GUEST-Stimme. Im
-  // Fünf-Folgen-Test (2026-11-14) teilte der Durchgang sie mit eingestreuten
-  // Rückmeldungen in Hälften: drei Zeilen über 120 Wörter wurden zu null.
-  const lineWords = (body: string) => body.split('\n').filter((l) => /^(HOST|GUEST)\b/i.test(l.trim())).map((l) => wordCount(spokenText(l)))
-  const riffsO = lineWords(original).filter((n) => n > 100).length
-  const riffsR = lineWords(revised).filter((n) => n >= 85).length
-  if (riffsR < riffsO) problems.push(`lange Riffs geteilt (${riffsO} Zeilen über 100 Wörter, danach ${riffsR} über 85)`)
 
   const wo = wordCount(spokenText(original)), wr = wordCount(spokenText(revised))
   if (wo > 0 && (wr < wo * 0.88 || wr > wo * 1.12)) problems.push(`Länge ${wr} statt ${wo} Wörter (±12 % erlaubt)`)
@@ -243,13 +236,13 @@ KEEP EXACTLY (any change here makes your edit unusable):
 - The protected lines listed below, verbatim.${opts.devices?.length ? `\n- Today's deliberate devices (listed under TODAY'S DEVICES) and every line that carries them. A nickname or running gag that recurs on purpose is one of them, not worn wording; keep it every time it appears.` : ''}
 - The format: every spoken line is \`HOST: text\` or \`GUEST: text\`, optionally with \` (overlapping)\` right after the speaker and optionally one voice direction in brackets at the very start of the text, in English; inside a line only the sound cues ${CUE_LIST}.
 - The total length, within ten percent.
-- Every line of more than 100 words stays one unbroken line: the long riffs are the point. You may edit words inside it, never split it.
+- Protect the reasoning. After 20–25 seconds of uninterrupted speech a genuine challenge can change its direction.
 - Extended relationship exchanges and callbacks to previous episodes between Emma and Synthesizer: never shorten, flatten, or cut them down to one-liners.
 
 DO:
 1. Thin out the punchlines: at most one crafted punchline or wordplay per story, not counting today's devices; turn the rest into plain talk or a pivot, or simply let the exchange stop. Most turns end plainly: where a turn closes on a neat antithesis or aphorism, flatten or cut that last sentence, except once per story.
 2. Replace worn wording: the phrases and lines listed under WORN OUT, and any phrase, hand-off, transition or joke shape that appears more than twice in this script (today's devices excepted).
-3. Insert three to six short reactions (one to three words, no joke) inside explanations of 40 to 100 words: split such a line into two lines of the same speaker and put the other speaker's reaction in between, mid-thought. Most of them are Emma's, inside his explanations, and plain ("yeah", "right"); Synthesizer's are emphatic agreement or a two-word push, never passive assent ("mm-hm", "got it", "noted").
+3. Use a specific objection or example when it changes the answer. Avoid inserting filler reactions to split up explanations.
 4. Give most lines over 50 words one spoken mark: a restart, a self-correction, an aside, or a filler ("I mean,", "you know,", "look,", "like"); no filler more than five times in the script, never inside a number or a name. Never leave three balanced, finished sentences in a row.
 5. Language today: ${opts.coarseness}
 6. Voice directions are written for OpenAI gpt-realtime-2.1-mini: two to five English words on how the line sounds (feeling, pace, volume), only on lines where the sound changes. Never add one to a line without a direction. Replace gestures and conversation moves ("leaning in", "cutting in", "building", "rolling") with how the line sounds, shorten any direction of five or more qualities, and vary directions that repeat more than three times.

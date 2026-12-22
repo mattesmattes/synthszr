@@ -11,13 +11,16 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
+import { verifyCronAuth } from '@/lib/security/cron-auth'
+import { AUTO_PRODUCTION, needsRecording } from '@/lib/podcast/automatic-production'
 import { put } from '@vercel/blob'
 import { parseScriptText, type SegmentMetadata } from '@/lib/tts/script-parser'
 import { concatenateWithCrossfade, mixingSettingsToCrossfadeOptions, type AudioSegment } from '@/lib/audio/crossfade'
-import { estimateAudioDurationSec } from '@/lib/audio/wav'
+import { estimateAudioDurationSec, masterDurationSeconds } from '@/lib/audio/wav'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import { isSpeakable, prepareLineForTTS, type TTSProviderId } from '@/lib/tts/line-delivery'
-import { defaultModelFor, renderLine } from '@/lib/tts/render-line'
+import { defaultModelFor } from '@/lib/tts/render-line'
+import { renderVerifiedTake } from '@/lib/tts/verified-take'
 import { fallbackRealtimeVoice, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { MIN_AUDIO_BYTES } from '@/lib/tts/retry'
 import { getPersonalityState, advanceState } from '@/lib/podcast/personality'
@@ -39,8 +42,17 @@ export async function POST(request: NextRequest) {
   if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
 
   const body = await request.json().catch(() => ({}))
-  const requestedJobId = body.jobId as string | undefined
+  return processJob(body.jobId, false)
+}
 
+// Only the scheduler may start an unattended job. Never pick up a Studio
+// preview or an old manual job in the background.
+export async function GET(request: NextRequest) {
+  if (!verifyCronAuth(request).authorized) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
+  return processJob(undefined, true)
+}
+
+async function processJob(requestedJobId: string | undefined, automatic: boolean) {
   const supabase = createAdminClient()
 
   // Get job to process
@@ -50,7 +62,7 @@ export async function POST(request: NextRequest) {
       .from('podcast_jobs')
       .select('*')
       .eq('id', requestedJobId)
-      .in('status', ['pending', 'processing'])
+      .eq('status', 'pending')
       .single()
 
     if (error || !data) {
@@ -59,15 +71,11 @@ export async function POST(request: NextRequest) {
     job = data
   } else {
     // Get oldest pending job
-    const { data, error } = await supabase
-      .from('podcast_jobs')
-      .select('*')
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .limit(1)
-      .single()
-
-    if (error || !data) {
+    const query = supabase.from('podcast_jobs').select('*').eq('status', 'pending')
+    if (automatic) query.eq('created_by', AUTO_PRODUCTION)
+    const { data, error } = await query.order('created_at', { ascending: true }).limit(1).maybeSingle()
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (!data) {
       return NextResponse.json({ message: 'No pending jobs' })
     }
     job = data
@@ -75,17 +83,23 @@ export async function POST(request: NextRequest) {
 
   console.log(`[Podcast Jobs] Processing job ${job.id}`)
 
-  // Mark as processing
-  await supabase
+  // Competing ticks may see the same pending job. Only one can claim it.
+  const { data: claimed, error: claimError } = await supabase
     .from('podcast_jobs')
     .update({
       status: 'processing',
       started_at: new Date().toISOString(),
-      attempts: job.attempts + 1,
+      attempts: (job.attempts ?? 0) + 1,
     })
-    .eq('id', job.id)
+    .eq('id', job.id).eq('status', 'pending').select('id').maybeSingle()
+  if (claimError) return NextResponse.json({ error: claimError.message }, { status: 500 })
+  if (!claimed) return NextResponse.json({ message: 'Job already claimed' })
 
   try {
+    const unattended = job.created_by === AUTO_PRODUCTION
+    if (unattended && (!job.post_id || !await needsRecording(supabase, job.post_id))) {
+      throw new Error('Beitrag nicht mehr veröffentlicht oder schon vertont')
+    }
     // Parse script
     const lines = parseScriptText(job.script)
 
@@ -112,7 +126,7 @@ export async function POST(request: NextRequest) {
 
     // Generate TTS + upload each segment immediately (don't accumulate in memory)
     const segmentUrls: string[] = new Array(lines.length).fill('')
-    const segmentBuffers: Array<{ buffer: Buffer; speaker: 'HOST' | 'GUEST'; text: string }> = []
+    const segmentBuffers: Array<AudioSegment & Pick<SegmentMetadata, 'spokenText' | 'quality'>> = []
     let completedLines = 0
 
     for (let batchStart = 0; batchStart < lines.length; batchStart += batchSize) {
@@ -146,9 +160,9 @@ export async function POST(request: NextRequest) {
             ? fallbackRealtimeVoice(voiceId, line.speaker === 'HOST' ? 'host' : 'guest')
             : voiceId
 
-        const rendered = await renderLine(
+        const rendered = await renderVerifiedTake(
           { provider, model: ttsModel, voice: effectiveVoiceId, text: line.text, speaker: line.speaker as 'HOST' | 'GUEST' },
-          delivery,
+          delivery, globalIndex, job.source_locale || 'en',
         )
         const buffer = rendered.buffer
 
@@ -174,6 +188,8 @@ export async function POST(request: NextRequest) {
           speaker: line.speaker as 'HOST' | 'GUEST',
           text: line.text,
           url: blob.url,
+          spokenText: rendered.spokenText,
+          quality: rendered.quality,
         }
       })
 
@@ -187,6 +203,8 @@ export async function POST(request: NextRequest) {
           buffer: result.buffer,
           speaker: result.speaker,
           text: result.text,
+          quality: result.quality,
+          spokenText: result.spokenText,
         }
       }
 
@@ -248,6 +266,7 @@ export async function POST(request: NextRequest) {
         overlapping: lines[i]?.overlapping,
         articleIndex: lines[i]?.articleIndex,
         intermezzoBefore: lines[i]?.intermezzoBefore,
+        pauseBeforeMs: lines[i]?.pauseBeforeMs,
       })
 
       const segmentDuration = estimateAudioDurationSec(seg.buffer)
@@ -255,6 +274,11 @@ export async function POST(request: NextRequest) {
         index: i,
         speaker: seg.speaker,
         text: seg.text,
+        spokenText: seg.spokenText,
+        quality: seg.quality,
+        overlapping: lines[i]?.overlapping,
+        pauseBeforeMs: lines[i]?.pauseBeforeMs,
+        intermezzoBefore: lines[i]?.intermezzoBefore,
         startTime: cumulativeTime,
         durationEstimate: segmentDuration,
         articleIndex: lines[i]?.articleIndex,
@@ -310,58 +334,48 @@ export async function POST(request: NextRequest) {
         .eq('id', job.id)
     }
 
+    crossfadeOptions.onTiming = (index, startTime, durationEstimate) => {
+      Object.assign(segmentMetadata[index], { startTime, durationEstimate })
+    }
     const combinedBuffer = await concatenateWithCrossfade(segments, crossfadeOptions)
+    const totalDuration = Math.round(masterDurationSeconds(combinedBuffer))
+    if (unattended && (!job.post_id || !await needsRecording(supabase, job.post_id))) {
+      throw new Error('Beitrag während der Aufnahme zurückgezogen oder bereits vertont')
+    }
     const combinedFileName = `podcasts/${safeTitle}-${timestamp}.mp3`
     const combinedBlob = await put(combinedFileName, combinedBuffer, {
       access: 'public',
       contentType: 'audio/mpeg',
     })
 
-    // Calculate total duration
-    const totalDuration = Math.round(combinedBuffer.length / (128 * 1024 / 8))
-
-    console.log(`[Podcast Jobs] Job ${job.id} completed: ${segmentUrls.length} segments, ${totalDuration}s`)
+    // A single upsert links all locales or none. Never report successful
+    // publication (or advance memory) after a failed write.
+    if (job.post_id) {
+      const rows = ['de', 'en', 'cs', 'nds'].map(locale => ({
+        post_id: job.post_id, locale, status: 'completed', audio_url: combinedBlob.url,
+        duration_seconds: totalDuration, script_content: job.script,
+      }))
+      const { error } = await supabase.from('post_podcasts').upsert(rows, { onConflict: 'post_id,locale' })
+      if (error) throw new Error('Podcast-Verknüpfung fehlgeschlagen: ' + error.message)
+    }
 
     // Mark as completed
-    await supabase
+    const { error: completionError } = await supabase
       .from('podcast_jobs')
       .update({
         status: 'completed',
         progress: 100,
         audio_url: combinedBlob.url,
-        segment_urls: segmentUrls,
+        segment_urls: segmentUrls.filter(Boolean),
         segment_metadata: segmentMetadata,
         duration_seconds: totalDuration,
         completed_at: new Date().toISOString(),
       })
       .eq('id', job.id)
 
-    // Auto-link to post_podcasts for ALL locales if this job has a post_id
-    // This ensures the podcast is immediately available in the frontend for de, en, cs, nds
-    if (job.post_id) {
-      const SUPPORTED_LOCALES = ['de', 'en', 'cs', 'nds']
+    if (completionError) throw new Error('Audio job completion failed: ' + completionError.message)
 
-      console.log(`[Podcast Jobs] Linking job ${job.id} to post ${job.post_id} for all locales`)
-
-      for (const locale of SUPPORTED_LOCALES) {
-        const { error: upsertError } = await supabase
-          .from('post_podcasts')
-          .upsert({
-            post_id: job.post_id,
-            locale,
-            status: 'completed',
-            audio_url: combinedBlob.url,
-            duration_seconds: totalDuration,
-            script_content: job.script,
-          }, { onConflict: 'post_id,locale' })
-
-        if (upsertError) {
-          console.error(`[Podcast Jobs] Failed to link locale ${locale}:`, upsertError)
-        }
-      }
-
-      console.log(`[Podcast Jobs] Linked to post_podcasts for locales: ${SUPPORTED_LOCALES.join(', ')}`)
-    }
+    console.log(`[Podcast Jobs] Job ${job.id} completed: ${segments.length} segments, ${totalDuration}s`)
 
     // Persönlichkeit, Episoden-Gedächtnis und Erweckungs-Slot nur für echte
     // Folgen (mit Post). Ein Testlauf ohne Post (Stimmenvergleich, Beispiel-
@@ -392,11 +406,11 @@ export async function POST(request: NextRequest) {
       // + upsert finish instead of killing a fire-and-forget promise on return.
       const jobId = job.id
       const postId = job.post_id
-      const script = job.script
+      const script = segmentMetadata.map(s => s.speaker + ': ' + s.spokenText).join('\n')
       const recordedAt = new Date().toISOString()
       after(async () => {
         try {
-          await extractEpisodeMemory({
+          const saved = await extractEpisodeMemory({
             jobId,
             postId,
             episodeNumber: nextEpisodeNumber,
@@ -404,8 +418,11 @@ export async function POST(request: NextRequest) {
             script,
             recordedAt,
           })
+          if (!saved) throw new Error('Memory was not persisted for ' + jobId)
         } catch (memErr) {
           console.warn('[Podcast Jobs] Memory extraction failed (non-fatal):', memErr)
+          await supabase.from('podcast_jobs').update({ error_message: 'Audio fertig, Memory konnte nicht gespeichert werden.' }).eq('id', jobId)
+          return
         }
 
         // Burn one memory-awakening announcement slot. The next script-gen

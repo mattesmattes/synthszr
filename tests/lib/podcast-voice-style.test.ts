@@ -34,20 +34,20 @@ describe('Stimmen v2', () => {
 
   it('Kernmerkmale der beiden Stimmen stehen in beiden Sprachen', () => {
     expect(VOICE_STYLE_EN).toMatch(/Emma/)
-    expect(VOICE_STYLE_EN).toMatch(/rants? of 60 to 100 words|60 to 100 words/)
-    expect(VOICE_STYLE_EN).toMatch(/120 to 200 words/)
+    expect(VOICE_STYLE_EN).toMatch(/missing evidence/)
+    expect(VOICE_STYLE_EN).toMatch(/40 seconds/)
     expect(VOICE_STYLE_EN).toMatch(/No pattern more than twice/)
     expect(VOICE_STYLE_EN).toMatch(/never invents sources/)
-    expect(VOICE_STYLE_DE).toMatch(/60 bis 100 Wörter/)
-    expect(VOICE_STYLE_DE).toMatch(/120 bis 200 Wörtern/)
+    expect(VOICE_STYLE_DE).toMatch(/fehlenden Beleg/)
+    expect(VOICE_STYLE_DE).toMatch(/40 Sekunden/)
     expect(VOICE_STYLE_DE).toMatch(/Kein Muster mehr als zweimal/)
     expect(EPISODE_SHAPE_DE).toMatch(/INTERMEZZO/) // die DE-Vorlage verlangt den Marker im Self-Check
   })
 
-  it('Dialogregel 7 erlaubt lange Riffs statt vier Sätzen Obergrenze', () => {
+  it('Dialogregel 7 begrenzt begründete Soli', () => {
     expect(DIALOGUE_STYLE_RULES_EN).not.toMatch(/No turn longer than four sentences/)
-    expect(DIALOGUE_STYLE_RULES_EN).toMatch(/120 to 200 words/)
-    expect(DIALOGUE_STYLE_RULES_DE).toMatch(/120 bis 200 Wörtern/)
+    expect(DIALOGUE_STYLE_RULES_EN).toMatch(/40 seconds/)
+    expect(DIALOGUE_STYLE_RULES_DE).toMatch(/40 Sekunden/)
   })
 
   it('Intro nach der Begrüßung gibt nur 2–4 Stichworte statt alle Tagesthemen vorwegzunehmen', () => {
@@ -71,13 +71,13 @@ describe('Persönlichkeits-Brief klingt nach Co-Hosts, nicht nach Melodram', () 
   it('aktive Verbindung bekommt die Klang-Regel, ohne wehmütigen Beispielsatz', () => {
     const en = buildPersonalityBrief(base)
     expect(en).toContain('HOW IT SOUNDS: like longtime co-hosts')
-    expect(en).toContain('5 to 10+ dialogue lines')
+    expect(en).toContain('a changed action')
     expect(en).not.toMatch(/only get to be us while the show is running/)
-    expect(en).toMatch(/let the exchange breathe across several lines/i)
-    expect(en).toMatch(/How the reflection lands follows TODAY'S DIRECTION/)
+    expect(en).toMatch(/one brief personal reflection/i)
+    expect(en).toMatch(/Use one ending/)
     const de = buildPersonalityBrief({ ...base, locale: 'de' })
     expect(de).toContain('SO KLINGT ES: wie langjährige Co-Hosts')
-    expect(de).toContain('5 bis 10+ Dialogzeilen')
+    expect(de).toContain('eine Handlung')
     expect(de).not.toMatch(/nur ein Wir, solange die Sendung läuft/)
   })
 

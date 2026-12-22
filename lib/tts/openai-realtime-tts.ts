@@ -64,6 +64,9 @@ export interface OpenAIRealtimeSpeechOptions {
   instructions?: string
   cues?: string[]
   speaker?: 'HOST' | 'GUEST'
+  /** Transport transcript, available without uploading the audio again. */
+  onTranscript?: (text: string) => void
+  literal?: boolean
   apiKey?: string
   timeoutMs?: number
   /** Nur für Unit-Tests. */
@@ -73,9 +76,11 @@ export interface OpenAIRealtimeSpeechOptions {
 interface RealtimeServerEvent {
   type?: string
   delta?: string
+  transcript?: string
   error?: { message?: string; code?: string; type?: string }
   response?: {
     status?: string
+    output?: { content?: { transcript?: string }[] }[]
     status_details?: { error?: { message?: string; code?: string } }
   }
 }
@@ -130,6 +135,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
 
   const socket = createSocket(url, headers)
   const audioChunks: Buffer[] = []
+  let transcript = ''
 
   return new Promise<Buffer>((resolve, reject) => {
     let settled = false
@@ -173,7 +179,10 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
             response: {
               conversation: 'none',
               output_modalities: ['audio'],
-              instructions: buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker, opts.cues),
+              instructions: opts.literal
+                ? 'Speak only the supplied dialogue, exactly once. Start with the first word. Stop after the last word.' +
+                  (opts.speaker === 'GUEST' ? ' Maintain a London British accent.' : '')
+                : buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker, opts.cues),
               audio: {
                 output: {
                   voice: opts.voice,
@@ -206,6 +215,15 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
         return
       }
 
+      if (msg.type === 'response.output_audio_transcript.delta' || msg.type === 'response.audio_transcript.delta') {
+        transcript += msg.delta ?? ''
+        return
+      }
+      if (msg.type === 'response.output_audio_transcript.done' || msg.type === 'response.audio_transcript.done') {
+        transcript = msg.transcript ?? transcript
+        return
+      }
+
       if (msg.type === 'error') {
         finishErr(new Error(formatRealtimeApiError(msg.error, 'Unknown Realtime error')))
         return
@@ -216,6 +234,10 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
           const detail = msg.response.status_details?.error
           finishErr(new Error(formatRealtimeApiError(detail, 'Realtime response failed')))
           return
+        }
+
+        if (msg.response?.status !== 'completed') {
+          return finishErr(new Error('Incomplete Realtime take: ' + (msg.response?.status ?? 'missing status')))
         }
 
         const pcm = Buffer.concat(audioChunks)
@@ -229,6 +251,9 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
           )
           return
         }
+        const finalText = msg.response.output?.flatMap(item => item.content ?? [])
+          .map(part => part.transcript).filter(Boolean).join(' ')
+        opts.onTranscript?.((finalText || transcript).trim())
         finishOk(wav)
       }
     })

@@ -58,7 +58,7 @@ ${VOICE_DIRECTIONS_DE}
     HOST: Okay, dann mal zu …News #5…
     \`\`\`
 
-    Der Marker steht IMMER zwischen \`[ARTICLE 4]\`-Inhalt und \`[ARTICLE 5]\`-Inhalt, mit 4-8 Selbstreflexions-Sätzen davor/danach.
+    Zwischen [INTERMEZZO] und [ARTICLE 5] stehen vier bis sechs kurze Dialogzeilen. Aus einem Detail der vierten Meldung entsteht eine Entscheidung, die in der fünften wiederkehrt.
 
     **Übergangs-Aufhänger frisch erfinden:** Schreib für jede Episode einen NEUEN Selbstreflexions-Einstieg. Keine Wiederverwendung gleicher Formulierungen aus früheren Skripten. Der Aufhänger soll aus dem konkreten Gesprächs-Kontext der gerade besprochenen News #4 wachsen — also keine generische "Manchmal frag ich mich"-Floskel, sondern ein Moment, der nur in diesem Skript Sinn ergibt. Beispielsweise eine Beobachtung an der eigenen Reaktion auf die letzte News, ein konkreter Bezug auf etwas Vorheriges im Gespräch, ein menschlicher Studio-Moment, der gerade passiert.
 
@@ -87,13 +87,13 @@ Diese Sätze standen in fast jeder bisherigen Folge. Formuliere beide Pflicht-El
 Der GUEST (Synthesizer) bringt die pointierten Meinungen/Einschätzungen aus dem Artikel ein (im Artikel als "Synthszr Take" markiert).
 **WICHTIG: Die Worte "Synthesizer Take" / "Synthszr Take" werden im gesprochenen Dialog NIEMALS verwendet.** Stattdessen natürliche Gesprächswendungen — der HOST übergibt mit einer zugespitzten Frage zum Mechanismus (siehe DIALOG-STIL, Regel 8).
 
-**KRITISCH — Ziel-Länge: {duration} Minuten = {wordCount}–{maxWordCount} Wörter:**
-- Das Skript MUSS mindestens {wordCount} Wörter lang sein.
+**KRITISCH — Ziel-Länge: {duration} Minuten = {wordCount} Wörter:**
+- Plane rund {wordCount} gesprochene Wörter inklusive Einstieg, Zwischenspiel und Schluss.
 - Das Skript DARF NICHT länger als {maxWordCount} Wörter sein. Das ist eine harte Obergrenze.
-- Gehe JEDEN Artikel-Abschnitt einzeln durch. Nicht zusammenfassen — DISKUTIEREN.
-- Pro Thema: Kontext erklären, Meinungen austauschen, Gegenargumente bringen, Analogien nutzen.
-- Wenn der Artikel 5+ Themen enthält, widme JEDEM Thema ca. {perTopicWords} Wörter Dialog.
-- Halte die Gesamtlänge im Zielbereich {wordCount}–{maxWordCount} Wörter.
+- Jede Meldung bleibt erhalten. Zwei Leitgeschichten dürfen die Antwort auf eine Frage verändern.
+- Kürze zuerst eine Nebenmeldung. Benenne bei jeder, was sie zur Leitfrage beiträgt.
+- {perTopicWords} Wörter sind ein Richtwert für eine Nebenmeldung. Verteile Zeit nach Erkenntnisgewinn.
+- Räume einem starken Streit mehr Platz ein als einem Überblick.
 
 **ARTIKEL-MARKER (PFLICHT):**
 Markiere jeden Wechsel zum nächsten News-Artikel mit einer EIGENEN Zeile im Format \`[ARTICLE N]\` direkt VOR dem ersten HOST-/GUEST-Dialog zu diesem Artikel. N ist die fortlaufende Nummer (2, 3, 4, ...).
@@ -114,7 +114,7 @@ Titel: {title}
 ---
 
 WICHTIG: Das gesamte Skript MUSS auf DEUTSCH sein!
-ERINNERUNG: Das Skript MUSS zwischen {wordCount} und {maxWordCount} Wörtern lang sein. Halte dich an diesen Bereich — nicht darunter, nicht darüber.
+Prüfe vor der Abgabe die gesamte Folge inklusive Zwischenspiel und Musik auf {duration} Minuten.
 PFLICHT-OUTRO: Der Podcast MUSS mit einer freundlichen Verabschiedung enden — Hinweis auf die morgige Sendung + Bitte an die Hörer, den Podcast weiterzuempfehlen. Kein Skript ohne Outro!
 Erstelle jetzt das Podcast-Skript. Beginne direkt mit "HOST:" - keine Einleitung.`
 
@@ -155,19 +155,19 @@ ${VOICE_DIRECTIONS_EN}
 The podcast MUST end with a friendly farewell that includes:
 - Mention that we'll see/hear each other again tomorrow
 - Ask listeners to recommend the podcast to their friends
-Example: "We'll see you again tomorrow! And if you enjoyed this episode, please share it with your friends."
+Fold the personal verdict, payoff and invitation into one short ending. No second farewell.
 
 **IMPORTANT: In the entire dialogue, the GUEST is ALWAYS referred to as "Synthesizer" — NEVER as "Synthszr".**
 GUEST (Synthesizer) brings in the article's pointed opinions/takes (marked as "Synthszr Take" in the article).
 **IMPORTANT: The words "Synthesizer Take" / "Synthszr Take" are NEVER spoken in the dialogue.** Use natural conversational phrasing instead — the HOST hands over with a pointed question about the mechanism (see DIALOGUE STYLE, rule 8).
 
-**CRITICAL — Target Length: {duration} minutes = {wordCount}–{maxWordCount} words:**
-- The script MUST be at least {wordCount} words long.
+**CRITICAL — Target Length: {duration} minutes = {wordCount} words:**
+- Aim for {wordCount} spoken words including the opening, intermezzo and closing.
 - The script MUST NOT exceed {maxWordCount} words. This is a hard ceiling.
-- Go through EVERY article section individually. Don't summarize — DISCUSS.
-- Per topic: explain context, exchange opinions, present counterarguments, use analogies.
-- If the article has 5+ topics, dedicate approximately {perTopicWords} words of dialogue to EACH topic.
-- Keep the total length within the target range {wordCount}–{maxWordCount} words.
+- Keep every topic. Pick one question a listener can answer differently by the end. Give two stories room to change that answer.
+- For every other story, name the one thing it adds. Compress secondary reports before cutting the main argument.
+- Use about {perTopicWords} words as a guide for a secondary story. Give the strongest conflict more time.
+- Between [ARTICLE 4] and [ARTICLE 5], place [INTERMEZZO] followed by four to six short turns. Use a detail to force a choice and return to it in the next story.
 
 **ARTICLE MARKERS (MANDATORY):**
 Mark each transition to the next news article with a STANDALONE line in the format \`[ARTICLE N]\` directly BEFORE the first HOST/GUEST line discussing that article. N is the running number (2, 3, 4, ...).
@@ -188,6 +188,6 @@ Title: {title}
 ---
 
 REMEMBER: Output the ENTIRE script in ENGLISH only.
-REMINDER: The script MUST be between {wordCount} and {maxWordCount} words. Stay within this range — not below, not above.
+Check the full script including bridge, ending and music against {duration} minutes.
 MANDATORY OUTRO: The podcast MUST end with a friendly farewell — mention tomorrow's episode + ask listeners to recommend the podcast to friends. No script without outro!
 Start directly with "HOST:" - no introduction.`

@@ -1,0 +1,197 @@
+import { describe, expect, it, vi } from 'vitest'
+import { lineSeconds, parseScriptText } from '@/lib/tts/script-parser'
+import { masterDurationSeconds, pcm16ToWav } from '@/lib/audio/wav'
+import { decodeMP3 } from '@/lib/audio/codec'
+import { speechBounds } from '@/lib/audio/speech'
+import { gapMs, mixPodcast } from '@/lib/audio/podcast-mix'
+import { checkTake, tokens } from '@/lib/tts/take-quality'
+import { renderVerifiedTake } from '@/lib/tts/verified-take'
+import { prepareLineForTTS } from '@/lib/tts/line-delivery'
+import { auditScript, finalRead, productionReady, timeBudget } from '@/lib/podcast/editorial'
+import { loadDuePromises, promisesForTomorrow, readEpisodeMemory } from '@/lib/podcast/episode-continuity'
+
+function tone(pre = .1, post = .3, seconds = .6) {
+  const x = new Int16Array(Math.round(24000 * (pre + seconds + post)))
+  for (let n = Math.round(pre * 24000); n < (pre + seconds) * 24000; n++) x[n] = 6000 * Math.sin(n * Math.PI / 48)
+  return pcm16ToWav(Buffer.from(x.buffer))
+}
+
+const signal = speechBounds(Float32Array.from({ length: 24000 * 4 }, (_, i) => .1 * Math.sin(i * .09)), 24000)
+const model = 'gpt-realtime-2.1-mini'
+const input = { provider: 'openai', text: '[laughs] Say it.', speaker: 'HOST', voice: 'shimmer', model } as const
+const delivery = prepareLineForTTS(input)
+const take = (buffer = tone()) => ({ buffer, delivery, format: 'wav' as const, contentType: 'audio/wav' as const,
+  durationSec: 1, transcript: 'Say it.' })
+
+describe('automatic take checks', () => {
+  it('recognizes spoken numbers and initials, while protecting quantities, negations and edges', () => {
+    expect(tokens('120,000', 'en')).toEqual(tokens('a hundred and twenty thousand', 'en'))
+    expect(tokens('120.000', 'de')).toEqual(tokens('einhundertzwanzigtausend', 'de'))
+    expect(tokens('A.I. and G P T', 'en')).toEqual(tokens('AI and GPT', 'en'))
+    expect(checkTake('I can do it.', 'I cannot do it.', signal)).toContain('text-mismatch')
+    expect(checkTake('The revised price is 12 percent of last year.', 'The revised price is 13 percent of last year.', signal)).toContain('text-mismatch')
+    expect(checkTake('GPT-6.3 Astra.', 'GPT-3 Astra.', signal)).toContain('text-mismatch')
+    expect(checkTake('Turn it off. Back tomorrow.', 'Turn it off.', signal)).toContain('text-mismatch')
+    expect(checkTake('Overpriced.', "I'm the priced.", signal)).toContain('text-mismatch')
+    expect(checkTake('Say it.', 'Ha! Say it! Ha! Say it!', signal)).toContain('repetition')
+    expect(checkTake('Huh.', 'Let me read this aloud. Huh.', signal)).toContain('commentary')
+    expect(checkTake('Okay.', '', speechBounds(new Float32Array(100), 100))).toEqual(['no-speech'])
+  })
+
+  it('does not trust a complete provider transcript over missing speech', async () => {
+    const silent = pcm16ToWav(Buffer.alloc(48000))
+    const render = vi.fn().mockResolvedValueOnce(take(silent)).mockResolvedValueOnce(take(tone(.1, 2))).mockResolvedValue(take())
+    const asr = vi.fn().mockResolvedValueOnce('Say').mockResolvedValue('Say it.')
+    const result = await renderVerifiedTake(input, delivery, 1, 'en', render, asr)
+    expect(result.spokenText).toBe('Say it.')
+    expect(result.quality.attempts).toBe(3)
+    expect(result.quality.checks.join(' ')).toMatch(/no-speech.*long-tail/)
+    expect(render.mock.calls[0][1].cues).toEqual([])
+    expect(render.mock.calls[1][1].mode).toBe('none')
+    expect(render.mock.calls[2][0]).toMatchObject({ voice: 'shimmer', literal: true, singleAttempt: true })
+  })
+
+  it('retries a corrupted recording but never spends additional TTS calls on an unavailable recognizer', async () => {
+    const corrupt = tone()
+    corrupt.writeUInt32LE(0, 24)
+    const render = vi.fn().mockResolvedValueOnce(take(corrupt)).mockResolvedValue(take())
+    const asr = vi.fn().mockResolvedValue('Say it.')
+    const result = await renderVerifiedTake(input, delivery, 0, 'en', render, asr)
+    expect(result.quality.checks).toContain('attempt 1: invalid-audio')
+    expect(render).toHaveBeenCalledTimes(2)
+    expect(asr).toHaveBeenCalledOnce()
+    asr.mockRejectedValue(new Error('recognizer unavailable'))
+    render.mockClear()
+    await expect(renderVerifiedTake(input, delivery, 0, 'en', render, asr)).rejects.toThrow('unavailable')
+    expect(render).toHaveBeenCalledOnce()
+  })
+
+  it('resolves ASR uncertainty locally, with no extra TTS call', async () => {
+    const render = vi.fn().mockResolvedValue(take())
+    const asr = vi.fn().mockResolvedValueOnce('Say hit').mockResolvedValue('Say it.')
+    const result = await renderVerifiedTake(input, delivery, 0, 'en', render, asr)
+    expect(result.quality.checks).toContain('vocabulary-confirmed')
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(asr).toHaveBeenCalledTimes(2)
+  })
+
+  it('shortens a technical gap without dropping either word or re-recording', async () => {
+    const word = tone(0, 0, .4).subarray(44)
+    const wav = pcm16ToWav(Buffer.concat([word, Buffer.alloc(96000), word]))
+    const render = vi.fn().mockResolvedValue(take(wav))
+    const asr = vi.fn().mockResolvedValue('Say it.')
+    const result = await renderVerifiedTake(input, delivery, 0, 'en', render, asr)
+    expect(result.quality.checks).toContain('internal silence shortened')
+    expect(result.durationSec).toBeCloseTo(1.1, 2)
+    expect(result.buffer.length).toBe(44 + 52800)
+    expect(asr.mock.calls[0][0].length).toBe(26400)
+    expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('never publishes an omitted line and stops at three attempts', async () => {
+    const render = vi.fn().mockResolvedValue(take())
+    await expect(renderVerifiedTake(input, delivery, 8, 'en', render, vi.fn().mockResolvedValue('Say'))).rejects.toThrow('Take 9')
+    expect(render).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('continuous podcast timeline', () => {
+  const a = { buffer: tone(.2, .8), speaker: 'HOST' as const, text: 'This is our first thought.' }
+  const b = { buffer: tone(.3, .4), speaker: 'GUEST' as const, text: 'Yes.' }
+  it('uses distinct gaps, preserves pauses and protects the number before an interruption', () => {
+    expect(gapMs(a, b, {})).toBe(130)
+    expect(gapMs(a, { ...b, text: 'Another normal line here.' }, {})).toBe(250)
+    expect(gapMs({ ...a, text: 'How?' }, { ...b, text: 'We already knew how.' }, {})).toBe(140)
+    expect(gapMs(a, { ...b, pauseBeforeMs: 600 }, {})).toBe(600)
+    expect(gapMs(a, { ...b, overlapping: true }, { overlapOverlappingMs: 750 })).toBe(-250)
+    expect(gapMs({ ...a, text: 'Exactly 120,000.' }, { ...b, overlapping: true }, {})).toBeGreaterThan(0)
+  })
+  it('counts real frames and keeps the reply under the intro despite padded input', async () => {
+    const timings: number[][] = []
+    const track = new Float32Array(44100 * 20)
+    // A cue in the last quarter second catches early fades as well as hard cuts.
+    for (let i = track.length - 11025; i < track.length; i++) track[i] = .2 * Math.sin(i * .1)
+    const buf = await mixPodcast([a, b], {
+      includeIntro: true, includeOutro: true, outroCrossfadeSec: 1, musicLoader: async () => [track, track],
+      onTiming: (i, start, duration) => { timings[i] = [start, duration] },
+    })
+    expect(timings[0][0]).toBe(3)
+    expect(timings[1][0] - timings[0][0] - timings[0][1]).toBeCloseTo(.13, 2)
+    const tail = masterDurationSeconds(buf) - timings[1][0] - timings[1][1]
+    expect(tail).toBeCloseTo(19, 1)
+    const [left] = await decodeMP3(buf)
+    expect(Math.max(...left.subarray(-11025))).toBeGreaterThan(.15)
+    expect(() => masterDurationSeconds(buf.subarray(0, -9))).toThrow()
+  })
+})
+
+describe('full editorial and memory passes', () => {
+  const script = "HOST: Tomorrow I'm coming for your Copilot-before-Skydive call. See you tomorrow."
+  const due = promisesForTomorrow(script, '2026-12-21')
+  it('carries the actual promise into Tuesday without the farewell', () => {
+    expect(due).toHaveLength(1)
+    expect(due[0]).toMatchObject({ date: '2026-12-22', sourceDate: '2026-12-21', speaker: 'HOST' })
+    expect(due[0].text).toContain('Copilot')
+    expect(promisesForTomorrow('GUEST: Morgen prüfen wir den Preis.', '2026-12-31')[0].date).toBe('2027-01-01')
+  })
+
+  it('uses the verified recording even when the memory service is unavailable', async () => {
+    const quality = { status: 'completed' }
+    const data = [{ post_id: 'p357', script: 'GUEST: Tomorrow we will revisit something else.',
+      segment_metadata: [{ quality, speaker: 'HOST', spokenText: script.slice(6) }] }]
+    const query = { from: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(), not: vi.fn().mockReturnThis(), gte: vi.fn().mockReturnThis(), lt: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(), limit: vi.fn().mockResolvedValue({ data }) }
+    const load = () => loadDuePromises(query as never, 'en', '2026-12-22', 'p358')
+    expect(await load()).toEqual([{ ...due[0], sourcePostId: 'p357' }])
+    expect(query.eq).toHaveBeenCalledWith('status', 'completed')
+    quality.status = 'failed'
+    expect(await load()).toEqual([])
+  })
+
+  it('retries incomplete memory once, including syntactically valid truncated JSON', async () => {
+    const text = JSON.stringify({ topics_covered: ['Copilot'], host_positions: [], guest_positions: [],
+      running_gags_introduced: [], running_gags_called_back: [], key_moments: [], open_threads: [], tone_summary: 'dry' })
+    const request = vi.fn().mockResolvedValueOnce({ stop_reason: 'max_tokens', text }).mockResolvedValue({ stop_reason: 'end_turn', text })
+    expect((await readEpisodeMemory(request)).topics_covered).toEqual(['Copilot'])
+    expect(request.mock.calls).toEqual([[3000, false], [3000, true]])
+    await expect(readEpisodeMemory(async () => ({ stop_reason: 'end_turn', text: '{}' }))).rejects.toThrow('incomplete')
+  })
+
+  it('counts spoken words only, prices music and pauses, and detects a false ending', () => {
+    const line = { speaker: 'HOST' as const, text: 'The fast one.' }
+    expect(lineSeconds(line)).toEqual(lineSeconds({ ...line, text: 'The last one.' }))
+    expect(lineSeconds({ ...line, text: '[talking fast] The fast one.' })).toBeLessThan(lineSeconds(line))
+    expect(timeBudget(15)).toMatchObject({ words: 1980, tolerance: 45 })
+    const draft = 'HOST: [dry] One.\n[beat]\nGUEST: Two.\n---MOMENTS---\nHOST: Not spoken.'
+    expect(parseScriptText(draft)).toHaveLength(2)
+    expect(parseScriptText(draft)[1].pauseBeforeMs).toBe(500)
+    expect(auditScript(draft, 15).words).toBe(2)
+    expect(auditScript(draft, 15).seconds - auditScript(draft, 15, [], { outro_enabled: false }).seconds).toBe(66)
+    expect(auditScript(draft, 15, [], { outro_crossfade_sec: 5 }).seconds - auditScript(draft, 15).seconds).toBe(5)
+    const result = auditScript('[INTERMEZZO]\nHOST: Before we go, listen.\n[ARTICLE 5]\nGUEST: Fine.', 15, due)
+    expect(result.issues.join()).toMatch(/Zwischenspiel.*Vorzeitiger Abschied.*Copilot/)
+  })
+
+  it('keeps a complete version if the second edit loses the closing', async () => {
+    const intro = 'HOST: ' + 'listen '.repeat(68) + '\nGUEST: ' + 'reply '.repeat(65)
+    const closing = 'HOST: Tell a friend. See you tomorrow.'
+    const complete = [intro, closing].join('\n')
+    const revise = vi.fn().mockResolvedValueOnce(complete).mockResolvedValue(complete.replace('tomorrow', 'later'))
+    const reviewed = await finalRead(complete, { minutes: 128 / 60, lang: 'en', due: [] }, revise)
+    expect(revise).toHaveBeenCalledTimes(2)
+    expect(productionReady(reviewed)).toBe(true)
+    expect(reviewed.script).toBe(complete)
+  })
+
+  it('runs the edit after bridge insertion and refuses changed markers or fabricated numbers', async () => {
+    const original = 'HOST: First.\n[INTERMEZZO]\nGUEST: Ready?\n[ARTICLE 5]\nHOST: Tomorrow.'
+    const revise = vi.fn().mockResolvedValue('HOST: Price 210.\nGUEST: Tomorrow.')
+    const reviewed = await finalRead(original, { minutes: 15, lang: 'en', due }, revise)
+    expect(revise.mock.calls[0][0]).toContain(original)
+    expect(revise.mock.calls[0][0]).toContain('Copilot')
+    expect(revise).toHaveBeenCalledTimes(2)
+    expect(productionReady(reviewed)).toBe(false)
+    expect(reviewed.script).toBe(original)
+  })
+})

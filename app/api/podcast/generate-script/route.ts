@@ -1,3 +1,6 @@
+import { editorialBrief, finalRead, productionReady, timeBudget } from '@/lib/podcast/editorial'
+import { parseScriptText } from '@/lib/tts/script-parser'
+import { dueBrief, loadDuePromises } from '@/lib/podcast/episode-continuity'
 /**
  * POST /api/podcast/generate-script
  * Generate a podcast script from blog post content using AI
@@ -22,14 +25,15 @@
 // Skript, Tagesregie und Texturdurchgang (2026-11-14) brauchen zusammen mehr als 5 Minuten.
 export const maxDuration = 800
 
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
+import { prepareProduction, reserveProduction } from '@/lib/podcast/automatic-production'
 import { pickOpener, pickCloser } from '@/lib/podcast/openers'
 import { getRecentEdges, recentEdgesSection } from '@/lib/podcast/recent-openings'
 import { loadModes } from '@/lib/podcast/mode-generator'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
-import { getPersonalityState, buildPersonalityBrief, stripMomentsSection } from '@/lib/podcast/personality'
+import { getPersonalityState, buildPersonalityBrief } from '@/lib/podcast/personality'
 import { isWeekWrapup, wrapupPromptSection } from '@/lib/podcast/wrapup-mode'
 import {
   retrieveMemory,
@@ -82,6 +86,7 @@ interface GenerateScriptRequest {
   durationMinutes?: number
   customPrompt?: string
   smalltalkTopic?: string
+  autoProduce?: boolean
 }
 
 export async function POST(request: NextRequest) {
@@ -91,6 +96,24 @@ export async function POST(request: NextRequest) {
 
   try {
     const body: GenerateScriptRequest = await request.json()
+    if (body.autoProduce === true && body.postId) {
+      const db = createAdminClient()
+      const state = await reserveProduction(db, body.postId, await getTTSSettings())
+      if (state === 'reserved') {
+        after(() => prepareProduction(db, body.postId, () =>
+          generateScript({ postId: body.postId, locale: 'en', durationMinutes: 15 })))
+      }
+      return NextResponse.json({ success: true, state }, { status: state === 'reserved' ? 202 : 200 })
+    }
+    return generateScript(body)
+  } catch (error) {
+    console.error('[Podcast] Request failed', error)
+    return NextResponse.json({ error: 'Podcast-Auftrag fehlgeschlagen' }, { status: 500 })
+  }
+}
+
+async function generateScript(body: GenerateScriptRequest) {
+  try {
 
     if (!body.postId) {
       return NextResponse.json({ error: 'postId is required' }, { status: 400 })
@@ -102,10 +125,9 @@ export async function POST(request: NextRequest) {
 
     // Get TTS settings for duration
     const settings = await getTTSSettings()
-    const durationMinutes = body.durationMinutes || settings.podcast_duration_minutes || 30
-    const wordCount = Math.round(durationMinutes * 150)
-    const maxWordCount = Math.round(wordCount * 1.25) // hard ceiling: 25% over target
-    const perTopicWords = Math.max(80, Math.round(wordCount / 7)) // proportional per-topic budget
+    const durationMinutes = body.durationMinutes || settings.podcast_duration_minutes || 15
+    const { words: wordCount, ceiling: maxWordCount } = timeBudget(durationMinutes)
+    const perTopicWords = Math.round(wordCount * .055)
     // tokens: proportional to target — podcast scripts with emotion tags,
     // stage directions, and formatting need ~3x tokens per word
     const maxTokens = Math.max(12000, Math.round(maxWordCount * 3.0))
@@ -299,7 +321,7 @@ export async function POST(request: NextRequest) {
     // together BEFORE calling runDirector so the director can plan an active
     // relationship beat that picks up prior shifts and open threads.
     const regieSupabase = createAdminClient()
-    const [regieHistory, recentScripts, personalityState, memoryResult, announceAwakening] = await Promise.all([
+    const [regieHistory, recentScripts, personalityState, memoryResult, announceAwakening, due] = await Promise.all([
       loadRegieHistory(regieSupabase, ttsLang),
       loadRecentScripts(regieSupabase, ttsLang === 'de' ? 'de' : 'en', 7, body.postId),
       getPersonalityState(ttsLang),
@@ -313,6 +335,7 @@ export async function POST(request: NextRequest) {
         return { recent: [], similar: [] }
       }),
       shouldAnnounceMemoryAwakening(ttsLang).catch(() => false),
+      loadDuePromises(regieSupabase, ttsLang, regieDate, body.postId),
     ])
 
     const regieCoords = sampleRegie(regieHistory, { date: regieDate, postId: body.postId })
@@ -322,6 +345,7 @@ export async function POST(request: NextRequest) {
       `Phase: ${personalityState.relationship_phase}, current mood: ${personalityState.current_mood}.`,
       storyArcDirectorContext,
       relationshipArc,
+      dueBrief(due, ttsLang),
     ].filter(Boolean).join('\n\n')
     const regieFill = await runDirector({
       title: postTitle,
@@ -367,7 +391,7 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Podcast Script] Target: ${wordCount} words, max_tokens: ${scriptRequestBudget(podcastModel, maxTokens).max_tokens}, model: ${podcastModel}`)
 
-    const systemPrompt = [personalityBrief, storyArcBrief, memoryBrief].filter(Boolean).join('\n\n')
+    const systemPrompt = [personalityBrief, storyArcBrief, memoryBrief, dueBrief(due, ttsLang), editorialBrief(durationMinutes, ttsLang, settings.mixing_settings)].filter(Boolean).join('\n\n')
 
     const callModel = async (model: string) => {
       const stream = anthropic.messages.stream({
@@ -445,7 +469,19 @@ export async function POST(request: NextRequest) {
     console.log(`[Podcast Script] Texturdurchgang: ${texture.applied ? 'übernommen' : `nicht übernommen (${texture.problems.join('; ')})`}`)
     const texturedScript = moments ? `${texture.script}\n\n${moments}` : texture.script
 
-    const scriptWithMarker = await ensureIntermezzoMarker(texturedScript, ttsLang)
+    const assembled = await ensureIntermezzoMarker(texturedScript, ttsLang)
+    const { script: scriptWithMarker, ...editorial } = await finalRead(assembled, { minutes: durationMinutes, lang: ttsLang, due, mix: settings.mixing_settings }, async content => {
+      const result = await anthropic.messages.stream({
+        model: usedModel, ...scriptRequestBudget(usedModel, maxTokens),
+        messages: [{ role: 'user', content }],
+      }).finalMessage()
+      if (result.stop_reason !== 'end_turn') throw new Error('Gesamtlektüre abgebrochen')
+      return extractScriptText(result)
+    })
+
+    if (!productionReady(editorial)) {
+      return NextResponse.json({ error: 'Skript nach zwei Durchgängen unvollständig. ' + editorial.issues.join(' · ') }, { status: 422 })
+    }
 
     // Regie für die Rotation der nächsten Folgen merken (auch bei reinen
     // Test-Skripten: dann hat die Rotation eben eine Folge weiter gedreht).
@@ -473,18 +509,16 @@ export async function POST(request: NextRequest) {
     // only picks up HOST:/GUEST: lines, so the MOMENTS section is safely ignored.
 
     // Count lines and estimate duration (exclude MOMENTS section for accuracy)
-    const scriptForStats = stripMomentsSection(scriptWithMarker)
-    const lines = scriptForStats.split('\n').filter(line =>
-      line.trim().match(/^(HOST|GUEST)\s*(?:\(overlapping\))?\s*:/i)
-    )
-    const totalWords = scriptForStats.split(/\s+/).length
-    const estimatedDuration = Math.round(totalWords / 150)
+    const lines = parseScriptText(scriptWithMarker)
+    const totalWords = editorial.words
+    const estimatedDuration = Math.round(editorial.seconds / 60)
 
     console.log(`[Podcast Script] Generated ${lines.length} lines, ~${estimatedDuration}min`)
 
     return NextResponse.json({
       success: true,
       script: scriptWithMarker,
+      editorial,
       lineCount: lines.length,
       wordCount: totalWords,
       estimatedDuration,

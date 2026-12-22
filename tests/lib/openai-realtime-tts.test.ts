@@ -192,6 +192,19 @@ describe('prepareLineForTTS: gpt-realtime-2.1-mini', () => {
 })
 
 describe('requestOpenAIRealtimeSpeech', () => {
+  it.each(['incomplete', 'cancelled', undefined])('rejects unconfirmed audio (%s)', async status => {
+    const sock = new MockRealtimeSocket()
+    sock.onSent(() => {
+      sock.emitMessage({ type: 'response.output_audio.delta', delta: Buffer.alloc(24000, 42).toString('base64') })
+      sock.emitMessage({ type: 'response.done', response: { status } })
+    })
+    await expect(requestOpenAIRealtimeSpeech({
+      text: 'Hallo.', voice: 'marin', model: 'gpt-realtime-2.1-mini', apiKey: 'test',
+      createWebSocket: () => { queueMicrotask(() => sock.emitOpen()); return sock },
+    })).rejects.toThrow('Incomplete Realtime take')
+    expect(sock.closed).toBe(true)
+  })
+
   it('sendet GA response.create über WebSocket und verpackt 24-kHz-PCM16 als WAV', async () => {
     let capturedUrl = ''
     let capturedHeaders: Record<string, string> = {}

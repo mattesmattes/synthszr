@@ -37,6 +37,7 @@
     "@breezystack/lamejs": "^1.2.7",
     "@chenglou/pretext": "^0.0.5",
     "@google/genai": "^1.38.0",
+    "@huggingface/transformers": "3.8.1",
     "@mozilla/readability": "^0.6.0",
     "@radix-ui/react-alert-dialog": "1.1.4",
     "@radix-ui/react-checkbox": "1.1.3",

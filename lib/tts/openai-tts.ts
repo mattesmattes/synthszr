@@ -202,7 +202,7 @@ export async function getTTSSettings(): Promise<TTSSettings> {
     // Podcast English voices
     podcast_host_voice_en: (settingsMap.podcast_host_voice_en as string) || 'shimmer',
     podcast_guest_voice_en: (settingsMap.podcast_guest_voice_en as string) || 'fable',
-    podcast_duration_minutes: (settingsMap.podcast_duration_minutes as number) || 30,
+    podcast_duration_minutes: (settingsMap.podcast_duration_minutes as number) || 15,
     // Dialogregeln (null = Code-Default)
     podcast_dialogue_rules_en: typeof settingsMap.podcast_dialogue_rules_en === 'string' && settingsMap.podcast_dialogue_rules_en.trim()
       ? settingsMap.podcast_dialogue_rules_en

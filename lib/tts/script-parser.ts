@@ -8,6 +8,7 @@ export interface PodcastLine {
   text: string
   overlapping?: boolean
   articleIndex?: number
+  pauseBeforeMs?: number
   intermezzoBefore?: boolean
 }
 
@@ -33,6 +34,7 @@ export interface PodcastScript {
   hostVoiceId: string
   guestVoiceId: string
   openaiModel?: OpenAIModel
+  lang?: string
 }
 
 export interface SegmentMetadata {
@@ -41,6 +43,10 @@ export interface SegmentMetadata {
   text: string
   startTime: number
   durationEstimate: number
+  spokenText?: string
+  pauseBeforeMs?: number
+  intermezzoBefore?: boolean
+  quality?: { status: 'completed'; attempts: number; checks: string[]; transcript: string; source: string; voice: string; rawSeconds: number }
   overlapping?: boolean
   articleIndex?: number
 }
@@ -136,10 +142,11 @@ export function stripDirectiveTags(text: string): string {
 
 export function parseScriptText(rawScript: string): PodcastLine[] {
   const lines: PodcastLine[] = []
-  const rawLines = rawScript.split('\n').filter((line) => line.trim())
+  const rawLines = rawScript.split(/---MOMENTS---/i)[0].split('\n').filter((line) => line.trim())
 
   let currentArticle = 1
   let pendingIntermezzo = false
+  let pauseBeforeMs = 0
   let intermezzoAlreadyAssigned = false
 
   for (const rawLine of rawLines) {
@@ -157,12 +164,21 @@ export function parseScriptText(rawScript: string): PodcastLine[] {
       continue
     }
 
+    if (/^\[(beat|pause|short pause|long pause|longer pause)\]$/i.test(trimmed)) {
+      pauseBeforeMs = /long/i.test(trimmed) ? 780 : 500
+      continue
+    }
+
     const hostMatch = trimmed.match(/^HOST\s*(?:\(overlapping\))?\s*:\s*(.+)$/i)
     const guestMatch = trimmed.match(/^GUEST\s*(?:\(overlapping\))?\s*:\s*(.+)$/i)
     const isOverlapping = /\(overlapping\)/i.test(trimmed)
 
     if (hostMatch || guestMatch) {
-      const intermezzoFlag = pendingIntermezzo ? { intermezzoBefore: true as const } : {}
+      const intermezzoFlag = {
+        ...(pendingIntermezzo && { intermezzoBefore: true }),
+        ...(pauseBeforeMs && { pauseBeforeMs }),
+      }
+      pauseBeforeMs = 0
       if (pendingIntermezzo) {
         pendingIntermezzo = false
         intermezzoAlreadyAssigned = true
@@ -190,12 +206,29 @@ export function parseScriptText(rawScript: string): PodcastLine[] {
   return lines
 }
 
-export function estimatePodcastDuration(script: PodcastLine[]): number {
-  const totalWords = script.reduce((sum, line) => {
-    const cleanText = line.text.replace(/\[[^\]]+\]/g, '').trim()
-    return sum + cleanText.split(/\s+/).length
-  }, 0)
-  return Math.round((totalWords / 150) * 60)
+/** Observed voice speeds in the two edited pilots, excluding pauses. */
+export function speechWords(line: PodcastLine): number {
+  return line.text.replace(/\[[^\]]+\]/g, ' ').trim().split(/\s+/).filter(Boolean).length
+}
+
+export function lineSeconds(line: PodcastLine) {
+  const words = speechWords(line)
+  // Only a delivery cue changes the pace, never “fast” in the dialogue itself.
+  const pace = /^\[[^\]]*\b(fast|quick|rapid|schnell|rasch)\b/i.test(line.text) ? 1.08 : 1
+  return 60 * words / ((line.speaker === 'HOST' ? 149 : 142) * pace) +
+    (line.pauseBeforeMs ?? (line.overlapping ? -150 : words <= 3 ? 130 : 250)) / 1000
+}
+
+export function episodeWords(minutes: number) {
+  // Leave headroom for arithmetic, names, music and spontaneous pauses.
+  return Math.max(1, Math.round(minutes * 132))
+}
+
+// Planning only. Both the studio track and the bundled fallback run for ~76 s.
+// Playback always follows the decoded asset, even if a longer track is uploaded.
+export const DEFAULT_OUTRO_DURATION_SEC = 76
+export function estimatePodcastDuration(script: PodcastLine[], musicSeconds = 3 + DEFAULT_OUTRO_DURATION_SEC - 10): number {
+  return script.length ? Math.round(musicSeconds + script.reduce((sum, line) => sum + lineSeconds(line), 0)) : 0
 }
 
 export function validateScriptEmotions(_script: PodcastLine[]): string[] {

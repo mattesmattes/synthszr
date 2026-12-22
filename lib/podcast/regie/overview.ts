@@ -1,3 +1,4 @@
+import type { DuePromise } from '../episode-continuity'
 /**
  * Ansicht der Tagesregie für das Podcast Studio (Betreiber 2026-11-15: „Ist
  * die Tonalität, die am Ende des Tages gewählt wird, transparent?“).
@@ -42,6 +43,7 @@ export interface RegieOverviewEntry {
 }
 
 export interface RegieOverview {
+  duePromises?: DuePromise[]
   lang: 'de' | 'en'
   axes: Array<{
     id: AxisId

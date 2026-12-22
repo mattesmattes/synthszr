@@ -6,9 +6,9 @@
  */
 
 import { estimateAudioDurationSec } from '@/lib/audio/wav'
-import { generateSpeechGemini } from '@/lib/tts/gemini-tts'
+import { generateSpeechGemini, requestGeminiSpeech } from '@/lib/tts/gemini-tts'
 import { DEFAULT_GEMINI_TTS_MODEL } from '@/lib/tts/gemini-voices'
-import { generateSpeechOpenAIRealtime } from '@/lib/tts/openai-realtime-tts'
+import { generateSpeechOpenAIRealtime, requestOpenAIRealtimeSpeech } from '@/lib/tts/openai-realtime-tts'
 import { DEFAULT_OPENAI_TTS_MODEL, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { prepareLineForTTS, type LineDelivery, type TTSProviderId } from '@/lib/tts/line-delivery'
 import { MIN_AUDIO_BYTES, SUSPECT_SHORT_AUDIO_MARKER, withRetry } from '@/lib/tts/retry'
@@ -16,7 +16,7 @@ import { MIN_AUDIO_BYTES, SUSPECT_SHORT_AUDIO_MARKER, withRetry } from '@/lib/tt
 const OPENAI_TIMEOUT_MS = 30_000
 
 /** OpenAI /v1/audio/speech, MP3. Silent-take-Schutz wie bisher im Audio-Job. */
-export async function generateSpeechOpenAI(delivery: LineDelivery, voice: string, model: string): Promise<Buffer> {
+export async function generateSpeechOpenAI(delivery: LineDelivery, voice: string, model: string, singleAttempt = false): Promise<Buffer> {
   const apiKey = process.env.OPENAI_API_KEY
   if (!apiKey) throw new Error('OPENAI_API_KEY not set')
 
@@ -25,7 +25,7 @@ export async function generateSpeechOpenAI(delivery: LineDelivery, voice: string
 
   console.log(`[TTS-OpenAI] model=${model}, voice=${voice}, len=${cleanText.length}${delivery.mode === 'instructions' ? `, emotion="${delivery.direction}"` : ', tags=stripped'}`)
 
-  return withRetry(async () => {
+  const generate = async () => {
     const body: Record<string, unknown> = {
       model,
       voice,
@@ -69,7 +69,8 @@ export async function generateSpeechOpenAI(delivery: LineDelivery, voice: string
     } finally {
       clearTimeout(timeoutId)
     }
-  }, `OpenAI TTS (${voice})`)
+  }
+  return singleAttempt ? generate() : withRetry(generate, `OpenAI TTS (${voice})`)
 }
 
 export interface RenderLineInput {
@@ -81,6 +82,8 @@ export interface RenderLineInput {
   /** Sprecherrolle (z. B. fester britischer Akzent für GUEST in OpenAI Realtime). */
   speaker?: 'HOST' | 'GUEST'
   /** Stimmtest: Anweisung weglassen. */
+  literal?: boolean
+  singleAttempt?: boolean
   withDirection?: boolean
 }
 
@@ -90,6 +93,7 @@ export interface RenderedLine {
   contentType: 'audio/mpeg' | 'audio/wav'
   durationSec: number
   delivery: LineDelivery
+  transcript?: string
 }
 
 export function defaultModelFor(provider: TTSProviderId): string {
@@ -102,12 +106,17 @@ export async function renderLine(input: RenderLineInput, delivery?: LineDelivery
   const prepared = delivery ?? prepareLineForTTS({ provider: input.provider, model, text: input.text, withDirection: input.withDirection })
 
   if (input.provider === 'gemini') {
-    const buffer = await generateSpeechGemini({ text: prepared.text, style: prepared.style, voice: input.voice, model })
+    const gemini = input.singleAttempt ? requestGeminiSpeech : generateSpeechGemini
+    const buffer = await gemini({ text: prepared.text, style: prepared.style, voice: input.voice, model })
     return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
   }
 
   if (isOpenAIRealtimeModel(model)) {
-    const buffer = await generateSpeechOpenAIRealtime({
+    let transcript = ''
+    const realtime = input.singleAttempt ? requestOpenAIRealtimeSpeech : generateSpeechOpenAIRealtime
+    const buffer = await realtime({
+      literal: input.literal,
+      onTranscript: value => { transcript = value },
       text: prepared.text,
       voice: input.voice,
       model,
@@ -115,9 +124,9 @@ export async function renderLine(input: RenderLineInput, delivery?: LineDelivery
       cues: prepared.cues,
       speaker: input.speaker,
     })
-    return { buffer, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
+    return { buffer, transcript, format: 'wav', contentType: 'audio/wav', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
   }
 
-  const buffer = await generateSpeechOpenAI(prepared, input.voice, model)
+  const buffer = await generateSpeechOpenAI(prepared, input.voice, model, input.singleAttempt)
   return { buffer, format: 'mp3', contentType: 'audio/mpeg', durationSec: estimateAudioDurationSec(buffer), delivery: prepared }
 }

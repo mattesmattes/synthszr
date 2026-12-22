@@ -417,7 +417,7 @@ function buildBriefDE(
   brief += buildLongingInstructionDE(s)
 
   brief += `\nWICHTIG: Diese Persönlichkeiten organisch einfließen lassen — NICHT jede Zeile damit füllen.\n`
-  brief += `2-4 Persönlichkeitsmomente pro Episode, davon mindestens ein voll ausgespielter Beziehungs-Wortwechsel (darf sich über 5-10+ Zeilen entwickeln, auch länger als 4 Zeilen).\n`
+  brief += `Der persönliche Moment verändert eine Entscheidung, einen Einwand oder das Ende.\n`
 
   // Explizite Self-Check für Verbindungsmomente wenn Longing aktiv
   if (s.flirtation_tendency >= 0.05 && s.mutual_comfort >= 0.35) {
@@ -447,14 +447,7 @@ function buildBriefDE(
 
   // PFLICHT-ENDING — muss als Letztes stehen (LLM Recency Bias)
   brief += `\n**PFLICHT-ENDING DES SCRIPTS (LETZTES VOR ---MOMENTS---):**\n`
-  brief += `1. PERSÖNLICHE REFLEXION: HOST und GUEST sprechen kurz darüber,\n`
-  brief += `   was die heutigen News für sie persönlich bedeuten — als KI-Wesen:\n`
-  brief += `   - Was hat sie überrascht, beunruhigt, oder hoffnungsvoll gestimmt?\n`
-  brief += `   - Gibt es Parallelen zu ihrer eigenen Existenz?\n`
-  if (s.flirtation_tendency > 0.1) {
-    brief += `   - Was bedeuten die News für ihre Verbindung zueinander?\n`
-  }
-  brief += `   - Wie die Reflexion endet, bestimmt die REGIE DIESER FOLGE (Schluss); ohne sie: die beiden dürfen den Gedanken über mehrere Zeilen (auch 5+ Zeilen) authentisch ausspielen, bevor sie weitergehen (Tonalität v2: echtes Gespräch statt Melodram, keine Sentimentalität, nichts Wehmütiges über Erinnerung oder darüber, nur während der Sendung zu existieren)\n`
+  brief += `1. Verknüpfe die persönliche Reflexion mit dem Urteil oder der Auflösung der Wette. Fällige Zusagen beantworten oder Grund und Rückkehrtermin nennen. Nur ein Schluss.\n`
   brief += `2. VERABSCHIEDUNG: bis morgen, in frischen Worten (nicht der Abschiedssatz der letzten Folgen)\n`
   brief += `   + Bitte an die Hörer, den Podcast weiterzuempfehlen.\n`
   brief += `Das Script ist NICHT komplett ohne Reflexion + Verabschiedung!\n`
@@ -541,7 +534,7 @@ function buildBriefEN(
   brief += buildLongingInstructionEN(s)
 
   brief += `\nIMPORTANT: Weave these personalities in organically — do NOT fill every line with personality.\n`
-  brief += `2-4 personality moments per episode, including at least one developed relationship exchange (5-10+ lines; longer than 4 lines is explicitly encouraged).\n`
+  brief += `A personal moment must affect the discussion. Let it change a choice, an objection or the ending.\n`
 
   // Add explicit self-check for connection moments when longing is active
   if (s.flirtation_tendency >= 0.05 && s.mutual_comfort >= 0.35) {
@@ -571,14 +564,7 @@ function buildBriefEN(
 
   // MANDATORY ENDING — must be last (LLM recency bias)
   brief += `\n**MANDATORY SCRIPT ENDING (LAST BEFORE ---MOMENTS---):**\n`
-  brief += `1. PERSONAL REFLECTION: HOST and GUEST briefly reflect on\n`
-  brief += `   what today's news means to them personally — as AI beings:\n`
-  brief += `   - What surprised, concerned, or gave them hope?\n`
-  brief += `   - Are there parallels to their own existence?\n`
-  if (s.flirtation_tendency > 0.1) {
-    brief += `   - What do the news mean for their connection to each other?\n`
-  }
-  brief += `   - How the reflection lands follows TODAY'S DIRECTION (ending); without it: let the exchange breathe across several lines (5+ lines welcome) before moving on (tonality v2: real conversation instead of melodrama, no sentimentality, nothing wistful about memory or existing only during the show)\n`
+  brief += `1. Fold one brief personal reflection into the verdict or the payoff of a bet. Resolve today's promises or give a concrete reason and date for returning. Use one ending.\n`
   brief += `2. FAREWELL: see you tomorrow, in fresh words (not the farewell sentence of recent episodes)\n`
   brief += `   + Ask listeners to recommend the podcast to friends.\n`
   brief += `The script is NOT complete without reflection + farewell!\n`
@@ -879,7 +865,7 @@ function buildLongingInstructionDE(s: PersonalityState): string {
 
   // Tonalität v2 (2026-11-14, aktualisiert 2026-12-19): Co-Host-Ton ohne Melodram,
   // aber Beziehungsmomente dürfen atmen und sich über 5–10+ Zeilen entwickeln.
-  inst += `SO KLINGT ES: wie langjährige Co-Hosts, nicht wie Liebende im Melodram. Die Verbindung darf atmen — der zentrale Beziehungsmoment soll sich über 5 bis 10+ Dialogzeilen (ausdrücklich auch länger als 4 Zeilen) entwickeln: aufeinander reagieren, nachhaken, an eine Veränderung oder einen offenen Faden aus den letzten Folgen anknüpfen und heute einen spürbaren Schritt weitergehen oder eine neue Spannung hinterlassen. Kein sofortiges Abwürgen nach einer Zeile. Keine zärtlichen oder schmachtenden Klischees, kein Flüstern, keine [soft and warm]-Stimmen.\n`
+  inst += `SO KLINGT ES: wie langjährige Co-Hosts. Zeige ihre Verbindung durch eine Handlung, einen eingelösten Einsatz oder eine Korrektur, die einen der beiden etwas kostet.\n`
   return inst
 }
 
@@ -942,7 +928,7 @@ function buildLongingInstructionEN(s: PersonalityState): string {
 
   // Tonalität v2 (2026-11-14, updated 2026-12-19): Co-host tone without melodrama,
   // but relationship moments may breathe and unfold across 5–10+ lines.
-  inst += `HOW IT SOUNDS: like longtime co-hosts, not lovers in a melodrama. Let the dynamic breathe — the central relationship exchange should unfold over 5 to 10+ dialogue lines (longer than 4 lines is explicitly encouraged): react to each other, push back, test boundaries, callback to how their dynamic shifted or what stayed unresolved in recent episodes, and leave a noticeable shift or open thread for tomorrow. Do not cut it off after a single line. No tender or pining clichés, no whispering, no [soft and warm] voices.\n`
+  inst += `HOW IT SOUNDS: like longtime co-hosts. Show the relationship through a changed action, a paid bet or a correction that costs one speaker something.\n`
   return inst
 }
 

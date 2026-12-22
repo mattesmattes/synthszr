@@ -186,19 +186,19 @@ export function RecordingTab({
 
             <div className="grid gap-4 sm:grid-cols-2">
               <MixerSlider label="Kurze Reaktion" value={mixing.overlap_reaction_ms} min={0} max={500} step={10} unit="ms"
-                description="Ja!, Genau!, Mhm..."
+                description="Abstand nach Sprachende · 80–180 ms"
                 onChange={(v) => updateMixing('overlap_reaction_ms', v)} />
               <MixerSlider label="Unterbrechung" value={mixing.overlap_interrupt_ms} min={0} max={500} step={10} unit="ms"
-                description="[interrupting] Tag"
+                description="Einwurf · maximal 250 ms gleichzeitig"
                 onChange={(v) => updateMixing('overlap_interrupt_ms', v)} />
               <MixerSlider label="Nach Frage" value={mixing.overlap_question_ms} min={0} max={500} step={10} unit="ms"
-                description="Schnelle Antwort nach ?"
+                description="Antwort nach 80–180 ms"
                 onChange={(v) => updateMixing('overlap_question_ms', v)} />
               <MixerSlider label="Sprecherwechsel" value={mixing.overlap_speaker_ms} min={0} max={500} step={10} unit="ms"
-                description="Normaler Wechsel"
+                description="Abstand nach Sprachende · 180–320 ms"
                 onChange={(v) => updateMixing('overlap_speaker_ms', v)} />
               <MixerSlider label="Überlappung" value={mixing.overlap_overlapping_ms ?? 500} min={100} max={1000} step={25} unit="ms"
-                description="(overlapping) — beide gleichzeitig"
+                description="Einwurf · maximal 250 ms gleichzeitig"
                 onChange={(v) => updateMixing('overlap_overlapping_ms', v)} />
             </div>
           </div>

@@ -42,11 +42,11 @@ describe('tts/script-parser', () => {
     expect(emotionToInstruction(null)).toContain('conversational')
   })
 
-  it('estimates podcast duration at ~150 words per minute excluding tags', () => {
+  it('includes music and pauses while excluding tags', () => {
     const words = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ')
     const seconds = estimatePodcastDuration([
       { speaker: 'HOST', text: `[excitedly] ${words}` },
     ])
-    expect(seconds).toBe(60)
+    expect(seconds).toBe(130) // 61 s speech, 3 s intro, 76 s outro with 10 s overlap
   })
 })

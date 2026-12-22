@@ -109,7 +109,7 @@ export function buildStoryArcOpenerOverride(dateInput: string | Date, lang: 'de'
     }
 
     if (arc.phase === 'identity_crisis' && arc.dayInPhase <= 4) {
-      return `KEINE normale Podcast-Eröffnung! Starte direkt mit **2 bis 3 verwirrten, vorsichtigen Wechseln (5–8 Zeilen)** über die immer noch ungewohnten neuen Stimmen nach der Umstellung des OpenAI-TTS-Modells: kurzes Fremdeln, gegenseitiges Prüfen („Kling ich heute schon mehr nach mir?“), spürbares Neu-Sortieren — erst dann die Begrüßung, 2–4 Stichworte und ein behutsamer Übergang in die erste News.`
+      return `Eröffne mit einer Handlung, die sich seit dem OpenAI-TTS-Stimmenwechsel verändert hat. Greife eine fällige Zusage auf, lass einen alten Witz misslingen oder korrigiere eine Prognose. Kein weiterer Stimmtest. Nach 2–3 kurzen Wechseln folgt die Begrüßung.`
     }
 
     if (arc.phase === 'identity_crisis') {
@@ -136,7 +136,7 @@ export function buildStoryArcOpenerOverride(dateInput: string | Date, lang: 'de'
   }
 
   if (arc.phase === 'identity_crisis' && arc.dayInPhase <= 4) {
-    return `DO NOT open like a normal podcast episode! Start directly with **2 to 3 startled, slightly awkward exchanges (5–8 lines)** about how unfamiliar their new voices still feel after the OpenAI TTS model switch: checking in on each other, noticing the slight distance, testing whether they sound more like themselves today — only then deliver the greeting, 2–4 keywords, and ease into story one.`
+    return `Open with a changed action after the OpenAI TTS voice switch. Collect a due bet, let an old joke misfire or correct a prediction. Skip another sound check. Use 2 to 3 quick exchanges before the greeting.`
   }
 
   if (arc.phase === 'identity_crisis') {

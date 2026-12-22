@@ -139,7 +139,7 @@ describe('WAV-Helfer', () => {
 
   it('misst WAV aus dem Kopf und MP3 mit der 128-kbps-Annahme des Mischers', () => {
     expect(estimateAudioDurationSec(pcm16ToWav(Buffer.alloc(96000)))).toBeCloseTo(2, 5)
-    expect(estimateAudioDurationSec(Buffer.alloc(16384))).toBeCloseTo(1, 5)
+    expect(estimateAudioDurationSec(Buffer.alloc(16000))).toBeCloseTo(1, 5)
   })
 })
 

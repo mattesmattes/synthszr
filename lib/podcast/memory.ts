@@ -18,6 +18,7 @@
  */
 
 import { episodeTimeReference, stripEpisodeNumbers } from '@/lib/podcast/episode-reference'
+import { readEpisodeMemory } from './episode-continuity'
 import Anthropic from '@anthropic-ai/sdk'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { generateEmbedding } from '@/lib/embeddings/generator'
@@ -43,17 +44,6 @@ export interface EpisodeMemoryRow {
   tone_summary: string | null
 }
 
-interface ExtractionResult {
-  topics_covered: string[]
-  host_positions: EpisodePosition[]
-  guest_positions: EpisodePosition[]
-  running_gags_introduced: string[]
-  running_gags_called_back: string[]
-  key_moments: string[]
-  relationship_shift?: string | null
-  open_threads?: string[]
-  tone_summary: string
-}
 
 /**
  * Distil a finished podcast script into a memory row.
@@ -66,48 +56,36 @@ export async function extractEpisodeMemory(params: {
   locale: string
   script: string
   recordedAt?: string
-}): Promise<void> {
+}): Promise<boolean> {
   const { jobId, postId, episodeNumber, locale, script, recordedAt } = params
   if (!script.trim()) {
     console.warn('[PodcastMemory] Empty script, skipping extraction', { jobId })
-    return
+    return false
   }
 
   try {
     const apiKey = process.env.ANTHROPIC_API_KEY
     if (!apiKey) {
       console.warn('[PodcastMemory] No ANTHROPIC_API_KEY, skipping extraction')
-      return
+      return false
     }
     const { getModelForUseCase } = await import('@/lib/ai/model-config')
     const anthropic = withUsageLogging(new Anthropic({ apiKey }), 'podcast_memory')
     const model = await getModelForUseCase('podcast_memory')
 
     const prompt = buildExtractionPrompt(script)
-    const response = await anthropic.messages.create({
-      model,
-      max_tokens: 1500,
-      messages: [{ role: 'user', content: prompt }],
+    const parsed = await readEpisodeMemory(async (max_tokens, compact) => {
+      const response = await anthropic.messages.create({
+        model, max_tokens,
+        messages: [{ role: 'user', content: compact
+          ? prompt + '\n\nKURZFASSUNG. Höchstens zwei kurze Einträge pro Feld, maximal 10 Wörter pro Eintrag. Gib alle Felder als valides JSON zurück.'
+          : prompt }],
+      })
+      return {
+        stop_reason: response.stop_reason,
+        text: response.content.filter(b => b.type === 'text').map(b => b.text).join(''),
+      }
     })
-
-    const text = response.content
-      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-
-    const jsonMatch = text.match(/\{[\s\S]*\}/)
-    if (!jsonMatch) {
-      console.warn('[PodcastMemory] Extraction produced no JSON', { jobId, preview: text.slice(0, 200) })
-      return
-    }
-
-    let parsed: ExtractionResult
-    try {
-      parsed = JSON.parse(jsonMatch[0])
-    } catch (parseErr) {
-      console.warn('[PodcastMemory] Extraction JSON parse failed', { jobId, error: parseErr })
-      return
-    }
 
     // Build the embedding from topics + relationship shift + tone for semantic retrieval.
     const embeddingInput = [
@@ -126,7 +104,7 @@ export async function extractEpisodeMemory(params: {
     }
 
     const supabase = createAdminClient()
-    const { error } = await supabase
+    const { data: saved, error } = await supabase
       .from('podcast_episode_memory')
       .upsert(
         {
@@ -153,16 +131,17 @@ export async function extractEpisodeMemory(params: {
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'job_id' }
-      )
+      ).select('job_id').single()
 
-    if (error) {
-      console.warn('[PodcastMemory] Upsert failed', { jobId, error: error.message })
-      return
+    if (error || saved?.job_id !== jobId) {
+      throw new Error(error?.message ?? 'Podcast memory write not confirmed')
     }
 
     console.log(`[PodcastMemory] Episode ${episodeNumber} memory stored (${parsed.topics_covered.length} topics, ${parsed.key_moments.length} moments)`)
+    return true
   } catch (err) {
     console.warn('[PodcastMemory] Extraction failed (non-fatal)', { jobId, error: err instanceof Error ? err.message : err })
+    return false
   }
 }
 
@@ -497,7 +476,7 @@ function formatDateShort(iso: string): string {
   }
 }
 
-function buildExtractionPrompt(script: string): string {
+export function buildExtractionPrompt(script: string): string {
   return `Du bist Memory-Archivar für einen KI-Podcast mit zwei Stimmen (HOST und GUEST). Lies das Skript der gerade aufgenommenen Episode und extrahiere die strukturierte Erinnerung für künftige Folgen.\n\nWICHTIG: Schreibe in KEINES der Felder eine Folgen- oder Episodennummer. Beschreibe eine frühere Folge über ihr Thema, nie über ihre Nummer — die Nummer landet sonst später im gesprochenen Dialog, und dort sagt sie einer Hörerin nichts.
 
 Antworte AUSSCHLIESSLICH mit einem JSON-Objekt in genau dieser Form, kein Markdown, kein Vorwort:

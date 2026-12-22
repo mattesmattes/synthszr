@@ -7,6 +7,16 @@ const nextConfig = {
   experimental: {
     agentUpgrade: 'security',
   },
+  serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node'],
+  // The recognition worker only needs its native CPU runtime. The npm
+  // package also ships binaries for five other OS/architecture pairs.
+  outputFileTracingExcludes: process.platform === 'linux' && process.arch === 'x64' ? {
+    '/api/podcast/**': [
+      '**/onnxruntime-node/bin/napi-v3/darwin/**',
+      '**/onnxruntime-node/bin/napi-v3/win32/**',
+      '**/onnxruntime-node/bin/napi-v3/linux/arm64/**',
+    ],
+  } : {},
   transpilePackages: ['@chenglou/pretext'],
   images: {
     // Next Image Optimization aktiv (AVIF/WebP on-the-fly statt 1408px-PNG).

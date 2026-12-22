@@ -8,6 +8,7 @@
  *   hostVoiceId?: string            // Override host voice (optional)
  *   guestVoiceId?: string           // Override guest voice (optional)
  *   title?: string                  // Podcast title for filename
+ *   lang?: string                   // Spoken language for local recognition
  * }
  *
  * Response:
@@ -23,7 +24,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { put } from '@vercel/blob'
 
 // Increase timeout for long podcast generation (up to 5 minutes)
-export const maxDuration = 300
+export const maxDuration = 800
 import { requireAdmin } from '@/lib/auth/session'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import {
@@ -41,6 +42,7 @@ interface GeneratePodcastRequest {
   hostVoiceId?: string
   guestVoiceId?: string
   title?: string
+  lang?: string
   openaiModel?: OpenAIModel
 }
 
@@ -90,7 +92,7 @@ export async function POST(request: NextRequest) {
     const openaiModel = body.openaiModel || 'gpt-4o-mini-tts'
 
     // Estimate duration before generation
-    const estimatedDuration = estimatePodcastDuration(lines)
+    const estimatedDuration = estimatePodcastDuration(lines, 0) // This endpoint renders dialogue only.
     console.log(`[Podcast] Generating podcast with ${lines.length} lines, estimated ${estimatedDuration}s`)
     console.log(`[Podcast] Model: ${openaiModel}`)
     console.log(`[Podcast] Voices - host: ${hostVoiceId}, guest: ${guestVoiceId}`)
@@ -102,7 +104,7 @@ export async function POST(request: NextRequest) {
 
     const finalize = async (progress?: (e: PodcastProgressEvent) => void) => {
       const result = await generatePodcastDialogue(
-        { lines, hostVoiceId, guestVoiceId, openaiModel },
+        { lines, hostVoiceId, guestVoiceId, openaiModel, lang: body.lang ?? 'de' },
         progress,
       )
 
@@ -115,10 +117,11 @@ export async function POST(request: NextRequest) {
       if (result.segmentBuffers && result.segmentBuffers.length > 0) {
         console.log(`[Podcast] Uploading ${result.segmentBuffers.length} individual segments...`)
         for (let i = 0; i < result.segmentBuffers.length; i++) {
-          const segmentFileName = `podcasts/${safeTitle}-${timestamp}-seg${i.toString().padStart(3, '0')}.mp3`
+          const wav = result.segmentBuffers[i].toString('ascii', 0, 4) === 'RIFF'
+          const segmentFileName = `podcasts/${safeTitle}-${timestamp}-seg${i.toString().padStart(3, '0')}.${wav ? 'wav' : 'mp3'}`
           const segmentBlob = await put(segmentFileName, result.segmentBuffers[i], {
             access: 'public',
-            contentType: 'audio/mpeg',
+            contentType: wav ? 'audio/wav' : 'audio/mpeg',
           })
           segmentUrls.push(segmentBlob.url)
         }

@@ -1,3 +1,5 @@
+import { editorialBrief, finalRead, productionReady, timeBudget } from '@/lib/podcast/editorial'
+import { dueBrief, loadDuePromises } from '@/lib/podcast/episode-continuity'
 /**
  * GET/POST /api/podcast/[postId]
  * Get or generate podcast audio for a specific post
@@ -22,7 +24,7 @@ import { put } from '@vercel/blob'
 import { getTTSSettings } from '@/lib/tts/openai-tts'
 import { parseScriptText } from '@/lib/tts/script-parser'
 import { generatePodcastDialogue } from '@/lib/tts/dialogue'
-import { concatenateWithCrossfade, mixingSettingsToCrossfadeOptions, type AudioSegment } from '@/lib/audio/crossfade'
+import { mixingSettingsToCrossfadeOptions } from '@/lib/audio/crossfade'
 import { getPersonalityState, buildPersonalityBrief, advanceState } from '@/lib/podcast/personality'
 import { retrieveMemory, buildMemoryBrief, shouldAnnounceMemoryAwakening } from '@/lib/podcast/memory'
 import { ensureIntermezzoMarker } from '@/lib/podcast/intermezzo'
@@ -275,8 +277,8 @@ async function generatePodcastForPost(
 
     // Get settings
     const settings = await getTTSSettings()
-    const durationMinutes = settings.podcast_duration_minutes || 30
-    const wordCount = Math.round(durationMinutes * 150)
+    const durationMinutes = settings.podcast_duration_minutes || 15
+    const wordCount = timeBudget(durationMinutes).words
 
     // Fetch post content
     let postTitle = ''
@@ -284,7 +286,7 @@ async function generatePodcastForPost(
 
     const { data: post } = await supabase
       .from('generated_posts')
-      .select('title, content')
+      .select('title, content, created_at')
       .eq('id', postId)
       .single()
 
@@ -347,9 +349,9 @@ async function generatePodcastForPost(
     } catch (memErr) {
       console.warn('[Podcast] Memory retrieval failed (continuing without):', memErr)
     }
-    const systemPrompt = memoryBrief
-      ? `${personalityBrief}\n\n${memoryBrief}`
-      : personalityBrief
+    const date = new Date(post.created_at || Date.now()).toISOString().slice(0, 10)
+    const due = await loadDuePromises(supabase, ttsLang, date, postId)
+    const systemPrompt = [personalityBrief, memoryBrief, editorialBrief(durationMinutes, ttsLang, settings.mixing_settings), dueBrief(due, ttsLang)].join('\n\n')
 
     console.log(`[Podcast] Generating script for post ${postId} in ${locale} (episode #${personalityState.episode_count + 1}, phase: ${personalityState.relationship_phase})`)
 
@@ -372,14 +374,16 @@ async function generatePodcastForPost(
       throw new Error('AI generated empty script')
     }
 
-    // Post-generation Haiku pass that guarantees an [INTERMEZZO] marker
-    // at the strongest self-reflection beat — the main model ignores
-    // the prompt rule consistently. Fail-soft: returns rawScript when
-    // the pass can't find a suitable line.
-    const script = await ensureIntermezzoMarker(rawScript, ttsLang)
+    if (message.stop_reason !== 'end_turn') throw new Error('Skript unvollständig')
+    const assembled = await ensureIntermezzoMarker(rawScript, ttsLang)
+    const reviewed = await finalRead(assembled, { minutes: durationMinutes, lang: ttsLang, due, mix: settings.mixing_settings }, async content => {
+      const review = await anthropic.messages.create({ model, max_tokens: 8000, messages: [{ role: 'user', content }] })
+      if (review.stop_reason !== 'end_turn') throw new Error('Gesamtlektüre abgebrochen')
+      return review.content.filter(b => b.type === 'text').map(b => b.text).join('\n')
+    })
+    if (!productionReady(reviewed)) throw new Error(reviewed.issues.join(' · '))
+    const script = reviewed.script
 
-    // Evolve personality state after successful generation
-    await advanceState(personalityState, script)
     // Memory EXTRACTION happens only on the jobs/process pipeline,
     // which is the one that produces a podcast_jobs row that the
     // memory table can foreign-key against. Single-shot generations
@@ -408,40 +412,14 @@ async function generatePodcastForPost(
       hostVoiceId,
       guestVoiceId,
       openaiModel: 'gpt-4o-mini-tts',
-    })
+      lang: ttsLang,
+    }, undefined, mixingSettingsToCrossfadeOptions(settings.mixing_settings))
 
-    if (!audioResult.success || !audioResult.segmentBuffers || audioResult.segmentBuffers.length === 0) {
+    if (!audioResult.success || !audioResult.audioBuffer || !audioResult.durationSeconds) {
       throw new Error(audioResult.error || 'Audio generation failed')
     }
-
-    // Build AudioSegment array for crossfade processing
-    const segments: AudioSegment[] = []
-    const segmentMeta = audioResult.segmentMetadata || []
-
-    for (let i = 0; i < audioResult.segmentBuffers.length; i++) {
-      const buffer = audioResult.segmentBuffers[i]
-      const meta = segmentMeta[i]
-
-      if (buffer && buffer.length > 0) {
-        segments.push({
-          buffer,
-          speaker: meta?.speaker || (i % 2 === 0 ? 'HOST' : 'GUEST'),
-          text: meta?.text || '',
-          overlapping: meta?.overlapping,
-          articleIndex: meta?.articleIndex,
-        })
-      }
-    }
-
-    console.log(`[Podcast] Processing ${segments.length} segments with crossfade + intro/outro...`)
-
-    // Use crossfade module with mixing settings from DB
-    const crossfadeOptions = mixingSettingsToCrossfadeOptions(settings.mixing_settings)
-    const combinedAudio = await concatenateWithCrossfade(segments, crossfadeOptions)
-
-    // Estimate duration (MP3 at 128kbps = 16KB per second)
-    const durationSeconds = Math.round(combinedAudio.length / (128 * 1024 / 8))
-    console.log(`[Podcast] Final audio with intro/outro: ${combinedAudio.length} bytes, ~${durationSeconds}s`)
+    const combinedAudio = audioResult.audioBuffer
+    const durationSeconds = audioResult.durationSeconds
 
     // Upload to Vercel Blob
     const fileName = `podcasts/${postId}/${locale}.mp3`
@@ -452,7 +430,7 @@ async function generatePodcastForPost(
     })
 
     // Update database
-    await supabase
+    const { error: completionError } = await supabase
       .from('post_podcasts')
       .upsert({
         post_id: postId,
@@ -462,6 +440,9 @@ async function generatePodcastForPost(
         duration_seconds: durationSeconds,
         script_content: script,
       }, { onConflict: 'post_id,locale' })
+
+    if (completionError) throw completionError
+    await advanceState(personalityState, script).catch(err => console.warn('[Podcast] Personality update failed', err))
 
     console.log(`[Podcast] Completed for post ${postId}: ${blob.url}`)
 
