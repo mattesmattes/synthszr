@@ -137,10 +137,6 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
   const [translationStatus, setTranslationStatus] = useState<'idle' | 'queuing' | 'processing' | 'success' | 'error'>('idle')
   const [translationMessage, setTranslationMessage] = useState<string>('')
 
-  // Podcast script generation status
-  const [podcastStatus, setPodcastStatus] = useState<'idle' | 'generating' | 'success' | 'error'>('idle')
-  const [podcastMessage, setPodcastMessage] = useState<string>('')
-
   // Enrich fuer bereits gespeicherte Posts. Waehlt serverseitig eine Teilmenge
   // der Abschnitte, ersetzt sie lokal — Speichern bleibt ein separater Klick.
   const [enriching, setEnriching] = useState(false)
@@ -781,28 +777,6 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
           setTranslationMessage(`${queueResult.queued} Übersetzungen eingereiht (Verarbeitung läuft)`)
         }
       })
-
-      // Only the first publication starts an English production. The server
-      // owns both phases once the reservation is acknowledged.
-      setPodcastStatus('generating')
-      setPodcastMessage('Podcast wird eingeplant …')
-      try {
-        const response = await fetch('/api/podcast/generate-script', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({ postId: id, autoProduce: true }),
-        })
-        const result = await response.json()
-        if (!response.ok) throw new Error(result.error)
-        setPodcastStatus('success')
-        setPodcastMessage(result.state === 'reserved' ? 'Podcast-Produktion gestartet'
-          : result.state === 'disabled' ? 'Sprachausgabe deaktiviert' : 'Keine neue Aufnahme nötig')
-      } catch (err) {
-        console.error('[Podcast] Production could not start', err)
-        setPodcastStatus('error')
-        setPodcastMessage('Podcast-Auftrag fehlgeschlagen')
-      }
     }
 
     // Re-index thumbnails on EVERY save to match current article order
@@ -960,19 +934,6 @@ export default function EditGeneratedArticlePage({ params }: { params: Promise<{
                   {translationStatus === 'success' && <CheckCircle2 className="h-3 w-3" />}
                   {translationStatus === 'error' && <AlertCircle className="h-3 w-3" />}
                   <span>{translationMessage}</span>
-                </div>
-              )}
-              {/* Podcast Script Status Indicator */}
-              {podcastStatus !== 'idle' && (
-                <div className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded ${
-                  podcastStatus === 'error' ? 'bg-orange-100 text-orange-700' :
-                  podcastStatus === 'success' ? 'bg-green-100 text-green-700' :
-                  'bg-purple-100 text-purple-700'
-                }`}>
-                  {podcastStatus === 'generating' && <Loader2 className="h-3 w-3 animate-spin" />}
-                  {podcastStatus === 'success' && <CheckCircle2 className="h-3 w-3" />}
-                  {podcastStatus === 'error' && <AlertCircle className="h-3 w-3" />}
-                  <span>🎙️ {podcastMessage}</span>
                 </div>
               )}
             </div>

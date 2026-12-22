@@ -56,10 +56,6 @@
       "schedule": "0 3 * * 1"
     },
     {
-      "path": "/api/podcast/jobs/process",
-      "schedule": "*/2 * * * *"
-    },
-    {
       "path": "/api/cron/health-check",
       "schedule": "0 */4 * * *"
     },

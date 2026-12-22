@@ -132,6 +132,7 @@ function AudioPage() {
   const [selectedLocale, setSelectedLocale] = useState<PodcastLocale>('en')
   const [scriptGenerating, setScriptGenerating] = useState(false)
   const [smalltalkTopic, setSmalltalkTopic] = useState('')
+  const smalltalkEdited = useRef(false)
   const [dialogueRules, setDialogueRules] = useState('')
   const [dialogueRulesDefault, setDialogueRulesDefault] = useState('')
   const [scriptGenerated, setScriptGenerated] = useState(false)
@@ -435,7 +436,7 @@ function AudioPage() {
       const res = await fetch('/api/admin/smalltalk-topic')
       if (res.ok) {
         const data = await res.json()
-        if (data.topic) {
+        if (data.topic && !smalltalkEdited.current && !podcastBusyRef.current) {
           setSmalltalkTopic(data.topic)
         }
       }
@@ -598,6 +599,27 @@ function AudioPage() {
     }
   }
 
+  async function requestStudioScript() {
+    const res = await fetch('/api/podcast/generate-script', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        postId: selectedPostId,
+        locale: selectedLocale,
+        durationMinutes: podcastDuration,
+        smalltalkTopic: smalltalkTopic.trim() || undefined,
+      }),
+    })
+    const data = await readScriptResponse(res)
+    setPodcastScript(data.script)
+    setScriptRunInfo(data)
+    setRegieRefresh((n) => n + 1)
+    setScriptGenerated(true)
+    setScriptModified(false)
+    setPodcastAudioUrl(null)
+    return data.script
+  }
+
   async function generateScriptFromPost() {
     if (podcastBusyRef.current) return
     if (!selectedPostId) {
@@ -608,23 +630,7 @@ function AudioPage() {
     setScriptGenerating(true)
     setPodcastError(null)
     try {
-      const res = await fetch('/api/podcast/generate-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          postId: selectedPostId,
-          locale: selectedLocale,
-          durationMinutes: podcastDuration,
-          smalltalkTopic: smalltalkTopic.trim() || undefined,
-        }),
-      })
-      const data = await readScriptResponse(res)
-      setPodcastScript(data.script)
-      setScriptRunInfo(data)
-      setRegieRefresh((n) => n + 1)
-      setScriptGenerated(true)
-      setScriptModified(false)
-      setPodcastAudioUrl(null)
+      await requestStudioScript()
     } catch (error) {
       console.error('Script generation error:', error)
       setPodcastError(describeScriptError(error))
@@ -645,24 +651,7 @@ function AudioPage() {
     setPodcastError(null)
     let generatedScript: string
     try {
-      const res = await fetch('/api/podcast/generate-script', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          postId: selectedPostId,
-          locale: selectedLocale,
-          durationMinutes: podcastDuration,
-          smalltalkTopic: smalltalkTopic.trim() || undefined,
-        }),
-      })
-      const data = await readScriptResponse(res)
-      generatedScript = data.script
-      setPodcastScript(generatedScript)
-      setScriptRunInfo(data)
-      setRegieRefresh((n) => n + 1)
-      setScriptGenerated(true)
-      setScriptModified(false)
-      setPodcastAudioUrl(null)
+      generatedScript = await requestStudioScript()
     } catch (error) {
       console.error('Script generation error:', error)
       setPodcastError(describeScriptError(error))
@@ -720,12 +709,19 @@ function AudioPage() {
       setPodcastJobId(jobId)
       setPodcastTotalLines(createData.totalLines)
 
+      // The request stays open for the whole recording. A failed request may
+      // still have reached the worker, so check its persisted status first.
+      let startError = ''
       fetch('/api/podcast/jobs/process', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ jobId }),
-      }).catch(err => console.error('[Podcast] Process trigger failed:', err))
+      }).then(async response => {
+        if (response.ok) return
+        const problem = await response.json().catch(() => null)
+        startError = problem?.error || 'Aufnahme konnte nicht gestartet werden (HTTP ' + response.status + ')'
+      }).catch(() => { startError = 'Verbindung beim Start der Aufnahme unterbrochen' })
 
       let completed = false
       while (!completed && mountedRef.current) {
@@ -735,6 +731,7 @@ function AudioPage() {
         const status = await statusRes.json()
         if (!mountedRef.current) break
         if (!statusRes.ok) throw new Error(status.error || 'Status-Abfrage fehlgeschlagen')
+        if (status.status === 'pending' && startError) throw new Error(startError)
 
         setPodcastProgress(status.progress || 0)
         setPodcastCurrentLine(status.currentLine || 0)
@@ -882,15 +879,20 @@ function AudioPage() {
                   </Button>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium text-muted-foreground">Smalltalk <span className="font-normal">(optional)</span></Label>
+                  <Label htmlFor="smalltalk-topic" className="text-xs font-medium text-muted-foreground">Smalltalk <span className="font-normal">(optional)</span></Label>
                   <Textarea
+                    id="smalltalk-topic"
                     value={smalltalkTopic}
-                    onChange={(e) => setSmalltalkTopic(e.target.value)}
+                    onChange={(e) => {
+                      smalltalkEdited.current = true
+                      setSmalltalkTopic(e.target.value)
+                    }}
+                    disabled={podcastBusy}
                     placeholder="z.B. KI-generierte Musik, Deepseek-Überraschung, ..."
                     className="text-sm h-[80px] resize-y"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Wenn angegeben, sprechen Host und Gast am Anfang kurz über dieses Thema, bevor es ins Hauptthema geht.
+                    Die ersten 500 Zeichen aus deiner Eingabe oder der „+smalltalk“-Mail geben das Thema für den Einstieg vor.
                   </p>
                 </div>
                 <div className="space-y-1">

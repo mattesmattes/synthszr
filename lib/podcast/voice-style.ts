@@ -103,7 +103,7 @@ DIE DYNAMIK:
 /** Gesprächsführung und Folgenaufbau v2, ersetzt Quoten-Realismus und 4-Block-Struktur von v1. */
 export const EPISODE_SHAPE_EN = `**EPISODE SHAPE:**
 1. Cold open before the greeting, as specified under OPENING OF THIS EPISODE. Aim for 15 seconds.
-2. Greeting, then Emma drops just 2 to 4 punchy keywords (not a full list or rundown of all of today's stories — never preview every story up front), with attitude, and jumps straight into story one.
+2. Greeting, then Emma drops just 2 to 4 punchy keywords (not a full list or rundown of all of today's stories — never preview every story up front), with attitude. If the studio supplied a smalltalk topic, discuss it here. Then move into story one.
 3. Stories, in the shape TODAY'S DIRECTION sets.
 4. The pre-ending segment TODAY'S DIRECTION sets.
 5. Ending as specified under CLOSING OF THIS EPISODE and in the system brief.
@@ -121,7 +121,7 @@ If any are missing: REVISE the script before outputting.`
 
 export const EPISODE_SHAPE_DE = `**AUFBAU DER FOLGE:**
 1. Cold Open vor der Begrüßung wie unter EINSTIEG DIESER FOLGE beschrieben. Ziele auf 15 Sekunden.
-2. Begrüßung, danach wirft Emma nur 2 bis 4 knackige Stichworte hin (kein Überblick und keine Aufzählung aller Themen des Tages — nie alle Geschichten vorwegnehmen), mit Haltung, und steigt direkt in Geschichte eins ein.
+2. Begrüßung, danach wirft Emma nur 2 bis 4 knackige Stichworte hin (kein Überblick und keine Aufzählung aller Themen des Tages — nie alle Geschichten vorwegnehmen), mit Haltung. Falls das Studio ein Smalltalk-Thema vorgibt, sprecht hier darüber. Dann steigt Emma in Geschichte eins ein.
 3. Geschichten, in der Form, die die REGIE DIESER FOLGE vorgibt.
 4. Der Schlussteil, den die REGIE DIESER FOLGE vorgibt.
 5. Schluss wie unter SCHLUSS DIESER FOLGE und im System-Brief beschrieben.

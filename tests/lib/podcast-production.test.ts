@@ -173,6 +173,35 @@ describe('full editorial and memory passes', () => {
     expect(result.issues.join()).toMatch(/Zwischenspiel.*Vorzeitiger Abschied.*Copilot/)
   })
 
+  it('restores Studio smalltalk on retry and keeps editing marks out of the recording', async () => {
+    const greeting = 'HOST: Hey, Hey welcome to Synthesizer Daily! Today we have robots.'
+    const talk = 'HOST: Did you see the robot in the bakery?\nGUEST: It still owes me a croissant.'
+    const story = 'HOST: Our lead today is automation. More tomorrow.'
+    const draft = [greeting, talk, story].join('\n')
+    const marked = [greeting, '[SMALLTALK]', talk, '[/SMALLTALK]', story].join('\n')
+    const revise = vi.fn().mockResolvedValueOnce(draft.replace(talk, 'GUEST: Right.')).mockResolvedValue(marked)
+    const topic = 'Roboter in der Bäckerei'
+    const minutes = auditScript(draft, 15).seconds / 60
+    const reviewed = await finalRead(draft, { minutes, lang: 'en', due: [], smalltalkTopic: topic }, revise)
+    expect(revise).toHaveBeenCalledTimes(2)
+    for (const [prompt] of revise.mock.calls) expect(prompt).toContain('<smalltalk_thema>\n' + topic + '\n</smalltalk_thema>')
+    expect(productionReady(reviewed)).toBe(true)
+    expect(reviewed.script).not.toContain('SMALLTALK')
+    expect(parseScriptText(reviewed.script)).toEqual(parseScriptText(draft))
+  })
+
+  it.each([
+    'HOST: Hello.\nGUEST: Good morning.\nHOST: Tomorrow.',
+    'HOST: Hello.\n[SMALLTALK]\nGUEST: At the bakery.\n[/SMALLTALK]\nHOST: Tomorrow.',
+    'HOST: Hello.\n[ARTICLE 2]\n[SMALLTALK]\nHOST: Where?\nGUEST: At the bakery.\n[/SMALLTALK]\nHOST: Tomorrow.',
+  ])('blocks missing, one-sided or misplaced Studio smalltalk before TTS (%#)', async (draft) => {
+    const revise = vi.fn().mockResolvedValue(draft)
+    const reviewed = await finalRead(draft, { minutes: 15, lang: 'de', due: [], smalltalkTopic: 'Bäckerei' }, revise)
+    expect(revise).toHaveBeenCalledTimes(2)
+    expect(reviewed.issues.join()).toContain('Smalltalk-Dialog')
+    expect(productionReady(reviewed)).toBe(false)
+  })
+
   it('keeps a complete version if the second edit loses the closing', async () => {
     const intro = 'HOST: ' + 'listen '.repeat(68) + '\nGUEST: ' + 'reply '.repeat(65)
     const closing = 'HOST: Tell a friend. See you tomorrow.'

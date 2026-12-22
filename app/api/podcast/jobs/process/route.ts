@@ -3,7 +3,7 @@
  * Process a pending podcast generation job
  *
  * This endpoint processes jobs segment by segment, updating progress as it goes.
- * It can be called with a specific jobId or will pick the oldest pending job.
+ * Only the explicitly requested Studio job may be claimed.
  *
  * Uses maxDuration to allow longer processing time.
  */
@@ -11,8 +11,6 @@
 import { NextRequest, NextResponse, after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getSession } from '@/lib/auth/session'
-import { verifyCronAuth } from '@/lib/security/cron-auth'
-import { AUTO_PRODUCTION, needsRecording } from '@/lib/podcast/automatic-production'
 import { put } from '@vercel/blob'
 import { parseScriptText, type SegmentMetadata } from '@/lib/tts/script-parser'
 import { concatenateWithCrossfade, mixingSettingsToCrossfadeOptions, type AudioSegment } from '@/lib/audio/crossfade'
@@ -41,49 +39,26 @@ export async function POST(request: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
 
-  const body = await request.json().catch(() => ({}))
-  return processJob(body.jobId, false)
-}
-
-// Only the scheduler may start an unattended job. Never pick up a Studio
-// preview or an old manual job in the background.
-export async function GET(request: NextRequest) {
-  if (!verifyCronAuth(request).authorized) return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
-  return processJob(undefined, true)
-}
-
-async function processJob(requestedJobId: string | undefined, automatic: boolean) {
+  const body = await request.json().catch(() => null)
+  if (typeof body?.jobId !== 'string' || !body.jobId.trim()) {
+    return NextResponse.json({ error: 'Studio-Auftrag fehlt' }, { status: 400 })
+  }
   const supabase = createAdminClient()
-
-  // Get job to process
-  let job
-  if (requestedJobId) {
-    const { data, error } = await supabase
-      .from('podcast_jobs')
-      .select('*')
-      .eq('id', requestedJobId)
-      .eq('status', 'pending')
-      .single()
-
-    if (error || !data) {
-      return NextResponse.json({ error: 'Job not found or already completed' }, { status: 404 })
-    }
-    job = data
-  } else {
-    // Get oldest pending job
-    const query = supabase.from('podcast_jobs').select('*').eq('status', 'pending')
-    if (automatic) query.eq('created_by', AUTO_PRODUCTION)
-    const { data, error } = await query.order('created_at', { ascending: true }).limit(1).maybeSingle()
-    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    if (!data) {
-      return NextResponse.json({ message: 'No pending jobs' })
-    }
-    job = data
+  const { data: job, error } = await supabase
+    .from('podcast_jobs')
+    .select('*')
+    .eq('id', body.jobId)
+    .eq('status', 'pending')
+    .maybeSingle()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!job) return NextResponse.json({ error: 'Job not found or already started' }, { status: 404 })
+  if (job.created_by === 'podcast-on-publish') {
+    return NextResponse.json({ error: 'Automatischer Produktionsstart deaktiviert' }, { status: 410 })
   }
 
   console.log(`[Podcast Jobs] Processing job ${job.id}`)
 
-  // Competing ticks may see the same pending job. Only one can claim it.
+  // A duplicate request must not record the same Studio job twice.
   const { data: claimed, error: claimError } = await supabase
     .from('podcast_jobs')
     .update({
@@ -96,10 +71,6 @@ async function processJob(requestedJobId: string | undefined, automatic: boolean
   if (!claimed) return NextResponse.json({ message: 'Job already claimed' })
 
   try {
-    const unattended = job.created_by === AUTO_PRODUCTION
-    if (unattended && (!job.post_id || !await needsRecording(supabase, job.post_id))) {
-      throw new Error('Beitrag nicht mehr veröffentlicht oder schon vertont')
-    }
     // Parse script
     const lines = parseScriptText(job.script)
 
@@ -339,9 +310,6 @@ async function processJob(requestedJobId: string | undefined, automatic: boolean
     }
     const combinedBuffer = await concatenateWithCrossfade(segments, crossfadeOptions)
     const totalDuration = Math.round(masterDurationSeconds(combinedBuffer))
-    if (unattended && (!job.post_id || !await needsRecording(supabase, job.post_id))) {
-      throw new Error('Beitrag während der Aufnahme zurückgezogen oder bereits vertont')
-    }
     const combinedFileName = `podcasts/${safeTitle}-${timestamp}.mp3`
     const combinedBlob = await put(combinedFileName, combinedBuffer, {
       access: 'public',
