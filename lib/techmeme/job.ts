@@ -24,8 +24,8 @@ import { loadFeedCache, persistFeedCache, hostOf } from '@/lib/techmeme/feed-dis
 import { fetchSourceText, type FetchContext } from '@/lib/techmeme/fetch-text'
 import { buildQueueItem, filterKnownSources, storyKeyFor, type TechmemeQueueItem } from '@/lib/techmeme/queue-items'
 import { addToQueue } from '@/lib/news-queue/service'
-import { pickTopicStories, TOPIC_STORY_LIMIT } from '@/lib/techmeme/topic-selection'
-import { recordQueueEvents, type QueueEvent } from '@/lib/news-queue/events'
+import { reconcileTopicStories, TOPIC_STORY_LIMIT, type ActiveTopicStory } from '@/lib/techmeme/topic-selection'
+import { loadEventsForItems, recordQueueEvents, type QueueEvent } from '@/lib/news-queue/events'
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
@@ -54,6 +54,8 @@ export interface TechmemeRunResult {
   themen: number
   /** Bereits vorhandene Quellen, die nachträglich auf „Thema des Tages" gehoben wurden. */
   themenNachtraeglich: number
+  /** Ältere automatische Themen-Quellen, die für neuere Top-5-Stories freigegeben wurden. */
+  themenAbgeloest: number
   fehler: string[]
 }
 
@@ -139,10 +141,10 @@ async function loadStoryCounts(supabase: AdminClient): Promise<Map<string, numbe
  * sechs Läufen am Tag stünden bis zu dreißig Leitartikel im Post, jeder bis zu
  * 25 Sätze lang.
  */
-async function loadActiveTopicStories(supabase: AdminClient): Promise<Set<string>> {
+async function loadActiveTopicStories(supabase: AdminClient): Promise<ActiveTopicStory[]> {
   const { data, error } = await supabase
     .from('news_queue')
-    .select('metadata')
+    .select('id, metadata, total_score, queued_at, selected_at')
     .eq('status', 'selected')
     .eq('bundle_type', 'topic')
     .range(0, 999)
@@ -150,12 +152,129 @@ async function loadActiveTopicStories(supabase: AdminClient): Promise<Set<string
   if (error) {
     throw new Error(`Vorgemerkte Themen nicht lesbar: ${error.message}`)
   }
-  const keys = new Set<string>()
-  for (const zeile of (data ?? []) as Array<{ metadata: Record<string, unknown> | null }>) {
-    const key = zeile.metadata?.techmeme_story
-    if (typeof key === 'string') keys.add(key)
+
+  const rows = (data ?? []) as Array<{
+    id: string
+    metadata: Record<string, unknown> | null
+    total_score: number | null
+    queued_at: string | null
+    selected_at: string | null
+  }>
+  if (rows.length === 0) return []
+
+  let eventsByItem: Awaited<ReturnType<typeof loadEventsForItems>> | null = null
+  try {
+    eventsByItem = await loadEventsForItems(supabase, rows.map((r) => r.id))
+  } catch (err) {
+    console.warn(
+      '[Techmeme] queue_item_events nicht lesbar — alle aktiven Topics fail-safe gepinnt:',
+      err instanceof Error ? err.message : err,
+    )
   }
-  return keys
+
+  const byStory = new Map<string, ActiveTopicStory>()
+  for (const zeile of rows) {
+    const key = zeile.metadata?.techmeme_story
+    if (typeof key !== 'string' || key.length === 0) continue
+
+    let rowPinned = zeile.metadata?.techmeme !== true
+    if (!rowPinned) {
+      if (eventsByItem === null) {
+        rowPinned = true
+      } else {
+        const events = eventsByItem.get(zeile.id) ?? []
+        let latestSelectOrTopicActor: string | null = null
+        let lastTechmemeIdx = -1
+        for (let i = 0; i < events.length; i++) {
+          const ev = events[i]
+          if (ev.actor === 'techmeme') lastTechmemeIdx = i
+          if (ev.to_status === 'selected' || (ev.event === 'relabel' && ev.to_role === 'topic')) {
+            latestSelectOrTopicActor = ev.actor
+          }
+        }
+        if (latestSelectOrTopicActor !== null && latestSelectOrTopicActor !== 'techmeme') {
+          rowPinned = true
+        } else if (events.slice(lastTechmemeIdx + 1).some((ev) => ev.actor === 'operator')) {
+          rowPinned = true
+        }
+      }
+    }
+
+    const score = Number(zeile.total_score) || 0
+    const newestAt = zeile.queued_at ?? zeile.selected_at ?? ''
+    const existing = byStory.get(key)
+    if (!existing) {
+      byStory.set(key, { storyKey: key, pinned: rowPinned, maxScore: score, newestAt })
+    } else {
+      existing.pinned = existing.pinned || rowPinned
+      if (score > existing.maxScore) existing.maxScore = score
+      if (newestAt > existing.newestAt) existing.newestAt = newestAt
+    }
+  }
+
+  return [...byStory.values()]
+}
+
+/**
+ * Gibt Quellen älterer, nicht-gepinnter automatischer Themen-Stories wieder frei
+ * (status='pending', bundle_type=null, selected_at=null), wenn neuere
+ * Top-5-Stories die Slots übernehmen.
+ */
+export async function demoteReplacedTopicSources(
+  supabase: AdminClient,
+  demoteKeys: Set<string>,
+): Promise<number> {
+  if (demoteKeys.size === 0) return 0
+  const PAGE = 1000
+  const zuSenken: string[] = []
+
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('news_queue')
+      .select('id, metadata')
+      .eq('status', 'selected')
+      .eq('bundle_type', 'topic')
+      .range(from, from + PAGE - 1)
+    if (error) {
+      throw new Error(`Abzuloesende Themen nicht lesbar: ${error.message}`)
+    }
+    const seite = (data ?? []) as Array<{ id: string; metadata: Record<string, unknown> | null }>
+    for (const zeile of seite) {
+      const key = zeile.metadata?.techmeme_story
+      if (typeof key === 'string' && demoteKeys.has(key)) zuSenken.push(zeile.id)
+    }
+    if (seite.length < PAGE) break
+  }
+  if (zuSenken.length === 0) return 0
+
+  const UPDATE_BATCH = 100
+  let abgeloest = 0
+  for (let i = 0; i < zuSenken.length; i += UPDATE_BATCH) {
+    const batch = zuSenken.slice(i, i + UPDATE_BATCH)
+    const { error } = await supabase
+      .from('news_queue')
+      .update({ status: 'pending', bundle_type: null, selected_at: null })
+      .in('id', batch)
+      .eq('status', 'selected')
+      .eq('bundle_type', 'topic')
+    if (error) {
+      throw new Error(`Abzuloesende Themen-Zuordnung fehlgeschlagen: ${error.message}`)
+    }
+    abgeloest += batch.length
+
+    const events: QueueEvent[] = batch.map((id) => ({
+      queue_item_id: id,
+      event: 'reset',
+      actor: 'techmeme',
+      from_status: 'selected',
+      to_status: 'pending',
+      from_role: 'topic',
+      to_role: null,
+      reason: 'replaced_by_newer_top5',
+    }))
+    await recordQueueEvents(supabase, events)
+  }
+  return abgeloest
 }
 
 /**
@@ -300,7 +419,7 @@ export async function runTechmemeJob(
   const ergebnis: TechmemeRunResult = {
     stories: 0, relevant: 0, kandidaten: 0, verarbeitet: 0,
     hinzugefuegt: 0, ohneText: 0, offen: 0, modi: {}, themen: 0,
-    themenNachtraeglich: 0, fehler: [],
+    themenNachtraeglich: 0, themenAbgeloest: 0, fehler: [],
   }
 
   const stories = await fetchTopStories(opts.maxStories ?? 20)
@@ -319,10 +438,12 @@ export async function runTechmemeJob(
 
   // Die obersten Stories werden „Thema des Tages" — ein gebündelter Leitartikel
   // je Story, der alle ihre Quellen zusammenführt (Betreiber-Vorgabe).
-  const themen = pickTopicStories(
+  const activeTopics = await loadActiveTopicStories(supabase)
+  const { keep: themen, demote } = reconcileTopicStories(
     relevante.map((s) => storyKeyFor(s)),
-    await loadActiveTopicStories(supabase),
+    activeTopics,
   )
+  ergebnis.themenAbgeloest = await demoteReplacedTopicSources(supabase, demote)
   ergebnis.themen = Math.min(themen.size, TOPIC_STORY_LIMIT)
   ergebnis.themenNachtraeglich = await promoteExistingTopicSources(supabase, themen)
 

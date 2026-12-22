@@ -114,6 +114,7 @@ export interface ExaRadarQuery {
   label: string
   query: string
   enabled: boolean
+  monitorId?: string | null
 }
 
 export interface ExaRadarConfig {

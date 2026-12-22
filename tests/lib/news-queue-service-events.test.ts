@@ -551,6 +551,27 @@ describe('addToQueue', () => {
     expect(recordedEvents()).toEqual([])
   })
 
+  it('setzt selected_at nur bei status selected, nicht bei explizitem status pending', async () => {
+    state.queues.newsletter_sources = [{ data: [], error: null }]
+    state.queues.news_queue = [{
+      data: [
+        { id: 'q1', daily_repo_id: null, source_url: 'https://x/sel', bundle_type: 'topic', status: 'selected' },
+        { id: 'q2', daily_repo_id: null, source_url: 'https://x/pend', bundle_type: null, status: 'pending' },
+      ],
+      error: null,
+    }]
+
+    await addToQueue([
+      { title: 'Selected item', sourceUrl: 'https://x/sel', bundleType: 'topic', status: 'selected', metadata: { techmeme: true } },
+      { title: 'Pending item', sourceUrl: 'https://x/pend', status: 'pending', metadata: { techmeme: true } },
+    ])
+
+    const upsertRows = state.chains.news_queue[0].upsert.mock.calls[0][0] as Array<Record<string, unknown>>
+    expect(typeof upsertRows[0].selected_at).toBe('string')
+    expect(upsertRows[1].status).toBe('pending')
+    expect(upsertRows[1]).not.toHaveProperty('selected_at')
+  })
+
   it('selected-Item ohne dailyRepoId und sourceUrl: kein Zuordnungsschlüssel, kein Event (bewusste Lücke)', async () => {
     state.queues.news_queue = [{ data: [{ id: 'q9', daily_repo_id: null, source_url: null, bundle_type: null, status: 'selected' }], error: null }]
 

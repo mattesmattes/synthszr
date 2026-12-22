@@ -1,30 +1,16 @@
-import { timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { isAdminRequest } from '@/lib/auth/session'
 import { verifyCronAuth } from '@/lib/security/cron-auth'
 import { safeFetch } from '@/lib/security/ssrf'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
+import { hitsToPages, type ExaHit } from '@/lib/webcrawl/exa'
 import { loadExaRadarConfig, saveExaRadarConfig } from '@/lib/webcrawl/sources'
 import { triageWebcrawlBatch } from '@/lib/webcrawl/triage'
 import { ingestTriagedArticles } from '@/lib/webcrawl/ingest'
-import type { ExaRadarConfig, ExtractedPage } from '@/lib/webcrawl/types'
+import type { ExaRadarConfig } from '@/lib/webcrawl/types'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
-
-function verifyWebhookSecret(provided: string | null): boolean {
-  const expected = process.env.EXA_WEBHOOK_SECRET
-  if (!provided || !expected) return false
-  const a = Buffer.from(provided, 'utf8')
-  const b = Buffer.from(expected, 'utf8')
-  if (a.length !== b.length) return false
-  try {
-    return timingSafeEqual(a, b)
-  } catch {
-    return false
-  }
-}
 
 export async function GET(request: NextRequest) {
   if (!(await isAdminRequest(request))) {
@@ -35,7 +21,10 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     config,
     configured: Boolean(process.env.EXA_API_KEY),
-    webhookConfigured: Boolean(process.env.EXA_WEBHOOK_SECRET),
+    webhookConfigured: Boolean(
+      process.env.EXA_MONITOR_WEBHOOK_SECRETS?.trim() || process.env.EXA_WEBHOOK_SECRET?.trim(),
+    ),
+    webhookUrl: '/api/webhook/exa',
   })
 }
 
@@ -46,16 +35,28 @@ export async function PUT(request: NextRequest) {
   const body = (await request.json().catch(() => ({}))) as Partial<ExaRadarConfig>
   const supabase = createAdminClient()
   const current = await loadExaRadarConfig(supabase)
+  const existingById = new Map(current.queries.map((q) => [q.id, q]))
 
   const queries = Array.isArray(body.queries)
     ? body.queries
         .filter((q) => q && typeof q.query === 'string' && q.query.trim())
-        .map((q, idx) => ({
-          id: typeof q.id === 'string' && q.id.trim() ? q.id.trim() : `exa-${idx + 1}`,
-          label: typeof q.label === 'string' && q.label.trim() ? q.label.trim() : q.query.trim().slice(0, 48),
-          query: q.query.trim(),
-          enabled: q.enabled !== false,
-        }))
+        .map((q, idx) => {
+          const id = typeof q.id === 'string' && q.id.trim() ? q.id.trim() : `exa-${idx + 1}`
+          const existing = existingById.get(id)
+          const monitorId =
+            q.monitorId === undefined
+              ? existing?.monitorId ?? null
+              : typeof q.monitorId === 'string' && q.monitorId.trim()
+                ? q.monitorId.trim()
+                : null
+          return {
+            id,
+            label: typeof q.label === 'string' && q.label.trim() ? q.label.trim() : q.query.trim().slice(0, 48),
+            query: q.query.trim(),
+            enabled: q.enabled !== false,
+            ...(monitorId !== null ? { monitorId } : {}),
+          }
+        })
     : current.queries
 
   const next: ExaRadarConfig = {
@@ -67,67 +68,19 @@ export async function PUT(request: NextRequest) {
   return NextResponse.json({ config: next })
 }
 
-interface ExaHit {
-  url?: string
-  title?: string
-  text?: string
-  publishedDate?: string
-  highlights?: string[]
-}
-
-function hitsToPages(hits: ExaHit[]): ExtractedPage[] {
-  const out: ExtractedPage[] = []
-  for (const hit of hits) {
-    const url = typeof hit.url === 'string' ? sanitizeUrl(hit.url.trim()) : null
-    if (!url) continue
-    const content = [
-      ...(Array.isArray(hit.highlights) ? hit.highlights : []),
-      typeof hit.text === 'string' ? hit.text : '',
-    ]
-      .join('\n\n')
-      .trim()
-    if (content.length < 150) continue
-    out.push({
-      url,
-      title: hit.title?.trim() || url,
-      content: content.slice(0, 30_000),
-      publishedAt: hit.publishedDate ?? null,
-      extractedVia: 'readability',
-    })
-  }
-  return out
-}
-
 export async function POST(request: NextRequest) {
-  const webhookOk = verifyWebhookSecret(request.headers.get('x-exa-webhook-secret'))
-  const authorized = webhookOk || (await isAdminRequest(request)) || verifyCronAuth(request).authorized
+  const authorized = (await isAdminRequest(request)) || verifyCronAuth(request).authorized
   if (!authorized) {
     return NextResponse.json({ error: 'Nicht autorisiert' }, { status: 401 })
   }
 
   const body = (await request.json().catch(() => ({}))) as {
-    results?: ExaHit[]
     dryRun?: boolean
   }
   const dryRun = body.dryRun === true
   const supabase = createAdminClient()
 
-  // Mode 1: Webhook push with pre-fetched results
-  if (Array.isArray(body.results)) {
-    const pages = hitsToPages(body.results)
-    if (pages.length === 0) {
-      return NextResponse.json({ ok: true, found: 0, saved: 0, queued: 0 })
-    }
-    const triaged = await triageWebcrawlBatch(
-      pages,
-      { id: 'exa-webhook', name: 'Exa Semantic Radar', category: 'research' },
-      { tierUsed: 'exa' },
-    )
-    const ingest = await ingestTriagedArticles(supabase, triaged, { dryRun, runEmbeddings: !dryRun })
-    return NextResponse.json({ ok: true, found: pages.length, ...ingest })
-  }
-
-  // Mode 2: Active search across enabled queries in ExaRadarConfig
+  // Active search across enabled queries in ExaRadarConfig
   const apiKey = process.env.EXA_API_KEY
   if (!apiKey) {
     return NextResponse.json(

@@ -36,3 +36,68 @@ export function pickTopicStories(storyKeys: string[], aktiv: Set<string>): Set<s
   }
   return gewaehlt
 }
+
+export interface ActiveTopicStory {
+  storyKey: string
+  pinned: boolean
+  maxScore: number
+  newestAt: string
+}
+
+/**
+ * Gleicht bestehende „Thema des Tages"-Slots mit den aktuellen Top-5-Stories ab.
+ *
+ * - Gepinnte Stories (Operator-/Agent-Auswahl oder Nicht-Techmeme-Herkunft)
+ *   werden NIE verdrängt.
+ * - Aktuelle Top-5-Stories dürfen ältere, nicht-gepinnte Auto-Topics ablösen,
+ *   damit abendliche Breaking-News-Launches (z. B. US-Zeitzone) nicht 24h lang
+ *   von Vormittags-Stories ausgesperrt bleiben.
+ * - Fehlen in einem ruhigen Lauf < 5 aktuelle Stories, bleiben die stärksten
+ *   bisherigen Auto-Topics (Score DESC, dann newestAt DESC) erhalten.
+ */
+export function reconcileTopicStories(
+  storyKeys: string[],
+  activeStories: ActiveTopicStory[],
+): { keep: Set<string>; demote: Set<string> } {
+  const keep = new Set<string>()
+  const unpinned: ActiveTopicStory[] = []
+
+  for (const active of activeStories) {
+    if (active.pinned) {
+      keep.add(active.storyKey)
+    } else {
+      unpinned.push(active)
+    }
+  }
+
+  for (const key of storyKeys.slice(0, TOPIC_STORY_LIMIT)) {
+    if (keep.size >= TOPIC_STORY_LIMIT) break
+    keep.add(key)
+  }
+
+  if (keep.size < TOPIC_STORY_LIMIT) {
+    const remaining = [...unpinned]
+      .filter((a) => !keep.has(a.storyKey))
+      .sort((a, b) => {
+        if (b.maxScore !== a.maxScore) return b.maxScore - a.maxScore
+        const ta = Date.parse(a.newestAt)
+        const tb = Date.parse(b.newestAt)
+        const na = Number.isNaN(ta) ? 0 : ta
+        const nb = Number.isNaN(tb) ? 0 : tb
+        return nb - na
+      })
+    for (const active of remaining) {
+      if (keep.size >= TOPIC_STORY_LIMIT) break
+      keep.add(active.storyKey)
+    }
+  }
+
+  const demote = new Set<string>()
+  for (const active of unpinned) {
+    if (!keep.has(active.storyKey)) {
+      demote.add(active.storyKey)
+    }
+  }
+
+  return { keep, demote }
+}

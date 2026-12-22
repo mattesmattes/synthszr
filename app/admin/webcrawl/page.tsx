@@ -652,8 +652,10 @@ export default function AdminWebcrawlPage() {
               </CardTitle>
               <CardDescription className="text-xs">
                 Findet relevante KI-Releases und Studien im gesamten Web, auch ohne feste URL in der Watchlist.
-                Benötigt <code>EXA_API_KEY</code> (optional <code>EXA_WEBHOOK_SECRET</code> für Exa Monitors Webhooks an{' '}
-                <code>/api/admin/webcrawl/exa</code>).
+                Benötigt <code>EXA_API_KEY</code> für manuelle Suchen. Exa Monitors Webhooks laufen über{' '}
+                <code>/api/webhook/exa</code> mit <code>Exa-Signature</code> (HMAC-SHA256) und{' '}
+                <code>EXA_MONITOR_WEBHOOK_SECRETS</code> (JSON-Map je <code>monitorId</code>) bzw. optional{' '}
+                <code>EXA_WEBHOOK_SECRET</code>.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

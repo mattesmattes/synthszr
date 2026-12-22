@@ -386,7 +386,12 @@ export async function addToQueue(
       content_length: item.contentLength ?? (item.content?.length || 0),
       email_received_at: item.emailReceivedAt || null,
       ...(item.bundleType ? { bundle_type: item.bundleType } : {}),
-      ...(item.status ? { status: item.status, selected_at: new Date().toISOString() } : {}),
+      ...(item.status
+        ? {
+            status: item.status,
+            ...(item.status === 'selected' ? { selected_at: new Date().toISOString() } : {}),
+          }
+        : {}),
       ...(item.expiresInHours
         ? { expires_at: new Date(Date.now() + item.expiresInHours * 60 * 60 * 1000).toISOString() }
         : {}),

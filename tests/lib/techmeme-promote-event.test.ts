@@ -168,3 +168,78 @@ describe('promoteExistingTopicSources', () => {
     expect(client.from).not.toHaveBeenCalled()
   })
 })
+
+describe('demoteReplacedTopicSources', () => {
+  it('setzt abgeloeste Auto-Topics auf pending/null zurueck und schreibt reset-Events', async () => {
+    const { demoteReplacedTopicSources } = await import('@/lib/techmeme/job')
+    state.queues['news_queue'] = [
+      {
+        data: [
+          { id: 'old-a', metadata: { techmeme_story: 'old-story' } },
+          { id: 'keep-b', metadata: { techmeme_story: 'active-story' } },
+        ],
+        error: null,
+      },
+      { data: null, error: null },
+    ]
+
+    const n = await demoteReplacedTopicSources(client, new Set(['old-story']))
+
+    expect(n).toBe(1)
+    const update = state.chains['news_queue'][1]
+    expect(update.update).toHaveBeenCalledWith({ status: 'pending', bundle_type: null, selected_at: null })
+    expect(update.in).toHaveBeenCalledWith('id', ['old-a'])
+    expect(update.eq).toHaveBeenCalledWith('status', 'selected')
+    expect(update.eq).toHaveBeenCalledWith('bundle_type', 'topic')
+
+    expect(insertedEvents()).toEqual([
+      {
+        queue_item_id: 'old-a',
+        event: 'reset',
+        actor: 'techmeme',
+        from_status: 'selected',
+        to_status: 'pending',
+        from_role: 'topic',
+        to_role: null,
+        reason: 'replaced_by_newer_top5',
+      },
+    ])
+  })
+
+  it('senkt 101 Zeilen in zwei Batches mit passenden Event-Scheiben', async () => {
+    const { demoteReplacedTopicSources } = await import('@/lib/techmeme/job')
+    const rows = Array.from({ length: 101 }, (_, i) => ({
+      id: `d-${i}`,
+      metadata: { techmeme_story: 'replaced-story' },
+    }))
+    state.queues['news_queue'] = [
+      { data: rows, error: null },
+      { data: null, error: null },
+      { data: null, error: null },
+    ]
+
+    const n = await demoteReplacedTopicSources(client, new Set(['replaced-story']))
+
+    expect(n).toBe(101)
+    const [, batch1, batch2] = state.chains['news_queue']
+    expect(batch1.in.mock.calls[0][1]).toHaveLength(100)
+    expect(batch2.in).toHaveBeenCalledWith('id', ['d-100'])
+    expect(state.chains['queue_item_events']).toHaveLength(2)
+    expect(insertedEvents()).toHaveLength(101)
+    expect(insertedEvents()[100]).toMatchObject({
+      queue_item_id: 'd-100',
+      event: 'reset',
+      actor: 'techmeme',
+      from_role: 'topic',
+      to_role: null,
+      reason: 'replaced_by_newer_top5',
+    })
+  })
+
+  it('ist bei leerem Set ein No-op', async () => {
+    const { demoteReplacedTopicSources } = await import('@/lib/techmeme/job')
+
+    expect(await demoteReplacedTopicSources(client, new Set())).toBe(0)
+    expect(client.from).not.toHaveBeenCalled()
+  })
+})
