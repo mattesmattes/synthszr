@@ -6,15 +6,21 @@
  * List recent jobs
  */
 
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
+import { activeStudioJob, runStudioScript } from '@/lib/podcast/studio-production'
+import { STUDIO_OWNER, type StudioRequest } from '@/lib/podcast/studio-phases'
+import { stripLoneSurrogates } from '@/lib/claude/sanitize'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAdmin } from '@/lib/auth/session'
 import { parseScriptText, type PodcastLine } from '@/lib/tts/script-parser'
 import { isGeminiTTSModel, isGeminiVoiceId } from '@/lib/tts/gemini-voices'
 import { OPENAI_REALTIME_VOICE_IDS, isOpenAIRealtimeModel, isOpenAIRealtimeVoice } from '@/lib/tts/podcast-voices'
 
+export const maxDuration = 800
+
 interface CreateJobRequest {
-  script: string | PodcastLine[]
+  studio?: StudioRequest & { id: string }
+  script?: string | PodcastLine[]
   hostVoiceId: string
   guestVoiceId: string
   provider?: 'elevenlabs' | 'openai' | 'gemini'
@@ -31,27 +37,26 @@ export async function POST(request: NextRequest) {
   try {
     const body: CreateJobRequest = await request.json()
 
-    if (!body.script) {
+    if (!body.script && !body.studio) {
       return NextResponse.json({ error: 'Script is required' }, { status: 400 })
     }
 
-    // Parse script if string
-    let lines: PodcastLine[]
-    let scriptText: string
-
-    if (typeof body.script === 'string') {
-      lines = parseScriptText(body.script)
-      scriptText = body.script
-    } else {
-      lines = body.script
-      scriptText = lines.map(l => `${l.speaker}: ${l.text}`).join('\n')
-    }
-
-    if (lines.length === 0) {
-      return NextResponse.json(
-        { error: 'Script has no valid dialogue lines' },
-        { status: 400 }
-      )
+    const studio = body.studio
+    let scriptText = ''
+    let lines: PodcastLine[] = []
+    if (studio) {
+      if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(studio.id) ||
+          typeof studio.postId !== 'string' || !studio.postId.trim() ||
+          !['de', 'en', 'cs', 'nds'].includes(studio.locale) ||
+          !Number.isFinite(studio.durationMinutes) || studio.durationMinutes < 5 || studio.durationMinutes > 30 ||
+          typeof studio.testRun !== 'boolean' || (studio.smalltalkTopic != null && typeof studio.smalltalkTopic !== 'string') ||
+          !body.hostVoiceId || !body.guestVoiceId || !['openai', 'gemini'].includes(body.provider ?? '')) {
+        return NextResponse.json({ error: 'Ungültiger Studio-Auftrag' }, { status: 400 })
+      }
+    } else if (body.script) {
+      lines = typeof body.script === 'string' ? parseScriptText(body.script) : body.script
+      scriptText = typeof body.script === 'string' ? body.script : lines.map(l => `${l.speaker}: ${l.text}`).join('\n')
+      if (!lines.length) return NextResponse.json({ error: 'Script has no valid dialogue lines' }, { status: 400 })
     }
 
     // Gemini-TTS (Podcast Studio, seit 2026-11-16): Modell und Stimmen prüfen,
@@ -81,6 +86,13 @@ export async function POST(request: NextRequest) {
     const { data: job, error } = await supabase
       .from('podcast_jobs')
       .insert({
+        ...(studio ? {
+          id: studio.id, created_by: STUDIO_OWNER, job_kind: 'script_audio', studio_phase: 'queued', progress: 0,
+          script_request: {
+            postId: studio.postId, locale: studio.locale, durationMinutes: studio.durationMinutes, testRun: studio.testRun,
+            smalltalkTopic: stripLoneSurrogates(studio.smalltalkTopic?.trim().slice(0, 500) ?? ''),
+          },
+        } : {}),
         script: scriptText,
         host_voice_id: body.hostVoiceId,
         guest_voice_id: body.guestVoiceId,
@@ -89,12 +101,17 @@ export async function POST(request: NextRequest) {
         title: body.title,
         total_lines: lines.length,
         status: 'pending',
-        post_id: body.postId || null,           // Link to generated_posts for auto-sync
-        source_locale: body.sourceLocale || 'en',
+        post_id: studio ? (studio.testRun ? null : studio.postId) : body.postId || null,
+        source_locale: studio?.locale || body.sourceLocale || 'en',
       })
       .select()
       .single()
 
+    if (studio && error?.code === '23505') {
+      const current = await activeStudioJob(supabase)
+      if (current) return NextResponse.json({ jobId: current.id, existing: true }, { status: 202 })
+      return NextResponse.json({ error: 'Dieser Auftrag wurde bereits verarbeitet.' }, { status: 409 })
+    }
     if (error) {
       console.error('[Podcast Jobs] Failed to create job:', error)
       return NextResponse.json({ error: 'Failed to create job' }, { status: 500 })
@@ -102,7 +119,12 @@ export async function POST(request: NextRequest) {
 
     console.log(`[Podcast Jobs] Created job ${job.id} with ${lines.length} lines`)
 
-    // Note: Processing is triggered by the client calling /api/podcast/jobs/process
+    if (studio) {
+      // The durable row exists before we acknowledge the click. A scheduled
+      // tick can take over if the immediate start never runs.
+      after(async () => { await runStudioScript(job.id) })
+      return NextResponse.json({ jobId: job.id }, { status: 202 })
+    }
 
     return NextResponse.json({
       success: true,

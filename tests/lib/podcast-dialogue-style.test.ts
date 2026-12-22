@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest'
 import { DIALOGUE_STYLE_RULES_DE, DIALOGUE_STYLE_RULES_EN, resolveDialogueRules } from '@/lib/podcast/dialogue-style'
 
 // Seit 2026-11-14 liegen die Vorlagen in lib/podcast/script-templates.ts, die Ersetzung bleibt in der Route.
-const ROUTE = readFileSync('app/api/podcast/generate-script/route.ts', 'utf-8') + '\n' + readFileSync('lib/podcast/script-templates.ts', 'utf-8')
+const ROUTE = readFileSync('lib/podcast/generate-studio-script.ts', 'utf-8') + '\n' + readFileSync('lib/podcast/script-templates.ts', 'utf-8')
 const ADMIN_PAGE = readFileSync('app/admin/audio/page.tsx', 'utf-8')
 const SETTINGS_API = readFileSync('app/api/admin/tts-settings/route.ts', 'utf-8')
 const SETTINGS_LOADER = readFileSync('lib/tts/openai-tts.ts', 'utf-8')

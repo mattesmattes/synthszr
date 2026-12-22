@@ -721,26 +721,26 @@ export default async function ArchitecturePage() {
             <li>Host / guest voice selection persisted in <Code>settings</Code> table</li>
             <li>Mid-sentence emotion tags are stripped</li>
             <li>&quot;Synthszr&quot; → &quot;Synthesizer&quot; pronunciation fix</li>
-            <li>Per-call timeout + per-line progress during podcast generation</li>
+            <li>Per-call timeout and progress after each batch of verified lines</li>
             <li>Script generation uses streaming to avoid Vercel 10-min timeout</li>
           </ul>
         </Subsection>
 
         <Subsection title="Job Queue">
           <ul className="list-disc pl-5 space-y-1 text-sm">
-            <li><Code>POST /api/podcast/jobs</Code> → <Code>podcast_jobs</Code> record (status=pending)</li>
-            <li><Code>POST /api/podcast/jobs/process</Code> → async processing (800s timeout)</li>
-            <li>5 parallel TTS requests with exponential backoff retry</li>
-            <li>Progress tracking: <Code>current_line</Code>, <Code>progress</Code>, <Code>error_message</Code></li>
-            <li>Polling via <Code>GET /api/podcast/[postId]</Code> every 5s</li>
+            <li><Code>POST /api/podcast/jobs</Code> stores a manual Studio request before starting the script in the background.</li>
+            <li><Code>GET /api/podcast/jobs/advance</Code> advances pending Studio work every minute. Script and recording have separate 800-second budgets.</li>
+            <li><Code>POST /api/podcast/jobs/process</Code> records an existing script for audio-only requests.</li>
+            <li>The Studio reads <Code>GET /api/podcast/jobs/studio</Code> every 2.5 seconds during production and restores progress after reopening.</li>
           </ul>
         </Subsection>
 
         <FileTable files={[
-          ['app/api/podcast/generate-script/route.ts', 'Script generation with personality'],
+          ['lib/podcast/generate-studio-script.ts', 'Shared script generation with personality'],
           ['app/api/podcast/generate/route.ts', 'Sync audio generation (5min)'],
           ['app/api/podcast/jobs/route.ts', 'Job queue CRUD'],
-          ['app/api/podcast/jobs/process/route.ts', 'Async job processing (800s)'],
+          ['lib/podcast/studio-production.ts', 'Studio queue and recovery'],
+          ['lib/podcast/record-job.ts', 'Shared audio processing and episode memory'],
           ['lib/tts/', 'TTS providers, MP3 concat, emotion handling'],
           ['components/audio-player.tsx', 'Public player with flying nav'],
         ]} />

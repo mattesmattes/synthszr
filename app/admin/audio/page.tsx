@@ -4,6 +4,8 @@ import { Suspense, useEffect, useState, useRef, useCallback, useMemo } from 'rea
 import dynamic from 'next/dynamic'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { Volume2, Mic, CheckCircle, Loader2, Save, Play, AlertTriangle, Info, Pause, Sparkles, Clock, FileText, Headphones, Users, History, Radio, FlaskConical } from 'lucide-react'
+import { useStudioProduction } from '@/components/admin/audio/use-studio-production'
+import { StudioProgress } from '@/components/admin/audio/studio-progress'
 import { StereoPodcastPlayer } from '@/components/stereo-podcast-player'
 import { episodeWords } from '@/lib/tts/script-parser'
 import type { SegmentMetadata } from '@/lib/audio/stereo-mixer'
@@ -143,7 +145,6 @@ function AudioPage() {
   // (Betreiber 2026-11-10: „Podcast generieren" war während der
   // Script-Erzeugung klickbar). Der State sperrt die Buttons, der Ref fängt
   // einen Doppelklick ab, bevor React neu gerendert hat.
-  const podcastBusy = scriptGenerating || podcastGenerating
   const podcastBusyRef = useRef(false)
   const [scriptModified, setScriptModified] = useState(false)
 
@@ -218,10 +219,50 @@ function AudioPage() {
     : (latestEpisode?.post_id || selectedPostId || '')
 
   // Job-based podcast generation state
-  const [podcastJobId, setPodcastJobId] = useState<string | null>(null)
   const [podcastProgress, setPodcastProgress] = useState(0)
   const [podcastCurrentLine, setPodcastCurrentLine] = useState(0)
   const [podcastTotalLines, setPodcastTotalLines] = useState(0)
+
+  const restoredStudioPost = useRef(false)
+  const studioAudioUrl = useRef<string | null>(null)
+  const studio = useStudioProduction(job => {
+    const request = job.script_request
+    restoredStudioPost.current = true
+    smalltalkEdited.current = true
+    setSelectedPostId(request.postId)
+    setSelectedLocale(request.locale as PodcastLocale)
+    setSmalltalkTopic(request.smalltalkTopic || '')
+    setTestRun(request.testRun)
+    setPodcastAudioUrl(null)
+    setPodcastError(null)
+    setPodcastScript('')
+    setScriptGenerated(false)
+    setScriptRunInfo(null)
+    setScriptModified(false)
+    setSegmentUrls([])
+    setSegmentMetadata([])
+  }, (job, details) => {
+    if (details.script) {
+      setPodcastScript(details.script)
+      setScriptRunInfo(job.script_request.runInfo ?? null)
+      setScriptGenerated(true)
+      setRegieRefresh(n => n + 1)
+    }
+    if (details.audioUrl) {
+      studioAudioUrl.current = details.audioUrl
+      const metadata = job.script_request.metadata
+      setPodigeeEpisodeUrl(null)
+      setPodigeeError(!metadata && !job.script_request.testRun ? 'Englischer Titel und Shownotes fehlen.' : null)
+      setPodigeeTitle(metadata?.title ?? '')
+      setPodigeeSubtitle(metadata?.subtitle ?? '')
+      setPodigeeDescription(metadata?.description ?? '')
+      setPodcastAudioUrl(details.audioUrl)
+      setPodcastDurationSeconds(details.durationSeconds ?? null)
+      setSegmentUrls(details.segmentUrls ?? [])
+      setSegmentMetadata(details.segmentMetadata ?? [])
+    }
+  })
+  const podcastBusy = scriptGenerating || podcastGenerating || studio.busy
 
   // Estimated word count
   const estimatedWordCount = episodeWords(podcastDuration)
@@ -296,7 +337,7 @@ function AudioPage() {
 
   // Auto-translate when a new session recording is ready
   useEffect(() => {
-    if (!podcastAudioUrl || !selectedPostId) return
+    if (!podcastAudioUrl || !selectedPostId || podcastAudioUrl === studioAudioUrl.current) return
     const post = recentPosts.find(p => p.id === selectedPostId)
     if (!post) return
     setPodigeeEpisodeUrl(null)
@@ -422,7 +463,7 @@ function AudioPage() {
         const data = await res.json()
         const posts = data.posts || []
         setRecentPosts(posts)
-        if (posts.length > 0 && !selectedPostId) {
+        if (posts.length > 0 && !selectedPostId && !restoredStudioPost.current) {
           setSelectedPostId(posts[0].id)
         }
       }
@@ -617,7 +658,6 @@ function AudioPage() {
     setScriptGenerated(true)
     setScriptModified(false)
     setPodcastAudioUrl(null)
-    return data.script
   }
 
   async function generateScriptFromPost() {
@@ -640,34 +680,41 @@ function AudioPage() {
     }
   }
 
-  async function generateScriptAndPodcast() {
-    if (podcastBusyRef.current) return
-    if (!selectedPostId) {
-      setPodcastError('Bitte wähle einen Post aus')
-      return
+  function recordingOptions() {
+    // Anbieter aus Admin → Audio → Recording; Gemini mit der Besetzung der Skriptsprache.
+    const useGemini = ttsProvider === 'gemini'
+    const geminiVoices = geminiCast.voices[ttsLangOf(selectedLocale)]
+    const linkToPost = !!selectedPostId && !testRun
+    return {
+      hostVoiceId: useGemini ? geminiVoices.host : openaiHostVoice,
+      guestVoiceId: useGemini ? geminiVoices.guest : openaiGuestVoice,
+      provider: useGemini ? ('gemini' as const) : ('openai' as const),
+      model: useGemini ? geminiCast.model : openaiModel,
+      title: linkToPost ? `podcast-${selectedPostId}` : `test-${useGemini ? 'gemini' : 'openai'}-${Date.now()}`,
+      postId: linkToPost ? selectedPostId : undefined,
+      sourceLocale: selectedLocale,
     }
-    podcastBusyRef.current = true
-    setScriptGenerating(true)
-    setPodcastError(null)
-    let generatedScript: string
-    try {
-      generatedScript = await requestStudioScript()
-    } catch (error) {
-      console.error('Script generation error:', error)
-      setPodcastError(describeScriptError(error))
-      setScriptGenerating(false)
-      podcastBusyRef.current = false
-      return
-    }
-    setScriptGenerating(false)
-    // Automatically proceed to audio generation with the freshly generated script.
-    // Die Sperre bleibt gehalten und geht an die Audio-Erzeugung über.
-    generatePodcast(generatedScript, { lockHeld: true })
   }
 
-  async function generatePodcast(scriptOverride?: string, opts: { lockHeld?: boolean } = {}) {
-    if (podcastBusyRef.current && !opts.lockHeld) return
-    const script = scriptOverride || podcastScript
+  async function generateScriptAndPodcast() {
+    if (podcastBusyRef.current || podcastBusy || !selectedPostId) return
+    podcastBusyRef.current = true
+    setPodcastError(null)
+    try {
+      await studio.start({
+        postId: selectedPostId, locale: selectedLocale, durationMinutes: podcastDuration,
+        smalltalkTopic: smalltalkTopic.trim().slice(0, 500) || undefined, testRun,
+      }, recordingOptions())
+    } catch (error) {
+      setPodcastError(describeScriptError(error))
+    } finally {
+      podcastBusyRef.current = false
+    }
+  }
+
+  async function generatePodcast() {
+    if (podcastBusyRef.current || podcastBusy) return
+    const script = podcastScript
     if (!script.trim()) {
       setPodcastError('Bitte gib ein Script ein')
       podcastBusyRef.current = false
@@ -681,21 +728,7 @@ function AudioPage() {
     setPodcastCurrentLine(0)
 
     try {
-      // Anbieter aus Admin → Audio → Recording; Gemini mit der Besetzung der Skriptsprache.
-      const useGemini = ttsProvider === 'gemini'
-      const geminiVoices = geminiCast.voices[ttsLangOf(selectedLocale)]
-      const linkToPost = !!selectedPostId && !testRun
-      const requestBody = {
-        script,
-        hostVoiceId: useGemini ? geminiVoices.host : openaiHostVoice,
-        guestVoiceId: useGemini ? geminiVoices.guest : openaiGuestVoice,
-        provider: useGemini ? ('gemini' as const) : ('openai' as const),
-        model: useGemini ? geminiCast.model : openaiModel,
-        title: linkToPost ? `podcast-${selectedPostId}` : `test-${useGemini ? 'gemini' : 'openai'}-${Date.now()}`,
-        postId: linkToPost ? selectedPostId : undefined,
-        sourceLocale: selectedLocale,
-      }
-
+      const requestBody = { ...recordingOptions(), script }
       const createRes = await fetch('/api/podcast/jobs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -706,7 +739,6 @@ function AudioPage() {
       if (!createRes.ok) throw new Error(createData.error || 'Job-Erstellung fehlgeschlagen')
 
       const jobId = createData.jobId
-      setPodcastJobId(jobId)
       setPodcastTotalLines(createData.totalLines)
 
       // The request stays open for the whole recording. A failed request may
@@ -757,7 +789,6 @@ function AudioPage() {
       setPodcastError(error instanceof Error ? error.message : 'Unbekannter Fehler')
     } finally {
       setPodcastGenerating(false)
-      setPodcastJobId(null)
       podcastBusyRef.current = false
     }
   }
@@ -777,7 +808,7 @@ function AudioPage() {
   // ---------------------------------------------------------------------------
 
   return (
-    <div className="p-4 md:p-6 lg:p-8 max-w-full overflow-x-hidden">
+    <div className="p-4 md:p-6 lg:p-8 max-w-full overflow-x-clip">
       <div className="mb-6">
         <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2.5">
           <Volume2 className="h-6 w-6" />
@@ -788,6 +819,8 @@ function AudioPage() {
         </p>
       </div>
 
+      <StudioProgress studio={studio} disabled={scriptGenerating || podcastGenerating}
+        title={recentPosts.find(post => post.id === studio.job?.script_request.postId)?.title} />
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="grid w-full max-w-3xl grid-cols-6">
           <TabsTrigger value="episode" className="flex items-center gap-2">
@@ -836,7 +869,7 @@ function AudioPage() {
               <div className="space-y-3 p-4 bg-muted/30 rounded-lg border">
                 <Label className="text-sm font-medium">Script aus Post generieren</Label>
                 <div className="grid gap-3 sm:grid-cols-[1fr_120px_auto]">
-                  <Select value={selectedPostId} onValueChange={setSelectedPostId}>
+                  <Select value={selectedPostId} disabled={podcastBusy} onValueChange={setSelectedPostId}>
                     <SelectTrigger>
                       <SelectValue placeholder="Post auswählen..." />
                     </SelectTrigger>
@@ -854,7 +887,7 @@ function AudioPage() {
                     </SelectContent>
                   </Select>
 
-                  <Select value={selectedLocale} onValueChange={(v) => setSelectedLocale(v as PodcastLocale)}>
+                  <Select value={selectedLocale} disabled={podcastBusy} onValueChange={(v) => setSelectedLocale(v as PodcastLocale)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -865,8 +898,10 @@ function AudioPage() {
                     </SelectContent>
                   </Select>
 
-                  <Button onClick={generateScriptAndPodcast} disabled={podcastBusy || !selectedPostId}>
-                    {scriptGenerating ? (
+                  <Button onClick={generateScriptAndPodcast} disabled={podcastBusy || !selectedPostId || ttsLoading}>
+                    {studio.starting || (studio.job && studio.busy) ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Produktion läuft …</>
+                    ) : scriptGenerating ? (
                       <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Script wird generiert...</>
                     ) : podcastGenerating ? (
                       <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Audio wird generiert...</>
@@ -944,6 +979,7 @@ function AudioPage() {
                 </div>
                 <Textarea
                   value={podcastScript}
+                  readOnly={studio.busy}
                   onChange={(e) => {
                     setPodcastScript(e.target.value)
                     if (scriptGenerated) setScriptModified(true)
@@ -976,7 +1012,7 @@ function AudioPage() {
                   {' '}(ändern unter Recording, vergleichen unter Stimmtest)
                 </span>
                 <div className="flex items-center gap-2">
-                  <Switch id="podcast-test-run" checked={testRun} onCheckedChange={setTestRun} disabled={!selectedPostId} />
+                  <Switch id="podcast-test-run" checked={testRun} onCheckedChange={setTestRun} disabled={podcastBusy || !selectedPostId} />
                   <Label htmlFor="podcast-test-run" className="text-sm">
                     Testlauf: Audio nicht mit dem Post verknüpfen
                   </Label>

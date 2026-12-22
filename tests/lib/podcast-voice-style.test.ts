@@ -27,7 +27,7 @@ describe('Stimmen v2', () => {
       expect(t).toContain('{episodeShape}')
       expect(t).not.toMatch(/Exactly 3 misunderstandings|Exakt 3 Missverständnisse|4-BLOCK/)
     }
-    const route = readFileSync('app/api/podcast/generate-script/route.ts', 'utf-8')
+    const route = readFileSync('lib/podcast/generate-studio-script.ts', 'utf-8')
     expect(route).toContain(".replaceAll('{voiceStyle}'")
     expect(route).toContain(".replaceAll('{episodeShape}'")
   })

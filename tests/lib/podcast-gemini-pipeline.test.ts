@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderLine } from '@/lib/tts/render-line'
 import { pcm16ToWav } from '@/lib/audio/wav'
 
-const PROCESS_ROUTE = readFileSync('app/api/podcast/jobs/process/route.ts', 'utf-8')
+const PROCESS_ROUTE = readFileSync('lib/podcast/record-job.ts', 'utf-8')
 const JOBS_ROUTE = readFileSync('app/api/podcast/jobs/route.ts', 'utf-8')
 const MIXER = readFileSync('lib/audio/podcast-mix.ts', 'utf-8')
 const ADMIN_PAGE = readFileSync('app/admin/audio/page.tsx', 'utf-8')

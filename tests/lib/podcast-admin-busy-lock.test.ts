@@ -26,11 +26,11 @@ describe('Sperre der Podcast-Buttons', () => {
   it('jeder Start prüft die Sperre, bevor React neu gerendert hat', () => {
     for (const fn of ['generateScriptFromPost()', 'generateScriptAndPodcast()']) {
       const body = PAGE.slice(PAGE.indexOf(`async function ${fn}`))
-      expect(body.slice(0, 120)).toContain('if (podcastBusyRef.current) return')
+      expect(body.slice(0, 120)).toContain('if (podcastBusyRef.current')
     }
     const podcast = PAGE.slice(PAGE.indexOf('async function generatePodcast('))
-    expect(podcast.slice(0, 200)).toContain('if (podcastBusyRef.current && !opts.lockHeld) return')
-    // Script + Audio reicht die Sperre an die Audio-Erzeugung weiter.
-    expect(PAGE).toContain('generatePodcast(generatedScript, { lockHeld: true })')
+    expect(podcast.slice(0, 200)).toContain('if (podcastBusyRef.current || podcastBusy) return')
+    expect(PAGE).toContain('scriptGenerating || podcastGenerating || studio.busy')
+    expect(PAGE).toContain('await studio.start(')
   })
 })

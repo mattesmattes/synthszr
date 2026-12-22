@@ -30,13 +30,14 @@ export async function GET(
 
   return NextResponse.json({
     id: job.id,
+    script: job.script,
     status: job.status,
     progress: job.progress,
     currentLine: job.current_line,
     totalLines: job.total_lines,
     audioUrl: job.audio_url,
-    segmentUrls: job.segment_urls,
-    segmentMetadata: job.segment_metadata,
+    segmentUrls: job.status === 'completed' ? job.segment_urls : undefined,
+    segmentMetadata: job.status === 'completed' ? job.segment_metadata : undefined,
     durationSeconds: job.duration_seconds,
     errorMessage: job.error_message,
     createdAt: job.created_at,

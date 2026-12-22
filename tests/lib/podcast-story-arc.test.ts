@@ -140,8 +140,8 @@ describe('Story-Arc: OpenAI TTS Sunset → Chaos-Einstieg → Neudefinition → 
     expect(buildStoryArcTextureNote('2027-01-01', 'en')).toMatch(/2027/)
   })
 
-  it('ist in app/api/podcast/generate-script/route.ts inkl. Opener-Override eingebunden', () => {
-    const route = readFileSync('app/api/podcast/generate-script/route.ts', 'utf-8')
+  it('ist in lib/podcast/generate-studio-script.ts inkl. Opener-Override eingebunden', () => {
+    const route = readFileSync('lib/podcast/generate-studio-script.ts', 'utf-8')
     expect(route).toContain('buildStoryArcOpenerOverride')
     expect(route).toContain('buildStoryArcBrief')
     expect(route).toContain('buildStoryArcDirectorContext')

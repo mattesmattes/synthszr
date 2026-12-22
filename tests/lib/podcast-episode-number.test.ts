@@ -53,7 +53,7 @@ describe('Begrüßung und Prompt-Abschnitt', () => {
   })
 
   it('die Route setzt Nummer und Jubiläum in den Prompt ein', () => {
-    const route = readFileSync('app/api/podcast/generate-script/route.ts', 'utf-8')
+    const route = readFileSync('lib/podcast/generate-studio-script.ts', 'utf-8')
     expect(route).toContain(".replaceAll('{episodeSuffix}', episodeSuffix)")
     expect(route).toContain('milestonePromptSection(publicEpisode, ttsLang)')
     expect(route).toContain('synthszrIssueNumber(postDate)')

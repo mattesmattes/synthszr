@@ -4,13 +4,21 @@
 
 Das Veröffentlichen oder Bearbeiten eines Beitrags erzeugt weder ein Skript noch eine Aufnahme. Im [Podcast-Studio](https://www.synthszr.com/admin/audio) wählst du den Beitrag und kannst im Feld **Smalltalk** ein eigenes Thema oder einen Artikelauszug einfügen. Das Studio schlägt den Inhalt der jüngsten zulässigen `+smalltalk`-Mail der letzten 36 Stunden vor. Deine Eingabe hat Vorrang, auch wenn du den Vorschlag löschst. Für das Skript zählen die ersten 500 Zeichen.
 
-1. **Script + Audio generieren** startet die gesamte Produktion. **Nur Script** führt dieselbe Redaktion ohne Aufnahme aus. Für die Vertonung eines eigenen oder nachträglich bearbeiteten Skripts übernimmt das Studio den sichtbaren Text ohne weitere redaktionelle Änderungen.
+1. **Script + Audio generieren** sendet den Auftrag unmittelbar beim Klick mit `keepalive`. Du kannst den Tab schließen. Der Server speichert Smalltalk, Beitrag, Testmodus, Sprache, Laufzeit, Anbieter und Stimmen. Die Anzeige „Auftrag gespeichert“ bestätigt den Eingang. Bei einem Verbindungsabbruch vor der Annahme prüft das Studio beim erneuten Öffnen den Serverstand. **Nur Script** bleibt eine Vorschau im aktuellen Tab. **Podcast generieren** vertont den sichtbaren Text ohne weitere Redaktion.
 2. Der Entwurf und die Schlussredaktion erhalten das Smalltalk-Thema, falls angegeben. Es erhält Platz nach Begrüßung und Teaser im gewählten Zeitbudget. Nach dem Texturdurchgang und dem Zwischenspiel prüft die Schlussredaktion den Zusammenhang mit dem Thema. Der Code prüft zusätzlich, ob im markierten Einstieg beide Stimmen zu Wort kommen. Die dafür verwendeten Markierungen entfallen vor der Aufnahme.
-3. Das Studio übergibt das geprüfte Skript an `POST /api/podcast/jobs` und startet genau diesen Auftrag per `POST /api/podcast/jobs/process` mit der erhaltenen Job-ID. Lass den Tab bis zum Beginn der Audioerzeugung geöffnet. Das bedingte Update von `pending` auf `processing` verhindert eine doppelte Aufnahme desselben Auftrags. Skript und Audio haben jeweils bis zu 800 Sekunden Zeit. Es gibt keinen Aufnahme-Cron. Alte Aufrufe mit `autoProduce` und frühere automatische Reservierungen werden abgewiesen.
+3. `POST /api/podcast/jobs` speichert einen manuellen Auftrag vom Typ `script_audio` mit der Kennung `podcast-studio-v1`. Nach dem Speichern startet `after()` die Redaktion. Ein geschützter Minutenlauf über `/api/podcast/jobs/advance` kann einen noch wartenden Auftrag übernehmen. Sobald das geprüfte Skript vorliegt, übernimmt der nächste Lauf die Aufnahme. Beide Schritte haben je 800 Sekunden. Wartende Altaufträge, automatische Reservierungen und reine Audioaufträge sind davon ausgenommen.
 4. Der Worker prüft jede Zeile automatisch, mischt die Aufnahme anhand der hörbaren Sprachgrenzen und misst die Dauer in MP3-Frames. Er verknüpft die Folge in einem gemeinsamen Datenbankaufruf mit allen vier Sprachversionen des Beitrags.
 5. Der bestätigte Sprechtext geht in das Episodengedächtnis. Die Zusagen für morgen lassen sich auch bei einem fehlgeschlagenen Memory-Eintrag aus den geprüften Segmenten des Vortages laden. Bei historischen, abgeschlossenen Folgen ohne Prüfprotokoll dient das Skript als Ersatz.
 
 Es gibt keine Hörfreigabe. Ein endgültiger Fehler stoppt die betroffene Folge. Ein Fehler bei der nachgelagerten Memory-Speicherung bleibt als Warnung am fertigen Job sichtbar. Ein Testlauf ohne Beitrag aktualisiert weder die Persönlichkeit noch das Gedächtnis.
+
+## Fortschritt und Wiederaufnahme
+
+Das Studio liest beim Öffnen, beim Zurückwechseln und während eines Auftrags alle 2,5 Sekunden den gespeicherten Stand über `GET /api/podcast/jobs/studio`. Es zeigt die Phasen der Redaktion, den Fortschritt der geprüften Zeilen, Mix, Speicherung und Abschluss an. Der Prozentwert gewichtet die Schritte und ist keine Prognose der Restzeit. Nach einem Verbindungsfehler bleibt die letzte Anzeige sichtbar. Beim nächsten erfolgreichen Abruf wird sie aktualisiert.
+
+Im Browser bleibt nur die ID des erwarteten Auftrags gespeichert. Wenn er bei der Rückkehr bereits fertig ist, lädt das Studio Skript und Player. Auch auf einem anderen Gerät lässt sich das letzte Ergebnis über **Ergebnis laden** öffnen. Englische Titel und Shownotes für verknüpfte Folgen werden zusammen mit dem Episodengedächtnis auf dem Server erstellt. Die Veröffentlichung bei Podigee erfolgt separat.
+
+Ein eindeutiger Datenbankindex lässt einen aktiven kombinierten Auftrag zu. Bedingte Updates verhindern, dass zwei Aufrufe dieselbe Phase ausführen. Dauert eine Phase länger als 15 Minuten, gibt der nächste Minutenlauf die Sperre frei und meldet einen Fehler. Liegt der Master im Abschlussschritt bereits vor, bleibt er mit einer Warnung verfügbar. Der Server wiederholt abgebrochene kostenpflichtige Arbeit nicht von selbst.
 
 ## Prüfungen
 
@@ -31,5 +39,5 @@ Der Cache liegt standardmäßig unter `os.tmpdir()/synthszr-asr`. `PODCAST_ASR_C
 Die lokale Integrationsprüfung verwendet eine isolierte Datenbanknachbildung und ersetzt Anbieter und Blob-Speicher. Sie führt die echte Worker-Route, die Signalprüfung, den Mixer und die Kontrolle des Memory-Schreibvorgangs aus.
 
 ```sh
-pnpm exec vitest run tests/lib/podcast-production.test.ts tests/lib/podcast-studio-production.test.ts
+pnpm exec vitest run tests/lib/podcast-production.test.ts tests/lib/podcast-studio-production.test.ts tests/components/podcast-studio.test.ts
 ```

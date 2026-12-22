@@ -5,12 +5,17 @@ import { pcm16ToWav } from '@/lib/audio/wav'
 import * as worker from '@/app/api/podcast/jobs/process/route'
 import { POST as createJob } from '@/app/api/podcast/jobs/route'
 import { POST as generateScript } from '@/app/api/podcast/generate-script/route'
+import { GET as advance } from '@/app/api/podcast/jobs/advance/route'
+import { GET as readStudio } from '@/app/api/podcast/jobs/studio/route'
+import { GET as readJob } from '@/app/api/podcast/jobs/[jobId]/route'
 import { extractEpisodeMemory } from '@/lib/podcast/memory'
 
 const mock = vi.hoisted(() => ({
   after: vi.fn(), put: vi.fn(), render: vi.fn(), recognize: vi.fn(), client: vi.fn(),
-  advance: vi.fn(), extract: vi.fn(), session: vi.fn(),
+  advance: vi.fn(), extract: vi.fn(), session: vi.fn(), generate: vi.fn(), metadata: vi.fn(),
 }))
+vi.mock('@/lib/podcast/generate-studio-script', () => ({ generateStudioScript: mock.generate }))
+vi.mock('@/lib/podcast/episode-metadata', () => ({ translateEpisodeMetadata: mock.metadata }))
 vi.mock('next/server', async original => ({ ...await original<typeof import('next/server')>(), after: mock.after }))
 vi.mock('@/lib/auth/session', () => ({ getSession: mock.session, requireAdmin: async () => null }))
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mock.client }))
@@ -44,7 +49,7 @@ type Row = Record<string, unknown>
 // parsing, signal checks, mixing, frame count and memory verification run here.
 function database() {
   const tables: Record<string, Row[]> = {
-    generated_posts: [{ id, status: 'published' }], post_podcasts: [], podcast_jobs: [],
+    generated_posts: [{ id, title: 'Robot bakery', status: 'published' }], post_podcasts: [], podcast_jobs: [],
     podcast_audio_files: [], podcast_episode_memory: [], podcast_personality_state: [], settings: [],
   }
   const db = { from(name: string) {
@@ -59,6 +64,9 @@ function database() {
       single() { single = true; return q }, maybeSingle() { single = true; return q },
       update(patch: Row) { update = patch; return q },
       insert(row: Row) {
+        if (row.created_by && rows.some(r => r.created_by === row.created_by && ['pending', 'processing'].includes(String(r.status)))) {
+          return { select: () => ({ single: () => ({ error: { code: '23505' } }) }) }
+        }
         const created = { id: 'manual-' + rows.length, ...row }
         rows.push(created)
         filters.push(r => r.id === created.id)
@@ -80,7 +88,9 @@ function database() {
 beforeEach(() => {
   vi.resetAllMocks()
   mock.session.mockResolvedValue({ user: 'admin' })
+  mock.metadata.mockResolvedValue({ title: 'The bakery', subtitle: 'Robots', description: 'Robots at work.' })
   vi.stubEnv('ANTHROPIC_API_KEY', 'test')
+  vi.stubEnv('CRON_SECRET', 'tick-secret')
   const signal = Int16Array.from({ length: 24000 }, (_, i) => Math.round(5000 * Math.sin(i * .08)))
   mock.render.mockResolvedValue({ format: 'wav', buffer: pcm16ToWav(Buffer.from(signal.buffer)), contentType: 'audio/wav' })
   mock.recognize.mockResolvedValueOnce('Testing.').mockResolvedValueOnce('Ready.')
@@ -162,5 +172,90 @@ describe('manual Studio production', () => {
     const { tables } = database()
     tables.podcast_episode_memory.push({ job_id: 'wrong' })
     expect(await extractEpisodeMemory({ jobId: id, postId: id, episodeNumber: 357, locale: 'en', script })).toBe(false)
+  })
+})
+
+const jobId = '2f660b5c-afcb-4fd4-afbd-cfa24a387130'
+const tick = () => advance(new NextRequest('https://test.invalid/api/podcast/jobs/advance', {
+  headers: { authorization: 'Bearer tick-secret' },
+}))
+const submit = (testRun = false, key = jobId) => createJob(request({
+  hostVoiceId: 'shimmer', guestVoiceId: 'ash', provider: 'openai', model: 'gpt-realtime-2.1-mini',
+  studio: { id: key, postId: id, locale: 'en', durationMinutes: 15, smalltalkTopic: 'Robot bakery', testRun },
+}))
+const phase = async () => (await (await readStudio(request({}))).json()).job.studio_phase
+
+describe('Studio background production', () => {
+  it('uses only an explicit Studio job, including after disconnect and competing starts and ticks', async () => {
+    const { tables } = database()
+    expect((await advance(request({}))).status).toBe(401)
+    expect((await submit()).status).toBe(202)
+    expect(await phase()).toBe('queued')
+    expect(mock.generate).not.toHaveBeenCalled()
+    expect(await (await submit(false, '6f660b5c-afcb-4fd4-afbd-cfa24a387130')).json()).toMatchObject({ existing: true, jobId })
+    expect(tables.podcast_jobs).toHaveLength(1)
+    expect(mock.after).toHaveBeenCalledOnce()
+    mock.generate.mockImplementation(async (body, report) => {
+      expect(body).toMatchObject({ smalltalkTopic: 'Robot bakery', postId: id, locale: 'en', durationMinutes: 15 })
+      await report('directing')
+      expect(await phase()).toBe('directing')
+      await report('reviewing')
+      expect(await phase()).toBe('reviewing')
+      return Response.json({ script, editorial: { issues: [] } })
+    })
+    // No browser callback after the initial POST.
+    await Promise.all([mock.after.mock.calls[0][0](), tick()])
+    expect(mock.generate).toHaveBeenCalledOnce()
+    expect(await phase()).toBe('audio_pending')
+    expect((await worker.POST(request({ jobId }))).status).toBe(409)
+    expect(mock.render).not.toHaveBeenCalled()
+    await Promise.all([tick(), tick()])
+    expect(mock.render).toHaveBeenCalledTimes(2)
+    expect(await phase()).toBe('done')
+    const result = await readJob(request({}), { params: Promise.resolve({ jobId }) })
+    expect(await result.json()).toMatchObject({ status: 'completed', progress: 100, script, audioUrl: 'https://test.invalid/audio' })
+    expect(tables.podcast_episode_memory).toHaveLength(1)
+    expect(mock.metadata).toHaveBeenCalledOnce()
+    expect(tables.podcast_jobs[0].script_request).toMatchObject({ metadata: { title: 'The bakery' } })
+    expect(tables.post_podcasts).toHaveLength(4)
+    expect(await (await tick()).json()).toEqual({ result: 'idle' })
+  })
+
+  it('recovers a queued request without after(), keeps test runs unlinked and leaves old pending jobs alone', async () => {
+    const { tables } = database()
+    await submit(true)
+    tables.podcast_jobs.push({ id: 'old', status: 'pending', created_by: 'podcast-on-publish' })
+    await studioJob(id)
+    mock.generate.mockResolvedValue(Response.json({ script }))
+    await tick()
+    await mock.after.mock.calls[0][0]()
+    await tick()
+    expect(tables.podcast_jobs.map(j => j.status)).toEqual(['completed', 'pending', 'pending'])
+    expect(mock.generate).toHaveBeenCalledOnce()
+    expect(tables.post_podcasts).toEqual([])
+    expect(mock.advance).not.toHaveBeenCalled()
+    expect(mock.extract).not.toHaveBeenCalled()
+    expect(mock.metadata).not.toHaveBeenCalled()
+  })
+
+  it('persists an editorial failure and never retries the rejected script as audio', async () => {
+    const { tables } = database()
+    await submit()
+    mock.generate.mockResolvedValue(Response.json({ error: 'Smalltalk fehlt' }, { status: 422 }))
+    await tick()
+    await tick()
+    expect(tables.podcast_jobs[0]).toMatchObject({ status: 'failed', error_message: 'Smalltalk fehlt' })
+    expect(mock.render).not.toHaveBeenCalled()
+  })
+
+  it('does not replay an interrupted recording and releases the lock after the runtime limit', async () => {
+    const { tables } = database()
+    await submit()
+    Object.assign(tables.podcast_jobs[0], { status: 'processing', started_at: new Date().toISOString(), studio_phase: 'recording' })
+    expect(await (await tick()).json()).toEqual({ result: 'running' })
+    tables.podcast_jobs[0].started_at = new Date(Date.now() - 901_000).toISOString()
+    await tick()
+    expect(tables.podcast_jobs[0].status).toBe('failed')
+    expect(mock.render).not.toHaveBeenCalled()
   })
 })
