@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
   if (date) {
     const { data, error } = await supabase
       .from('daily_repo')
-      .select('id, source_type, source_email, source_url, title, content, newsletter_date, collected_at, metadata')
+      .select('id, source_type, source_email, source_url, title, content, newsletter_date, collected_at')
       .eq('newsletter_date', date)
       .order('collected_at', { ascending: sort === 'asc' })
 

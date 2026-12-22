@@ -109,16 +109,22 @@ export default function DailyRepoPage() {
 
   async function fetchItemsForDate(date: string) {
     setLoadingItems(true)
+    try {
+      const res = await fetch(`/api/admin/daily-repo?date=${encodeURIComponent(date)}`)
+      const payload = await res.json().catch(() => ({}))
 
-    const res = await fetch(`/api/admin/daily-repo?date=${encodeURIComponent(date)}`)
-    const { items: data } = await res.json()
-
-    if (res.ok && data) {
-      setItems(data)
-    } else {
+      if (res.ok && Array.isArray(payload?.items)) {
+        setItems(payload.items)
+      } else {
+        setItems([])
+        toast.error(`Daily Repo konnte nicht geladen werden: ${payload?.error || `HTTP ${res.status}`}`)
+      }
+    } catch {
       setItems([])
+      toast.error('Netzwerkfehler beim Laden des Daily Repo')
+    } finally {
+      setLoadingItems(false)
     }
-    setLoadingItems(false)
   }
 
   async function deleteRepo(date: string) {
