@@ -17,7 +17,7 @@ const MAX_HTML_BYTES = 3 * 1024 * 1024
 const ASSET_EXTENSION_RE = /\.(?:png|jpe?g|gif|webp|svg|ico|css|js|mjs|json|xml|rss|atom|pdf|zip|mp3|mp4|wav|woff2?|ttf|eot)$/i
 
 const UTILITY_PATH_RE =
-  /\/(?:tag|tags|author|authors|category|categories|topic|topics|page|archive|archives|search|login|signin|signup|register|account|subscribe|newsletter|privacy|privacy-policy|terms|terms-of-service|cookies?|legal|imprint|impressum|datenschutz|about|contact|careers?|jobs?|pricing|press|events?|webinars?|podcasts?|videos?|feed|rss|sitemap)(?:\/|$)/i
+  /\/(?:tag|tags|author|authors|category|categories|topic|topics|page|archive|archives|search|login|signin|signup|register|account|subscribe|newsletter|privacy|privacy-policy|terms|terms-of-service|cookies?|legal|imprint|impressum|datenschutz|about|contact|careers?|jobs?|pricing|press|events?|webinars?|podcasts?|videos?|feed|rss|sitemap|case-studies?|downloads?|customers?)(?:\/|$)/i
 
 const CROSS_DOMAIN_AGGREGATORS = new Set(['news.ycombinator.com', 'hnrss.org'])
 
@@ -196,10 +196,15 @@ export async function discoverFromSitemap(
 ): Promise<DiscoveredCandidate[]> {
   let origin: string
   let baseHost: string
+  let sectionPrefix = ''
   try {
     const parsed = new URL(siteUrl)
     origin = parsed.origin
     baseHost = cleanHost(parsed.hostname)
+    const rawPath = parsed.pathname.replace(/\/+$/, '')
+    if (rawPath && rawPath !== '/' && !/\/(?:category|tag|topic)\b/i.test(rawPath)) {
+      sectionPrefix = `${rawPath}/`
+    }
   } catch {
     return []
   }
@@ -257,13 +262,25 @@ export async function discoverFromSitemap(
     }
   }
 
-  const filtered = allUrls
+  const baseFiltered = allUrls
     .filter((u) => isLikelyArticleUrl(u.loc, baseHost))
     .filter((u) => {
       if (!u.lastmod) return true
       const ts = Date.parse(u.lastmod)
       return !Number.isFinite(ts) || ts >= cutoffMs
     })
+
+  const sectionMatches = sectionPrefix
+    ? baseFiltered.filter((u) => {
+        try {
+          return new URL(u.loc).pathname.startsWith(sectionPrefix)
+        } catch {
+          return false
+        }
+      })
+    : []
+
+  const filtered = (sectionMatches.length > 0 ? sectionMatches : baseFiltered)
     .sort((a, b) => {
       const ta = a.lastmod ? Date.parse(a.lastmod) : 0
       const tb = b.lastmod ? Date.parse(b.lastmod) : 0

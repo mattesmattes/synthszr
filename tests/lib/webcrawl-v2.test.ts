@@ -10,7 +10,7 @@ describe('DEFAULT_WEBCRAWL_SOURCES integrity', () => {
   it('enthält eindeutige IDs, gültige URLs, alle 3 Stufen und keinen Dev.to-Spam', () => {
     const ids = DEFAULT_WEBCRAWL_SOURCES.map((s) => s.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(DEFAULT_WEBCRAWL_SOURCES.length).toBeGreaterThanOrEqual(20)
+    expect(DEFAULT_WEBCRAWL_SOURCES.length).toBe(50)
 
     for (const s of DEFAULT_WEBCRAWL_SOURCES) {
       expect(s.url).toMatch(/^https?:\/\//)
@@ -36,6 +36,10 @@ describe('discovery helpers', () => {
     expect(isLikelyArticleUrl('https://openai.com/logo.png', 'openai.com')).toBe(false)
     expect(isLikelyArticleUrl('https://other.example.com/post/abc', 'openai.com')).toBe(false)
     expect(isLikelyArticleUrl('https://other.example.com/post/abc', 'news.ycombinator.com', true)).toBe(true)
+    expect(isLikelyArticleUrl('https://runway.com/customers/imagine-documentaries', 'runway.com')).toBe(false)
+    expect(isLikelyArticleUrl('https://cursor.com/downloads/mac', 'cursor.com')).toBe(false)
+    expect(isLikelyArticleUrl('https://cohere.com/case-studies/acme', 'cohere.com')).toBe(false)
+    expect(isLikelyArticleUrl('https://cursor.com/blog/claude-code-notice', 'cursor.com')).toBe(true)
   })
 
   it('parst urlset und sitemapindex XML korrekt', () => {

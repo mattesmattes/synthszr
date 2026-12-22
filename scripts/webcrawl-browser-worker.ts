@@ -277,7 +277,14 @@ async function capturePageState(page: PlaywrightPage): Promise<{
       })
       idx++
     }
-    const textExcerpt = (document.body?.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 5000)
+    const textExcerpt = (
+      (document.querySelector('main, table') as HTMLElement | null)?.innerText ||
+      document.body?.innerText ||
+      ''
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 12000)
     return { els, textExcerpt }
   })
 
@@ -312,7 +319,12 @@ async function runBrowserAgentOnSource(
 
     const model = process.env.WEBCRAWL_VISION_MODEL || 'claude-sonnet-4-6'
     const messages: Anthropic.MessageParam[] = []
+    let pendingToolResults: Anthropic.ToolResultBlockParam[] = []
     const todayIso = new Date().toISOString().slice(0, 10)
+    const dashboardInstruction =
+      source.category === 'dashboard'
+        ? `- Bei Dashboards/Leaderboards (z. B. Artificial Analysis, OpenRouter): Scrolle ggf. 1–2 Mal nach unten, lies alle sichtbaren Top-Platzierungen, Scores, Preise, Geschwindigkeiten oder Marktanteile ab und rufe dann \`finish_extraction\` mit **mindestens 1** kompakten, datenreichen Tages-Snapshot (Top-10-Modelle, exakte Zahlen/Namen/Ränge, \`content\` ca. 600–2.500 Zeichen) auf (URL = kanonische Seite mit Anker \`#${todayIso}\`, damit tägliche Snapshots eindeutig bleiben). Kein Vortagesvergleich nötig — liefere den aktuellen Stand. \`items: []\` nur bei echter Fehler- oder Login-Seite ohne Daten.`
+        : `- Bei News-/Blog-Seiten: Öffne ggf. bis zu 2 neue Artikel mit \`open_article\` oder sammle die wichtigsten Einträge und beende mit \`finish_extraction\`.`
 
     for (let step = 1; step <= maxSteps; step++) {
       const state = await capturePageState(page)
@@ -329,15 +341,14 @@ Auftrag / Fokus: ${source.topicHint || 'Extrahiere die wichtigsten aktuellen KI-
 
 Maximal ${maxSteps} Schritte. Aktueller Schritt: ${step}/${maxSteps}.
 Du siehst einen Screenshot des Viewports, sichtbare Textauszüge und interaktive Elemente.
-- Bei Dashboards/Leaderboards (z. B. Artificial Analysis, OpenRouter): Scrolle ggf. 1–2 Mal nach unten, lies alle sichtbaren Top-Platzierungen, Preise, Geschwindigkeiten oder Marktanteile ab und rufe dann \`finish_extraction\` mit 1–${source.maxItemsPerRun ?? 2} kompakten, datenreichen Snapshot-Einträgen auf (URL = kanonische Seite mit Anker \`#${todayIso}\` damit tägliche Snapshots eindeutig bleiben).
-- Bei News-/Blog-Seiten: Öffne ggf. bis zu 2 neue Artikel mit \`open_article\` oder sammle die wichtigsten Einträge und beende mit \`finish_extraction\`.
+${dashboardInstruction}
 - Keine erfundenen Zahlen — nur Fakten aus Screenshot/Text.
 
 Aktuelle URL: ${state.url}
 Seitentitel: ${state.title}
 
 Sichtbarer Text (Auszug):
-${state.textExcerpt.slice(0, 3500)}
+${state.textExcerpt.slice(0, 8000)}
 
 Interaktive Elemente:
 ${elementLines}`
@@ -346,7 +357,7 @@ URL: ${state.url}
 Titel: ${state.title}
 
 Sichtbarer Text (Auszug):
-${state.textExcerpt.slice(0, 3500)}
+${state.textExcerpt.slice(0, 8000)}
 
 Interaktive Elemente:
 ${elementLines}
@@ -356,6 +367,7 @@ ${step === maxSteps ? 'LETZTER SCHRITT: Rufe jetzt zwingend `finish_extraction` 
       messages.push({
         role: 'user',
         content: [
+          ...pendingToolResults,
           {
             type: 'image',
             source: { type: 'base64', media_type: 'image/png', data: state.screenshotBase64 },
@@ -363,10 +375,11 @@ ${step === maxSteps ? 'LETZTER SCHRITT: Rufe jetzt zwingend `finish_extraction` 
           { type: 'text', text: promptText },
         ],
       })
+      pendingToolResults = []
 
       const resp = await anthropic.messages.create({
         model,
-        max_tokens: 2048,
+        max_tokens: 8192,
         tools: BROWSER_TOOLS,
         messages,
       })
@@ -385,6 +398,11 @@ ${step === maxSteps ? 'LETZTER SCHRITT: Rufe jetzt zwingend `finish_extraction` 
 
         if (toolUse.name === 'finish_extraction') {
           const items = Array.isArray(input.items) ? (input.items as FinishedItem[]) : []
+          if (items.length === 0) {
+            console.log(
+              `[BrowserWorker] ${source.name}: finish_extraction leer (stop_reason=${resp.stop_reason}, keys=${Object.keys(input).join(',')}, typeofItems=${typeof input.items}, preview=${JSON.stringify(input).slice(0, 300)})`,
+            )
+          }
           console.log(`[BrowserWorker] ${source.name}: finish_extraction → ${items.length} Item(s) nach ${step} Schritt(en).`)
           return items
         }
@@ -458,9 +476,7 @@ ${step === maxSteps ? 'LETZTER SCHRITT: Rufe jetzt zwingend `finish_extraction` 
         }
       }
 
-      if (toolResults.length > 0) {
-        messages.push({ role: 'user', content: toolResults })
-      }
+      pendingToolResults = toolResults
     }
 
     return []

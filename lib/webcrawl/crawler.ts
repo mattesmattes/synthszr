@@ -26,8 +26,8 @@ import type {
   WebcrawlSourceRunResult,
 } from '@/lib/webcrawl/types'
 
-const DEFAULT_BUDGET_MS = 220_000
-const CONCURRENCY = 3
+const DEFAULT_BUDGET_MS = 250_000
+const CONCURRENCY = 6
 
 async function processSingleSource(
   supabase: ReturnType<typeof createAdminClient>,
