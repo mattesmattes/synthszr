@@ -735,6 +735,12 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 - Zahlen sind ein fester Stand vom 2026-12-22 in `data.js`, nur aggregiert und
   nur Felder, die eine Grafik zeigt. Die Kennzahlen im Fließtext stehen
   zusätzlich fest in `index.html`; wer `data.js` ändert, muss beide anpassen.
+- Podcast-Downloads erscheinen nie absolut, immer in Prozent (Betreiber
+  2026-12-23), auch nicht in `data.js` (öffentlich): Tage als Anteil am Jahr
+  (`podcast_percent`, laufende Summe gerundet), Folgen in Prozent der
+  stärksten Folge, Apps als Anteil. Ein Test sichert das ab. Newsletter-
+  und Besuchszahlen bleiben absolut. `og.jpg` zeigt den Kopf der Seite und
+  muss bei Textänderungen dort neu erzeugt werden (`?v=` hochzählen).
 - 3D-Aufbau (`solid.js`): Das SVG wird nie per CSS gekippt. Körper, Hilfslinien
   und dunkler Schatten entstehen in EINEM WebGL-Bild unter dem SVG; ab `MELT`
   blendet es in das gerasterte fertige SVG über, dann folgt der Tausch in einem

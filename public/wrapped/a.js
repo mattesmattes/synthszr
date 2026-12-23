@@ -7,7 +7,7 @@ draw('platte', ['tage'], (el, rows) => {
   const {svg, paint} = stage(el, s, s, 'Vinyl record with one line per day: visits outside, podcast downloads in the middle, new subscribers inside');
   const g = svg.append('g').attr('transform', `translate(${s / 2},${s / 2})`);
   const a = (i) => (i / rows.length) * TAU - Math.PI / 2;
-  const rings = [['visitors', C.g, 0.63, 1], ['podcast', C.b, 0.44, 0.61], ['signups', C.p, 0.285, 0.42]];
+  const rings = [['visitors', C.g, 0.63, 1], ['podcast_percent', C.b, 0.44, 0.61], ['signups', C.p, 0.285, 0.42]];
   const bw = (r) => Math.max(1, (r * TAU / rows.length) * 0.72), grooves = [];
   for (const [k, col, r0, r1] of rings) {
     const y = d3.scaleSqrt([0, d3.max(rows, (d) => d[k])], [0, (r1 - r0) * R]);
@@ -28,7 +28,7 @@ draw('platte', ['tage'], (el, rows) => {
   const big = Math.max(11, R * 0.044), lab = g.append('g').attr('text-anchor', 'middle').attr('fill', C.ink).attr('class', 'sw-t');
   const hand = g.append('line').attr('stroke', C.ink).attr('stroke-width', 1.5).attr('visibility', 'hidden');
   const say = (d) => {
-    const lines = d ? [date(d.date), `${num(d.visitors)} visits`, `${num(d.podcast)} downloads`, `${num(d.signups)} new subscribers`] : [`${rows.length} days`, 'Synthszr'];
+    const lines = d ? [date(d.date), `${num(d.visitors)} visits`, `${num(d.podcast_percent)}% of downloads`, `${num(d.signups)} new subscribers`] : [`${rows.length} days`, 'Synthszr'];
     lab.selectAll('text').data(lines).join('text').attr('font-size', big).attr('y', (l, i) => (i - (lines.length - 1) / 2) * big * 1.3).attr('dy', '0.35em').text((l) => l);
   };
   say(null);
@@ -74,12 +74,12 @@ draw('schwarm', ['ausgaben'], (el, rows) => {
   W.solid(el, svg, {layers: [{marks: dots, t: (n) => n.x / w, fall: 460, grow: 1, shine: 0.55}], spread: 1300});
 });
 
-const ranked = (el, rows, src, title, value, unit, meta) => {
+const ranked = (el, rows, src, title, value, unit, meta, sign = '') => {
   const kids = rows.map((d, i) => {
     const li = document.createElement('li');
     const t = document.createElement('span'); t.className = 'sw-rank-t'; t.textContent = d[title]; t.dataset.source = src; t.dataset.field = title; t.dataset.row = i;
     const m = document.createElement('span'); m.className = 'sw-note'; m.textContent = meta(d);
-    const v = document.createElement('span'); v.className = 'sw-rank-v'; v.textContent = num(d[value]); v.dataset.source = src; v.dataset.field = value; v.dataset.row = i;
+    const v = document.createElement('span'); v.className = 'sw-rank-v'; const n = document.createElement('span'); n.textContent = num(d[value]); n.dataset.source = src; n.dataset.field = value; n.dataset.row = i; v.append(n, sign);
     const box = document.createElement('div'); box.append(t, m);
     const vb = document.createElement('div'); vb.className = 'sw-rank-r'; const u = document.createElement('span'); u.className = 'sw-note'; u.textContent = unit; vb.append(v, u);
     li.append(box, vb);
@@ -89,7 +89,7 @@ const ranked = (el, rows, src, title, value, unit, meta) => {
   W.cascade(el, kids);
 };
 draw('liste-ausgaben', ['top_ausgaben'], (el, rows) => ranked(el, rows, 'top_ausgaben', 'title', 'readers', 'readers', (d) => W.dateFull(d.date)));
-draw('liste-folgen', ['top_folgen'], (el, rows) => ranked(el, rows, 'top_folgen', 'title', 'downloads', 'downloads', (d) => `Episode ${d.episode}, ${date(d.date)}`));
+draw('liste-folgen', ['top_folgen'], (el, rows) => ranked(el, rows, 'top_folgen', 'title', 'percent', 'of the top episode', (d) => `Episode ${d.episode}, ${date(d.date)}`, '%'));
 
 // 3 Stream: visits per week and section
 const AREAS = [['glossary', 'Glossary', C.p], ['issues', 'Issues', C.g], ['charts', 'Charts and companies', C.b], ['other', 'Other pages', null]];
@@ -230,15 +230,15 @@ draw('blasen', ['anteile', 'kommentare'], (el, a, rows) => {
 
 // 8 Waveform: all episodes as an audio track
 draw('welle', ['podcast'], (el, rows) => {
-  const w = el.clientWidth, sm = w < 640, h = sm ? 300 : 420, mid = h / 2 + 8, x = d3.scaleBand(d3.range(rows.length), [0, w]).paddingInner(sm ? 0 : 0.28), y = d3.scaleLinear([0, d3.max(rows, (d) => d.downloads)], [0, h / 2 - 34]);
-  const {svg, show, hide, paint} = stage(el, w, h, 'Downloads per podcast episode as a waveform');
-  const best = d3.maxIndex(rows, (d) => d.downloads), tone = (i) => paint(i === best ? C.p : C.b, 'slant', [0, 34, 0, h - 18]);
+  const w = el.clientWidth, sm = w < 640, h = sm ? 300 : 420, mid = h / 2 + 8, x = d3.scaleBand(d3.range(rows.length), [0, w]).paddingInner(sm ? 0 : 0.28), y = d3.scaleLinear([0, 100], [0, h / 2 - 34]);
+  const {svg, show, hide, paint} = stage(el, w, h, 'Downloads per podcast episode as a waveform, in percent of the strongest episode');
+  const best = d3.maxIndex(rows, (d) => d.percent), tone = (i) => paint(i === best ? C.p : C.b, 'slant', [0, 34, 0, h - 18]);
   const bars = svg.append('g').selectAll('rect').data(rows).join('rect').attr('x', (d, i) => x(i)).attr('width', Math.max(0.8, x.bandwidth())).attr('fill', (d, i) => tone(i));
-  bars.attr('y', (d) => mid - y(d.downloads)).attr('height', (d) => Math.max(1, 2 * y(d.downloads)));
+  bars.attr('y', (d) => mid - y(d.percent)).attr('height', (d) => Math.max(1, 2 * y(d.percent)));
   W.from(el, bars, {y: mid, height: 1}, {d: 600, delay: (d, i) => i * 5, ease: d3.easeBackOut});
   const peak = svg.append('g');
   W.fade(el, peak, best * 5 + 400);
-  W.solid(el, svg, {layers: [{marks: bars, h: (d) => 8 + 0.8 * y(d.downloads), t: (d, i) => i / rows.length}], spin: [-36, -16], spread: 1500, rise: 600});
+  W.solid(el, svg, {layers: [{marks: bars, h: (d) => 8 + 0.8 * y(d.percent), t: (d, i) => i / rows.length}], spin: [-36, -16], spread: 1500, rise: 600});
   let last = '', free = -1;
   rows.forEach((d, i) => {
     const m = d.date.slice(0, 7); if (m === last) return; last = m;
@@ -246,12 +246,12 @@ draw('welle', ['podcast'], (el, rows) => {
     free = x(i) + 40;
     svg.append('text').attr('class', 'sw-t sw-t-s').attr('x', Math.min(w - 26, x(i))).attr('y', h - 4).text(W.month(day(d.date)));
   });
-  peak.append('text').attr('class', 'sw-t').attr('x', x(best) + x.bandwidth()).attr('y', 20).attr('text-anchor', 'end').attr('font-size', sm ? 15 : 20).text(`Episode ${rows[best].episode}: ${num(rows[best].downloads)} downloads`);
-  peak.append('line').attr('x1', x(best) + x.bandwidth() / 2).attr('x2', x(best) + x.bandwidth() / 2).attr('y1', 26).attr('y2', mid - y(rows[best].downloads)).attr('stroke', C.ink);
+  peak.append('text').attr('class', 'sw-t').attr('x', x(best) + x.bandwidth()).attr('y', 20).attr('text-anchor', 'end').attr('font-size', sm ? 15 : 20).text(`Episode ${rows[best].episode}: 100%`);
+  peak.append('line').attr('x1', x(best) + x.bandwidth() / 2).attr('x2', x(best) + x.bandwidth() / 2).attr('y1', 26).attr('y2', mid - y(100)).attr('stroke', C.ink);
   svg.on('pointermove click', (e) => {
     const i = Math.max(0, Math.min(rows.length - 1, Math.floor(d3.pointer(e, svg.node())[0] / (w / rows.length)))), d = rows[i];
     bars.attr('fill', (q, j) => (j === i ? C.ink : tone(j)));
-    show(e, d.title, [`Episode ${d.episode}, ${W.dateFull(d.date)}`, `${num(d.downloads)} downloads, ${num(d.minutes)} minutes`]);
+    show(e, d.title, [`Episode ${d.episode}, ${W.dateFull(d.date)}`, i === best ? 'Strongest episode' : `${d.percent}% of the strongest episode`, `${num(d.minutes)} minutes`]);
   }).on('pointerleave', () => { bars.attr('fill', (q, j) => tone(j)); hide(); });
 });
 
@@ -268,28 +268,29 @@ draw('halbrund', ['podcast_apps'], (el, rows) => {
   W.legend(el, sorted.map((d) => [d.app, APP[d.app]]));
   const rs = [0.42, 0.55, 0.68, 0.81, 0.94].map((f) => f * w / 2), len = d3.sum(rs), cnt = rs.map((r) => Math.round(100 * r / len)); cnt[4] += 100 - d3.sum(cnt);
   const pts = rs.flatMap((r, i) => d3.range(cnt[i]).map((j) => { const t = Math.PI - (j / (cnt[i] - 1)) * Math.PI; return {t, x: w / 2 + Math.cos(t) * r, y: h - 14 - Math.sin(t) * r}; })).sort((a, b) => b.t - a.t);
-  const seats = W.seats(sorted, 'app', 'downloads');
+  const seats = W.seats(sorted, 'app', 'percent');
   const dots = svg.selectAll('circle').data(seats).join('circle').attr('cx', (d, i) => pts[i].x).attr('cy', (d, i) => pts[i].y).attr('r', w * 0.0265).attr('fill', (s) => paint(APP[s.d.app], 'orb') || dither).attr('stroke', (s) => (APP[s.d.app] ? 'none' : C.ink)).attr('stroke-width', 0.75);
   W.from(el, dots, {r: W.seed('r')}, {d: 450, delay: (s, i) => i * 14, ease: d3.easeBackOut});
   W.solid(el, svg, {layers: [{marks: dots, t: (s, i) => i / 100, fall: 340, shine: 0.55}], spread: 1300});
-  bind(dots, (s) => [s.d.app, `${num(s.d.downloads)} downloads`, `${s.n}%`]);
+  bind(dots, (s) => [s.d.app, `${s.d.percent}% of downloads`]);
 });
 
-// 10 The strongest week: area of the circle for the week, the dark core for a typical one
+// 10 The strongest week: area of the circle for the week, the dark core for a typical one. Podcast downloads only ever appear in percent
 const KPI = {visits: ['Visits', C.g], signups: ['New subscribers', C.p], podcast: ['Podcast downloads', C.b], readers: ['Issue readers', C.ink]};
+const amount = (k, v) => (k === 'podcast' ? `${num(v)}% of the year` : num(v));
 draw('rekord', ['rekordwoche'], (el, rows) => {
-  const d = rows[Number(el.dataset.row)], [name, col] = KPI[d.kpi], w = el.clientWidth, s = Math.min(w, 320), R = s / 2 - 1, r = R * Math.sqrt(d.typical / d.value);
-  const {svg, bind, paint} = stage(el, w, s, `${name}: ${num(d.value)} in the week of ${date(d.week)}, ${num(d.typical)} in a typical week`);
+  const d = rows[Number(el.dataset.row)], [name, col] = KPI[d.kpi], w = el.clientWidth, s = Math.min(w, 320), R = s / 2 - 1, part = d.kpi === 'podcast', r = R * Math.sqrt(part ? 100 / (100 + d.plus) : d.typical / d.value), say = (v) => amount(d.kpi, v);
+  const {svg, bind, paint} = stage(el, w, s, `${name}: ${say(d.value)} in the week of ${date(d.week)}, ${say(d.typical)} in a typical week`);
   const g = svg.append('g').attr('transform', `translate(${R + 1},${R + 1})`), base = R - 1;
   const disc = g.append('circle').attr('r', R).attr('fill', paint(col, 'orb')), core = g.append('circle').attr('cy', base - r).attr('r', r).attr('fill', C.bg);
-  const mid = -r, fs = Math.min(R * 0.42, (R - r) * 1.15);
-  const text = g.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('y', mid).attr('dy', '0.35em').attr('font-size', fs).attr('fill', C.bg).text(`${num(d.factor)}×`);
+  const mid = -r, fs = Math.min(R * 0.42, (R - r) * 1.15) * (part ? 0.86 : 1);
+  const text = g.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('y', mid).attr('dy', '0.35em').attr('font-size', fs).attr('fill', C.bg).text(part ? `+${d.plus}%` : `${num(d.factor)}×`);
   const wait = Number(el.dataset.row) * 180;
   W.from(el, disc, {r: W.seed('r')}, {d: 900, delay: wait, ease: d3.easeBackOut});
   W.from(el, core, {r: 0, cy: base}, {d: 600, delay: wait + 600});
   W.fade(el, text, wait + 500);
   W.solid(el, svg, {layers: [{marks: disc, skin: g, t: () => Number(el.dataset.row) / 4, fall: 110, grow: 1, tall: 0.5, shine: 0.6}], tilt: 48, spin: [-120, -30], spread: 700, rise: 900});
-  bind(g, () => [name, `Week of ${date(d.week)}: ${num(d.value)}`, `Typical week since March: ${num(d.typical)}`, `Best day: ${date(d.peak_date)} with ${num(d.peak)}`]);
+  bind(g, () => [name, `Week of ${date(d.week)}: ${say(d.value)}`, `Typical week since March: ${say(d.typical)}`, `Best day: ${date(d.peak_date)} with ${say(d.peak)}`]);
 });
 
 // 11 Ridges: the seven days of that week, every measure on its own scale
@@ -314,7 +315,7 @@ draw('grate', ['rekordtage'], (el, rows) => {
     g.append('path').attr('d', d3.line().curve(d3.curveMonotoneX)(pts)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', sm ? 2 : 2.5);
     const tag = svg.append('g');
     tag.append('circle').attr('cx', x(top.date)).attr('cy', y(top[k])).attr('r', sm ? 4 : 5).attr('fill', C.ink).attr('stroke', C.bg).attr('stroke-width', 1.5);
-    tag.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('font-size', sm ? 16 : 22).attr('x', x(top.date)).attr('y', y(top[k]) - 12).text(num(top[k]));
+    tag.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('font-size', sm ? 16 : 22).attr('x', x(top.date)).attr('y', y(top[k]) - 12).text(num(top[k]) + (k === 'podcast' ? '%' : ''));
     svg.append('text').attr('class', 'sw-t').attr('font-size', sm ? 14 : 19).attr('x', 0).attr('y', sm ? base - up * 0.86 : base - 6).text(name);
     W.wipe(el, svg, g, [L, w - L, h], {d: 1300, delay: i * 220});
     const high = d3.scaleLinear(pts.map((p) => p[0]), pts.map((p) => 8 + 130 * (base - p[1]) / up));
@@ -326,6 +327,6 @@ draw('grate', ['rekordtage'], (el, rows) => {
   svg.on('pointermove click', (e) => {
     const px = d3.pointer(e, svg.node())[0], d = rows[d3.minIndex(rows, (q) => Math.abs(x(q.date) - px))];
     cur.attr('visibility', 'visible').attr('x1', x(d.date)).attr('x2', x(d.date));
-    show(e, W.dateFull(d.date), [...keys.map((k) => `${KPI[k][0]}: ${num(d[k])}`), `Newsletter recipients: ${num(d.recipients)}`, `Issue: ${d.issue}`]);
+    show(e, W.dateFull(d.date), [...keys.map((k) => `${KPI[k][0]}: ${amount(k, d[k])}`), `Newsletter recipients: ${num(d.recipients)}`, `Issue: ${d.issue}`]);
   }).on('pointerleave', () => { cur.attr('visibility', 'hidden'); hide(); });
 });

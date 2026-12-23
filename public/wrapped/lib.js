@@ -211,8 +211,8 @@ W.legend = (el, items) => {
 const desc = (k) => (a, b) => b[k] - a[k];
 dash.calc('top_ausgaben', {title: 'Most-read issues', description: 'The five issues with the most readers', inputs: ['ausgaben'],
   fn: (ausgaben) => [...ausgaben].sort((a, b) => b.readers - a.readers).slice(0, 5)});
-dash.calc('top_folgen', {title: 'Strongest podcast episodes', description: 'The five episodes with the most downloads', inputs: ['podcast'],
-  fn: (podcast) => [...podcast].sort((a, b) => b.downloads - a.downloads).slice(0, 5)});
+dash.calc('top_folgen', {title: 'Strongest podcast episodes', description: 'The five episodes with the most downloads, in percent of the strongest one', inputs: ['podcast'],
+  fn: (podcast) => [...podcast].sort((a, b) => b.percent - a.percent).slice(0, 5)});
 dash.calc('top_anbieter', {title: 'Most-read AI vendors', description: 'Vendors with more than one product, by visits', inputs: ['anbieter'],
   fn: (anbieter) => anbieter.filter((r) => r.products > 1).sort((a, b) => b.visits - a.visits).slice(0, 5)});
 dash.calc('top_genannt', {title: 'Most-mentioned products', description: 'Products by mentions in news items', inputs: ['produkte'],
@@ -227,38 +227,40 @@ dash.calc('momentum', {title: 'Strongest weekly jump', description: 'The week wh
     const max = [...wochen].sort((a, b) => b.visitors - a.visitors)[0];
     return [{...best, factor: Math.round(best.factor * 10) / 10, record_week: max.week, record: max.visitors}];
   }});
-dash.calc('rekordwoche', {title: 'Strongest week since the launch phase', description: 'Best week by visits since March, against the median of the other full weeks since March and the launch week of January 19', inputs: ['tage', 'ausgaben'],
+dash.calc('rekordwoche', {title: 'Strongest week since the launch phase', description: 'Best week by visits since March, against the median of the other full weeks since March and the launch week of January 19; podcast downloads as a share of the year', inputs: ['tage', 'ausgaben'],
   fn: (tage, ausgaben) => {
     const monday = (s) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
     const readers = {};
     for (const a of ausgaben) readers[a.date] = (readers[a.date] || 0) + a.readers;
     const weeks = {};
-    for (const t of tage) (weeks[monday(t.date)] = weeks[monday(t.date)] || []).push({date: t.date, visits: t.visitors, signups: t.signups, podcast: t.podcast, readers: readers[t.date] || 0});
+    for (const t of tage) (weeks[monday(t.date)] = weeks[monday(t.date)] || []).push({date: t.date, visits: t.visitors, signups: t.signups, podcast: t.podcast_percent, readers: readers[t.date] || 0});
     const sum = (days, k) => days.reduce((s, d) => s + d[k], 0);
     const since = Object.keys(weeks).filter((w) => w >= '2026-03-02' && weeks[w].length === 7);
     const best = since.reduce((a, b) => (sum(weeks[b], 'visits') > sum(weeks[a], 'visits') ? b : a));
     return ['visits', 'signups', 'podcast', 'readers'].map((k) => {
       const rest = since.filter((w) => w !== best).map((w) => sum(weeks[w], k)).sort((a, b) => a - b), n = rest.length;
-      const typical = Math.round((rest[Math.floor((n - 1) / 2)] + rest[Math.floor(n / 2)]) / 2);
+      const middle = (rest[Math.floor((n - 1) / 2)] + rest[Math.floor(n / 2)]) / 2, typical = k === 'podcast' ? middle : Math.round(middle), short = (v) => Math.round(10 * v) / 10;
       const top = weeks[best].reduce((a, b) => (b[k] > a[k] ? b : a)), value = sum(weeks[best], k);
-      return {kpi: k, week: best, value, typical, factor: Math.round(10 * value / typical) / 10, launch: sum(weeks['2026-01-19'], k), peak: top[k], peak_date: top.date};
+      return {kpi: k, week: best, value: short(value), typical: short(typical), factor: short(value / typical), plus: Math.round(100 * (value / typical - 1)), launch: sum(weeks['2026-01-19'], k), peak: short(top[k]), peak_date: top.date};
     });
   }});
-dash.calc('rekordtage', {title: 'Strongest week, day by day', description: 'The seven days of that week with the issue of each day', inputs: ['tage', 'ausgaben', 'rekordwoche'],
+dash.calc('rekordtage', {title: 'Strongest week, day by day', description: 'The seven days of that week with the issue of each day; podcast downloads as a share of the year', inputs: ['tage', 'ausgaben', 'rekordwoche'],
   fn: (tage, ausgaben, rekordwoche) => {
     const from = tage.findIndex((t) => t.date === rekordwoche[0].week);
     return tage.slice(from, from + 7).map((t) => {
       const a = ausgaben.find((x) => x.date === t.date);
-      return {date: t.date, visits: t.visitors, signups: t.signups, podcast: t.podcast, readers: a ? a.readers : 0, recipients: t.recipients, issue: a ? a.title : ''};
+      return {date: t.date, visits: t.visitors, signups: t.signups, podcast: t.podcast_percent, readers: a ? a.readers : 0, recipients: t.recipients, issue: a ? a.title : ''};
     });
   }});
-dash.calc('anteile', {title: 'Shares in percent', description: 'Agreement among all take votes, Germany among all visits, Apple Podcasts among all downloads, AI agents among all comments', inputs: ['kennzahlen', 'laender', 'podcast_apps'],
-  fn: (kennzahlen, laender, apps) => {
-    const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0);
+dash.calc('anteile', {title: 'Shares in percent', description: 'Agreement among all take votes, Germany among all visits, Apple Podcasts among all downloads, AI agents among all comments; the strongest episode above the average one, and daily podcast downloads in December above March', inputs: ['kennzahlen', 'laender', 'podcast_apps', 'podcast', 'tage'],
+  fn: (kennzahlen, laender, apps, podcast, tage) => {
+    const sum = (rows, k) => rows.reduce((s, r) => s + r[k], 0), perDay = (m) => { const days = tage.filter((t) => t.date.startsWith(m)); return sum(days, 'podcast_percent') / days.length; };
     return [{
       agree: Math.round(100 * kennzahlen[0].agree / kennzahlen[0].votes),
       germany: Math.round(100 * laender.find((r) => r.country === 'Germany').visitors / sum(laender, 'visitors')),
-      apple: Math.round(100 * apps.find((r) => r.app === 'Apple Podcasts').downloads / sum(apps, 'downloads')),
+      apple: apps.find((r) => r.app === 'Apple Podcasts').percent,
+      best_episode: Math.round(100 * (100 * podcast.length / sum(podcast, 'percent') - 1)),
+      podcast_growth: Math.round(100 * (perDay('2026-12') / perDay('2026-03') - 1)),
       agent_comments: Math.round(100 * kennzahlen[0].comments_by_agents / kennzahlen[0].comments)
     }];
   }});
