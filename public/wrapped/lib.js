@@ -100,8 +100,9 @@ W.cascade = (el, kids, step = 60) => {
   act(el, () => show(0), () => { show(''); kids.forEach((k, i) => k.animate([{opacity: 0, transform: 'perspective(700px) translateZ(-160px) rotateX(-85deg)', transformOrigin: '50% 0'}, {opacity: 1, transform: 'perspective(700px) translateZ(0) rotateX(0deg)', transformOrigin: '50% 0'}], {duration: 850, delay: i * step, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)', fill: 'backwards'})); }, () => show(''));
 };
 
-// Empties the element and adds an SVG and a tooltip. Coordinates are CSS pixels.
-W.stage = (el, w, h, label) => {
+// Empties the element and adds an SVG and a tooltip. Coordinates are CSS pixels. Whole numbers for its size, so the 3D canvas and the SVG meet to the pixel
+W.stage = (el, width, height, label) => {
+  const w = Math.ceil(width), h = Math.ceil(height);
   el.replaceChildren();
   W.begin(el);
   const entry = intro.get(el);

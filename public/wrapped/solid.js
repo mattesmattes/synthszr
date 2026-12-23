@@ -1,6 +1,9 @@
 // 3D build-up. Every chart is drawn finished as SVG. For its entrance the marks become lit solids on the tilted chart.
 // The camera then swings to the front, the solids go flat and the SVG takes over. Without WebGL 2 the flat entrance in lib.js plays.
-const {C} = W, UP = 96, LAND = 1100;
+// Everything that tilts is drawn here with one camera. The SVG itself never moves: it waits unseen in its final place, labels come in there
+// shortly before the end. From MELT on, when hardly a pixel moves any more, the 3D picture melts into the finished 2D one, then the marks take its
+// place in one frame. A browser may place a CSS-tilted SVG differently from the solids, so nothing is tilted by CSS
+const {C} = W, UP = 96, LAND = 1300, SOFT = 0.76, MELT = 0.92;
 const VERT = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 u; layout(location=3) in vec4 c;
 uniform mat4 M; uniform float T, D, K, grow, fall; out vec2 U; out vec3 N; out float E;
@@ -12,13 +15,13 @@ void main() {
   U = u; N = n;
 }`;
 const FRAG = `#version 300 es
-precision highp float; in vec2 U; in vec3 N; in float E; uniform sampler2D X; uniform float G, shine; uniform mat3 R; out vec4 O;
+precision highp float; in vec2 U; in vec3 N; in float E; uniform sampler2D X; uniform float G, A, shine; uniform mat3 R; out vec4 O;
 void main() {
   vec4 t = texture(X, U);
   if (E <= 0.0 || t.a < 0.05) discard;
   vec3 L = normalize(vec3(-0.45, -0.5, 0.9)), m = normalize(R * N);
   float s = clamp(0.17 + 0.83 * max(dot(m, L), 0.0) / L.z, 0.0, 1.12), h = shine * pow(max(dot(m, normalize(L + vec3(0.0, 0.5, 0.86))), 0.0), 44.0);
-  O = vec4(t.rgb * mix(1.0, s, G) + h * G * t.a, t.a);
+  O = vec4(t.rgb * mix(1.0, s, G) + h * G * t.a, t.a) * A;
 }`;
 
 // One WebGL context for the whole page: it renders a chart and the result is copied to a canvas over that chart
@@ -36,7 +39,7 @@ W.can3d = () => {
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
     gl.useProgram(prog);
     const at = {};
-    for (const k of ['M', 'R', 'T', 'D', 'K', 'G', 'grow', 'fall', 'shine']) at[k] = gl.getUniformLocation(prog, k);
+    for (const k of ['M', 'R', 'T', 'D', 'K', 'G', 'A', 'grow', 'fall', 'shine']) at[k] = gl.getUniformLocation(prog, k);
     if (wide() && 'drawingBufferColorSpace' in gl) { gl.drawingBufferColorSpace = 'display-p3'; gl.unpackColorSpace = 'display-p3'; }
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.SCISSOR_TEST);
@@ -144,10 +147,16 @@ const picture = (layer, svg, w, h, q) => new Promise((ok, no) => {
   im.onload = () => ok(im); im.onerror = no;
   im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text.replace(/var\((--[\w-]+)(?:, ?([^()]+))?\)/g, (a, k, f) => css.getPropertyValue(k).trim() || f));
 });
+// Pictures take the way over a 2D canvas: Safari ignores the P3 setting for a texture that comes straight from an SVG image
+let sheet;
 const texture = (source) => {
   const {gl, fine} = ctx, t = gl.createTexture();
+  if (source instanceof HTMLImageElement) {
+    sheet = sheet || document.createElement('canvas'); sheet.width = source.naturalWidth; sheet.height = source.naturalHeight;
+    sheet.getContext('2d', wide() ? {colorSpace: 'display-p3'} : undefined).drawImage(source, 0, 0);
+  }
   gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source instanceof HTMLImageElement ? sheet : source);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -169,12 +178,35 @@ const screen = (w, h, q) => {
   const to = cv.getContext('2d', wide() ? {colorSpace: 'display-p3'} : undefined);
   return {cv,
     clear: () => { const {gl, cv: g} = ctx; if (g.width < cv.width || g.height < cv.height) { g.width = Math.max(g.width, cv.width); g.height = Math.max(g.height, cv.height); } gl.viewport(0, 0, cv.width, cv.height); gl.scissor(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); },
-    show: () => { to.clearRect(0, 0, cv.width, cv.height); to.drawImage(ctx.cv, 0, ctx.cv.height - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height); }};
+    // a: share of the flat picture, which sits at the bottom of the canvas. Both add up to one, so nothing gets darker on the way
+    show: (flat, a = 0) => {
+      to.clearRect(0, 0, cv.width, cv.height); to.globalAlpha = 1 - a;
+      if (a < 1) to.drawImage(ctx.cv, 0, ctx.cv.height - cv.height, cv.width, cv.height, 0, 0, cv.width, cv.height);
+      if (a > 0) { to.globalAlpha = a; to.globalCompositeOperation = 'lighter'; to.drawImage(flat, 0, cv.height - flat.height); to.globalCompositeOperation = 'source-over'; }
+      to.globalAlpha = 1;
+    }};
 };
 // From CSS pixels, y down and z towards the reader, to clip space
 const clip = (w, h, up) => { const m = new DOMMatrix(), z = 3 * Math.max(w, h); m.m11 = 2 / w; m.m41 = -1; m.m22 = -2 / h; m.m42 = 1 - 2 * up / h; m.m33 = -1 / z; return m; };
 const lens = (k) => { const m = new DOMMatrix(); m.m34 = -k; return m; };
 const UNIT = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+// Sorts the shapes of a chart. drawn: marks and floor, shown by the 3D picture. floor: guides and axes among the marks. late: on top of them, comes in with the labels.
+// Shapes in a group that is still faded out belong to a label and stay as they are
+const sort = (svg, layers) => {
+  const own = layers.flatMap((l) => [...l.marks.nodes(), ...(l.skin ? l.skin.nodes() : [])]), all = [...svg.querySelectorAll('path, rect, circle, line')].filter((n) => !n.closest('defs, clipPath'));
+  const marks = new Set(all.filter((n) => own.some((o) => o.contains(n)))), last = all.findLastIndex((n) => marks.has(n));
+  const unseen = (n) => { for (let p = n; p !== svg; p = p.parentNode) if (p.getAttribute('opacity') === '0' || p.getAttribute('visibility') === 'hidden') return true; return false; };
+  const rest = all.filter((n) => !marks.has(n) && !unseen(n)), floor = rest.filter((n) => all.indexOf(n) < last), under = new Set(floor);
+  return {floor, late: rest.filter((n) => !under.has(n)), drawn: all.filter((n) => marks.has(n) || under.has(n))};
+};
+
+// Puts a chart on whole CSS pixels of the page. Safari rounds the place of an SVG to those, but a canvas to the finer pixels of the display,
+// so the two would sit up to one display pixel apart
+const align = (svg) => {
+  const {style} = svg.parentNode; style.left = ''; style.top = '';
+  const r = svg.getBoundingClientRect(), off = (v) => (Math.round(v) - v).toFixed(4) + 'px';
+  style.left = off(r.left + window.scrollX); style.top = off(r.top + window.scrollY);
+};
 
 // layers: {marks, skin, h, hx, t, flow, strip, seg, thick, fall, grow}. t and flow run from 0 to 1 and are spread over the build-up
 W.solid = (el, svgSel, {layers, tilt = 56, spin = [-34, -16], spread = 1000, rise = 750}) => {
@@ -185,48 +217,63 @@ W.solid = (el, svgSel, {layers, tilt = 56, spin = [-34, -16], spread = 1000, ris
   const cam = (t, a, k, z) => new DOMMatrix().translate(w / 2, h / 2).multiply(lens(k / far)).rotateAxisAngle(1, 0, 0, t).rotateAxisAngle(0, 0, 1, a).scale(z).translate(-w / 2, -h / 2);
   const fit = (a) => { const m = cam(t0, a, 1, 1), p = [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => { const q = m.transformPoint(new DOMPoint(x, y)); return [q.x / q.w, q.y / q.w]; }), [x0, x1] = d3.extent(p, (q) => q[0]), [y0, y1] = d3.extent(p, (q) => q[1]); return Math.min(1, w / (x1 - x0), h / (y1 - y0)) * 0.97; };
   const f0 = fit(a0), f1 = fit(a1), smooth = d3.easeCubicInOut, pose = (u, v) => { const e = smooth(v), g = d3.easeSinOut(u); return cam(t0 * (1 - e), (a0 + (a1 - a0) * g) * (1 - e), 1 - e, (f0 + (f1 - f0) * g) * (1 - e) + e); };
-  const all = layers.map((l) => l.marks);
-  let turn = 0, busy = false, end = false, face = null, parts = [], stock = null;
-  s.land = hold + LAND * 0.55;
-  const tidyUp = (n) => { if (!n.getAttribute('class')) n.removeAttribute('class'); };
-  const done = () => {
-    if (!busy) return; busy = false; turn += 1;
-    svg.classList.remove('sw-3d', 'sw-land'); svg.style.transform = ''; svg.style.transformOrigin = ''; if (!svg.getAttribute('style')) svg.removeAttribute('style');
-    all.forEach((m) => m.each(function () { this.classList.remove('sw-mark'); tidyUp(this); }));
-    parts.forEach((p) => { p.body.drop(); if (ctx) ctx.gl.deleteTexture(p.map); });
-    parts = [];
-    if (face) { const c = face.cv; face = null; if (end) { c.style.opacity = 0; setTimeout(() => c.remove(), 260); } else c.remove(); }
+  let turn = 0, busy = false, face = null, flat = null, parts = [], stock = null, tail = 0;
+  s.land = hold + LAND * SOFT;
+  const tag = (list, name, on) => list.forEach((n) => { n.classList.toggle(name, on); if (!n.getAttribute('class')) n.removeAttribute('class'); });
+  const calm = () => { clearTimeout(tail); svg.classList.remove('sw-land'); if (stock) tag(stock.kinds.late, 'sw-late', false); };
+  // Hands over to the SVG. landed: the labels finish coming in, otherwise everything stands at once
+  const done = (landed) => {
+    if (busy) {
+      busy = false; turn += 1;
+      svg.classList.remove('sw-3d', 'sw-wait');
+      if (stock) tag(stock.kinds.drawn, 'sw-mark', false);
+      if (ctx) parts.forEach((p) => { p.body.drop(); ctx.gl.deleteTexture(p.map); });
+      parts = [];
+      face?.cv.remove(); face = null; flat = null;
+    }
+    if (landed === true) tail = setTimeout(calm, 600); else calm();
   };
-  W.act(el, () => {
-    busy = true; end = false;
-    svg.classList.add('sw-3d'); svg.style.transformOrigin = '0 0'; svg.style.transform = pose(0, 0).toString();
-    all.forEach((m) => m.each(function () { this.classList.add('sw-mark'); }));
-  }, async () => {
+  W.act(el, () => { calm(); busy = true; svg.classList.add('sw-3d', 'sw-wait'); }, async () => {
     const mine = turn;
     try {
-      const q = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5e6 / (w * (h + UP)))), pics = stock?.pics || await Promise.all(layers.map((l) => picture(l, svg, w, h, Math.max(1, q))));
+      const q = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(5e6 / (w * (h + UP)))), kinds = stock?.kinds || sort(svg, layers), floor = {marks: d3.selectAll(kinds.floor)};
+      const pics = stock?.pics || await Promise.all([...layers, ...(kinds.floor.length ? [floor] : [])].map((l) => picture(l, svg, w, h, Math.max(1, q))));
       if (mine !== turn) return;
       if (!svg.isConnected || !W.can3d()) { done(); return; }
       // Pictures and bodies are kept, so playing again costs next to nothing
-      stock = stock || {pics, bodies: layers.map((l) => { const m = shape({spread, ...l}, svg, w, h, size); return {v: new Float32Array(m.v), i: new Uint32Array(m.i)}; })};
-      parts = layers.map((l, i) => ({l, map: texture(pics[i]), body: load(stock.bodies[i])}));
-      face = screen(w, h + UP, q); face.cv.style.top = -UP + 'px'; svg.parentNode.append(face.cv);
+      stock = stock || {kinds, pics, bodies: layers.map((l) => { const m = shape({spread, ...l}, svg, w, h, size); return {v: new Float32Array(m.v), i: new Uint32Array(m.i)}; })};
+      const plane = {v: new Float32Array([[0, 0], [1, 0], [1, 1], [0, 1]].flatMap(([x, y]) => [x * w, y * h, 0, 0, 0, 1, x, y, 0, 0, 0, -1e6])), i: new Uint32Array([0, 1, 2, 0, 2, 3])};
+      parts = [...stock.bodies.map((b, i) => ({l: layers[i], map: texture(pics[i]), body: load(b)})), {map: pics[layers.length] ? texture(pics[layers.length]) : null, body: load(plane)}];
+      tag(kinds.drawn, 'sw-mark', true); tag(kinds.late, 'sw-late', true);
+      align(svg); face = screen(w, h + UP, q); face.cv.style.top = -UP + 'px'; svg.before(face.cv);
+      // The finished picture for the last moments. It loads while the solids grow
+      const {cv} = face;
+      (stock.whole ? Promise.resolve(stock.whole) : picture({marks: d3.selectAll(kinds.drawn)}, svg, w, h, 1)).then((im) => {
+        stock.whole = im; if (mine !== turn) return;
+        const c = document.createElement('canvas'); c.width = cv.width; c.height = Math.round(cv.height * h / (h + UP));
+        c.getContext('2d', wide() ? {colorSpace: 'display-p3'} : undefined).drawImage(im, 0, 0, c.width, c.height); flat = c;
+      }).catch(() => 0);
     } catch { if (mine === turn) done(); return; }
     const to = clip(w, h + UP, UP); let start = 0;
     play({frame: (now) => {
       if (mine !== turn) return false;
       if (!svg.isConnected || !ctx) { done(); return false; }
       start = start || now;
-      const T = now - start, v = Math.min(1, Math.max(0, (T - hold) / LAND)), m = pose(Math.min(1, T / hold), v), {gl, at} = ctx, K = 1 - smooth(v);
-      svg.style.transform = v < 1 ? m.toString() : '';
-      if (v > 0.5) svg.classList.add('sw-land');
+      const T = now - start, v = Math.min(1, Math.max(0, (T - hold) / LAND)), {gl, at} = ctx, K = 1 - smooth(v);
+      if (v > SOFT) svg.classList.add('sw-land');
+      if (v >= 1) { done(true); return false; }
       face.clear();
-      gl.uniformMatrix4fv(at.M, false, to.multiply(m).toFloat32Array()); gl.uniformMatrix3fv(at.R, false, UNIT);
+      gl.uniformMatrix4fv(at.M, false, to.multiply(pose(Math.min(1, T / hold), v)).toFloat32Array()); gl.uniformMatrix3fv(at.R, false, UNIT);
       gl.uniform1f(at.T, T); gl.uniform1f(at.D, rise); gl.uniform1f(at.K, K); gl.uniform1f(at.G, K);
-      for (const p of parts) { gl.uniform1f(at.grow, p.l.grow ?? 0); gl.uniform1f(at.fall, (p.l.fall ?? 0) * size); gl.uniform1f(at.shine, p.l.shine ?? 0); gl.bindTexture(gl.TEXTURE_2D, p.map); gl.bindVertexArray(p.body.vao); gl.drawElements(gl.TRIANGLES, p.body.n, gl.UNSIGNED_INT, 0); }
-      face.show();
-      if (v < 1) return true;
-      end = true; done(); return false;
+      // The ground: guides, and the finished chart as a dark preview under the growing solids
+      const ground = parts[parts.length - 1], fade = Math.min(1, T / 350), sheets = parts.slice(0, -1);
+      gl.depthMask(false); gl.uniform1f(at.grow, 0); gl.uniform1f(at.fall, 0); gl.uniform1f(at.shine, 0); gl.bindVertexArray(ground.body.vao);
+      for (const [map, a] of [[ground.map, fade], ...sheets.map((p) => [p.map, 0.13 * fade * K])]) if (map) { gl.uniform1f(at.A, a); gl.bindTexture(gl.TEXTURE_2D, map); gl.drawElements(gl.TRIANGLES, ground.body.n, gl.UNSIGNED_INT, 0); }
+      gl.depthMask(true); gl.uniform1f(at.A, 1);
+      for (const p of sheets) { gl.uniform1f(at.grow, p.l.grow ?? 0); gl.uniform1f(at.fall, (p.l.fall ?? 0) * size); gl.uniform1f(at.shine, p.l.shine ?? 0); gl.bindTexture(gl.TEXTURE_2D, p.map); gl.bindVertexArray(p.body.vao); gl.drawElements(gl.TRIANGLES, p.body.n, gl.UNSIGNED_INT, 0); }
+      face.show(flat, flat ? Math.min(1, Math.max(0, (v - MELT) / 0.06)) : 0);
+      if (svg.classList.contains('sw-wait')) svg.classList.remove('sw-wait');
+      return true;
     }});
   }, done);
 };
@@ -283,7 +330,7 @@ dash.draw('titel', {
       job.x += (job.px - job.x) * 0.06; job.y += (job.py - job.y) * 0.06;
       const base = clip(W0, H0, 0).multiply(new DOMMatrix().translate(bx, by).multiply(lens(1 / (2.1 * Math.max(W0, H0))))), turn = new DOMMatrix().rotateAxisAngle(1, 0, 0, 7 * Math.sin(T * 0.6) - job.y * 9).rotateAxisAngle(0, 1, 0, 17 * Math.sin(T * 0.45 + 0.9) + job.x * 13);
       face.clear();
-      gl.uniform1f(at.T, 1); gl.uniform1f(at.D, 1); gl.uniform1f(at.K, 1); gl.uniform1f(at.G, 1); gl.uniform1f(at.grow, 0); gl.uniform1f(at.fall, 0); gl.uniform1f(at.shine, 0);
+      gl.uniform1f(at.T, 1); gl.uniform1f(at.D, 1); gl.uniform1f(at.K, 1); gl.uniform1f(at.G, 1); gl.uniform1f(at.A, 1); gl.uniform1f(at.grow, 0); gl.uniform1f(at.fall, 0); gl.uniform1f(at.shine, 0);
       gl.bindTexture(gl.TEXTURE_2D, map);
       letters.forEach((l, i) => {
         const u = Math.min(1, Math.max(0, (T - 0.15 - i * 0.055) / 1.25)); if (u <= 0) return;

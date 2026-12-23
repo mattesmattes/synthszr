@@ -256,7 +256,7 @@ draw('fluss', ['herkunft'], (el, all) => {
   lab(A, true); lab(B, false);
   W.wipe(el, svg, streams, [lx + nw, rx - lx - nw, h], {d: 1700});
   W.solid(el, svg, {layers: [{marks: streams.selectAll('path'), strip: true, seg: 18, h: (f) => 10 + 90 * Math.sqrt(f.d.visits / d3.max(all, (d) => d.visits)), flow: (px) => 0.1 + 0.8 * (px - lx) / (rx - lx)}, {marks: svg.selectAll(':scope > rect, :scope > g > rect'), h: 104, t: (d, i, n) => (i < S1.length ? 0 : 0.9)}], spin: [-32, -14], spread: 1500});
-  W.fade(el, goals, 1300);
+  W.fade(el, goals.selectAll('text'), 1300);
 });
 
 // 18 Funnel: nested squares, area by count

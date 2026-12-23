@@ -25,14 +25,15 @@ body { margin: 0; }
 .sw-text { font-size: clamp(18px, 1.35vw, 21px); max-width: 38em; text-wrap: pretty; }
 .sw-chart { position: relative; width: 100%; }
 .sw-gap { margin-top: clamp(32px, 4vw, 64px) !important; }
-.sw-svg { fill: #FFFFFF; display: block; max-width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
+.sw-svg { fill: #FFFFFF; display: block; position: relative; max-width: calc(100% + 1px); height: auto; overflow: visible; touch-action: pan-y; }
 .sw .sw-h3 + .sw-note { margin-top: 8px; }
 .sw-scene { position: relative; max-width: 100%; }
 .sw-mid .sw-scene { margin-inline: auto; }
-.sw-gl { position: absolute; left: 0; z-index: 2; pointer-events: none; transition: opacity 0.24s; }
-.sw-3d .sw-mark { opacity: 0.13; }
-.sw-3d text:not(.sw-t-s) { opacity: 0; }
-.sw-3d.sw-land text { opacity: 1; transition: opacity 0.4s; }
+.sw-gl { position: absolute; left: 0; pointer-events: none; }
+.sw-3d { pointer-events: none; }
+.sw-wait, .sw-3d .sw-mark, .sw-3d:not(.sw-land) :is(text, .sw-late) { opacity: 0; }
+.sw-land :is(text, .sw-late) { animation: sw-in 0.4s ease-out; }
+@keyframes sw-in { from { opacity: 0; } }
 .sw-links a { position: absolute; border-radius: 50%; outline-offset: 2px; }
 .sw-links a:hover, .sw-links a:focus-visible { box-shadow: 0 0 0 2.5px #FFFFFF; outline: 0; }
 .sw-3d ~ .sw-links { pointer-events: none; }
@@ -40,7 +41,7 @@ body { margin: 0; }
 .sw-cta:hover { background: var(--g); color: #000000; text-decoration-color: transparent; }
 .sw-h1 { position: relative; }
 .sw-h1:has(.sw-gl) .sw-h1-t { opacity: 0; }
-.sw-h1-c .sw-gl { transition: none; }
+.sw-h1-c .sw-gl { z-index: 2; }
 .sw-dock { position: sticky; bottom: 18px; z-index: 6; display: flex; justify-content: flex-end; height: 0; align-items: flex-end; pointer-events: none; }
 .sw .sw-sound { pointer-events: auto; display: inline-flex; align-items: center; gap: 10px; border: 1px solid #6E6E6E; border-radius: 999px; background: #000000; color: #FFFFFF; font-size: 15px; line-height: 1; padding: 0 18px; min-height: 44px; cursor: pointer; }
 .sw .sw-sound:hover, .sw .sw-sound:focus-visible { border-color: var(--g); outline: 0; }
