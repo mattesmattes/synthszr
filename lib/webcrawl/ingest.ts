@@ -22,6 +22,12 @@ export interface IngestResult {
   errors: string[]
 }
 
+/** Maps a 0..10 triage relevance score onto the 0..10 scale expected by `news_queue`. */
+export function toQueueScore(relevanceScore: number): number {
+  if (!Number.isFinite(relevanceScore)) return 0
+  return Math.max(0, Math.min(10, Math.round(relevanceScore * 10) / 10))
+}
+
 function normalizeTitle(title: string): string {
   return title
     .toLowerCase()
@@ -183,8 +189,8 @@ export async function ingestTriagedArticles(
     if (normTitle) knownTitles.add(normTitle)
     result.saved++
 
-    // Map 0..10 triage score to 0..100 queue score
-    const score100 = Math.max(0, Math.min(100, Math.round(article.relevanceScore * 10)))
+    // news_queue expects scores on the 0..10 scale (matching synthesis & Techmeme)
+    const queueScore = toQueueScore(article.relevanceScore)
     const queueOutcome = await addToQueue([
       {
         dailyRepoId: inserted.id,
@@ -195,9 +201,9 @@ export async function ingestTriagedArticles(
         sourceUrl: safeUrl,
         sourceDisplayName: article.sourceName,
         status: 'pending',
-        synthesisScore: score100,
-        relevanceScore: score100,
-        uniquenessScore: score100,
+        synthesisScore: queueScore,
+        relevanceScore: queueScore,
+        uniquenessScore: queueScore,
         contentLength: storedContent.length,
         emailReceivedAt: article.publishedAt ?? receivedAt,
         expiresInHours: 36,

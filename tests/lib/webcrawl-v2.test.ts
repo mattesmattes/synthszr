@@ -4,6 +4,7 @@ import { DEFAULT_EXA_CONFIG, DEFAULT_WEBCRAWL_SOURCES } from '@/lib/webcrawl/sou
 import { extractLinksFromHtml, isLikelyArticleUrl, parseSitemapXml } from '@/lib/webcrawl/discovery'
 import { parseJinaResponse } from '@/lib/webcrawl/extractor'
 import { buildTriagePrompt } from '@/lib/webcrawl/triage'
+import { toQueueScore } from '@/lib/webcrawl/ingest'
 import { ADMIN_NAV_GROUPS } from '@/lib/admin/nav-config'
 
 describe('DEFAULT_WEBCRAWL_SOURCES integrity', () => {
@@ -121,6 +122,17 @@ OpenAI announced a new model with lower latency and improved tool calling across
     expect(prompt).toContain('OpenAI News')
     expect(prompt).toContain('Nur Modell-Releases')
     expect(prompt).toContain('relevanceScore >= 7')
+  })
+})
+
+describe('toQueueScore', () => {
+  it('behält die 0..10-Skala für news_queue bei und klemmt Extremwerte', () => {
+    expect(toQueueScore(8)).toBe(8)
+    expect(toQueueScore(7.64)).toBe(7.6)
+    expect(toQueueScore(10)).toBe(10)
+    expect(toQueueScore(15)).toBe(10)
+    expect(toQueueScore(-1)).toBe(0)
+    expect(toQueueScore(Number.NaN)).toBe(0)
   })
 })
 
