@@ -397,12 +397,12 @@ export function NewsletterEmail({
                   <td style={footerBrandCell}>
                     <Link href="https://www.synthszr.com"><Img src={`${baseUrl}/footer/email-synthszr.png`} alt="SYNTHSZR" height="15" style={{ height: '15px', width: 'auto' }} /></Link>
                   </td>
-                  {/* One logo, two links: two images that touch. Mid grey, so it stays visible when a mail app darkens the background. */}
+                  {/* One logo, two links: two images that touch. They carry the footer background, so the black stays visible when a mail app darkens it. */}
                   <td style={{ ...footerBrandCell, paddingRight: 0 }}>
-                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="63" height="18" /></Link>
+                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="64" height="20" /></Link>
                   </td>
                   <td style={{ ...footerBrandCell, paddingLeft: 0 }}>
-                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="39" height="18" /></Link>
+                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="40" height="20" /></Link>
                   </td>
                 </tr>
               </tbody>
