@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
@@ -23,6 +24,14 @@ it('zeigt die Marken in der Reihenfolge von codecrash.ai, Code Crash als Schalte
   expect(html).toContain('aria-label="Code Crash"')
   expect(html).toContain('aria-label="Code Crash Circle"')
   expect(html).not.toContain('voxel')
+})
+
+it('nutzt nur Logos ohne <mask>, Safari zeichnet sie sonst unscharf', () => {
+  const html = renderToStaticMarkup(createElement(FooterBrands))
+  const files = new Set([...html.matchAll(/\/footer\/[\w-]+\.svg/g)].map((match) => match[0]))
+
+  expect(files.size).toBe(3)
+  for (const file of files) expect(fs.readFileSync(`public${file}`, 'utf8'), file).not.toContain('<mask')
 })
 
 it('ist in jedem Theme dunkel und behält alle Links von Synthszr', async () => {
