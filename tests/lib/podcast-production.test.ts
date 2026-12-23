@@ -46,6 +46,11 @@ describe('automatic take checks', () => {
     expect(checkTake('Agent orders came to 0.018 percent.', 'Agent orders came to zero point oh one eight percent.', signal)).toEqual([])
     expect(checkTake('And your 2027 optimism gets a mascot.', 'And your twenty twenty-seven optimism gets a mascot.', signal)).toEqual([])
     expect(checkTake("I don't think it cannot work.", "I do not think it can't work.", signal)).toEqual([])
+    expect(checkTake(
+      "ElevenLabs. Cohere claims 2.55 percent across six European languages, close behind Scribe v3. A lead that thin won't hold a premium once the rival runs royalty-free on your own servers.",
+      "Eleven Labs. Co-hear claims 2.55% across six European languages close behind Scribe V3. A lead that thin won't hold a premium once the rival runs royalty-free on your own servers.",
+      signal,
+    )).toEqual([])
   })
 
   it('does not trust a complete provider transcript over missing speech', async () => {
@@ -96,6 +101,26 @@ describe('automatic take checks', () => {
     expect(result.buffer.length).toBe(44 + 52800)
     expect(asr.mock.calls[0][0].length).toBe(26400)
     expect(render).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts attempt 3 with warning on plausible ASR name drift when provider transcript matches, but still rejects truncations', async () => {
+    const longTarget = "Linas Beliūnas cited Birch and Swinnerton-Dyer in today's report."
+    const longDelivery = prepareLineForTTS({ ...input, text: longTarget })
+    const longTake = { ...take(tone(.1, .2, 3.6)), delivery: longDelivery, transcript: longTarget }
+    const render = vi.fn().mockResolvedValue(longTake)
+    const drifted = "Lenis Beloonas sited Birsch end Swinnirtn Dyr in todaes raport."
+    const accepted = await renderVerifiedTake(
+      { ...input, text: longTarget }, longDelivery, 33, 'en', render, vi.fn().mockResolvedValue(drifted),
+    )
+    expect(accepted.quality.attempts).toBe(3)
+    expect(accepted.quality.checks).toContain('accepted-with-asr-warning')
+
+    const truncTarget = 'Turn it off. Back tomorrow.'
+    const truncDelivery = prepareLineForTTS({ ...input, text: truncTarget })
+    const truncRender = vi.fn().mockResolvedValue({ ...take(tone(.1, .2, 2.2)), delivery: truncDelivery, transcript: truncTarget })
+    await expect(renderVerifiedTake(
+      { ...input, text: truncTarget }, truncDelivery, 34, 'en', truncRender, vi.fn().mockResolvedValue('Turn it off.'),
+    )).rejects.toThrow(/Take 35/)
   })
 
   it('never publishes an omitted line and stops at three attempts', async () => {

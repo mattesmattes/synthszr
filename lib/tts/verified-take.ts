@@ -4,7 +4,7 @@ import { shortenInternalSilence, speechBounds } from '@/lib/audio/speech'
 import { type LineDelivery, spokenText } from './line-delivery'
 import { transcribeLocal } from './local-transcript'
 import { renderLine, type RenderLineInput } from './render-line'
-import { checkTake, corroboratedName } from './take-quality'
+import { checkTake, corroboratedName, isPlausibleAsrDrift } from './take-quality'
 import { isRetryableTTSError, MIN_AUDIO_BYTES } from './retry'
 
 /** A single retry budget for both incomplete responses and failed audio checks.
@@ -70,6 +70,21 @@ export async function renderVerifiedTake(
     if (issues.length === 1 && issues[0] === 'long-tail' && !transportIssues.includes('text-mismatch')) {
       checks.push('trailing silence trimmed')
       issues = []
+    }
+    if (
+      attempt === 3 &&
+      issues.length === 1 &&
+      issues[0] === 'text-mismatch' &&
+      Boolean(take.transcript) &&
+      transportIssues.length === 0 &&
+      isPlausibleAsrDrift(target, transcript, lang)
+    ) {
+      checks.push('accepted-with-asr-warning')
+      issues = []
+      console.warn('[Podcast Take] Accepted attempt 3 despite local ASR drift:', label, {
+        target: target.slice(0, 120),
+        heard: transcript.slice(0, 120),
+      })
     }
     if (!issues.length) {
       if (pcm !== original) {

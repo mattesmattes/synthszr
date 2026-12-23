@@ -128,7 +128,37 @@ function distance(a: string, b: string, limit: number) {
   return row[b.length]
 }
 
-function equivalent(a: string[], b: string[]) {
+function mergeAgainst(words: string[], targets: Set<string>): string[] {
+  const out: string[] = []
+  for (let i = 0; i < words.length; ) {
+    let merged = false
+    for (const span of [3, 2]) {
+      if (i + span <= words.length) {
+        const joined = words.slice(i, i + span).join('')
+        if (targets.has(joined)) {
+          out.push(joined)
+          i += span
+          merged = true
+          break
+        }
+      }
+    }
+    if (!merged) {
+      out.push(words[i])
+      i++
+    }
+  }
+  return out
+}
+
+function alignCompounds(rawA: string[], rawB: string[]): [string[], string[]] {
+  const a = mergeAgainst(rawA, new Set(rawB))
+  const b = mergeAgainst(rawB, new Set(a))
+  return [a, b]
+}
+
+function equivalent(rawA: string[], rawB: string[]) {
+  const [a, b] = alignCompounds(rawA, rawB)
   const left = a.join(''), right = b.join('')
   if (left === right) return true
   if (!left || !right || a.length < 3 || b.length < 3) return false
@@ -146,8 +176,22 @@ function equivalent(a: string[], b: string[]) {
     if (last === 0 && a.at(-1)!.slice(-3) !== b.at(-1)!.slice(-3)) return false
     if (first === 0 && a[0].slice(0, 2) !== b[0].slice(0, 2)) return false
   }
-  const limit = Math.max(1, Math.round(left.length * .115))
+  const tolerance = a.length >= 6 ? 0.15 : 0.115
+  const limit = Math.max(1, Math.round(left.length * tolerance))
   return distance(left, right, limit) <= limit
+}
+
+/** Checks whether a local ASR mismatch on attempt 3 is plausible phonetic drift
+ * rather than a truncated line, missing ending, or completely wrong utterance. */
+export function isPlausibleAsrDrift(expected: string, heard: string, lang = 'en'): boolean {
+  const [a, b] = alignCompounds(tokens(expected, lang), tokens(heard, lang))
+  const left = a.join(''), right = b.join('')
+  if (!left || !right || a.length < 4 || b.length < 3) return false
+  if (left.startsWith(right) || left.endsWith(right) || right.startsWith(left) || right.endsWith(left)) return false
+  const ratio = right.length / left.length
+  if (ratio < 0.75 || ratio > 1.35) return false
+  const maxDist = Math.round(left.length * 0.30)
+  return distance(left, right, maxDist) <= maxDist
 }
 
 /** Limited tie-break for a single *internal* name with two independent
