@@ -8,13 +8,24 @@ const nextConfig = {
     agentUpgrade: 'security',
   },
   serverExternalPackages: ['@huggingface/transformers', 'onnxruntime-node'],
-  // The recognition worker only needs its native CPU runtime. The npm
-  // package also ships binaries for five other OS/architecture pairs.
-  outputFileTracingExcludes: process.platform === 'linux' && process.arch === 'x64' ? {
+  // onnxruntime_binding.node dynamically links libonnxruntime.so.1 via $ORIGIN,
+  // which @vercel/nft does not trace from JS require() calls. Explicitly include
+  // the Linux shared libs for podcast routes while excluding unused platforms
+  // and the 22 MB duplicate libonnxruntime.so.1.<minor>.<patch> copy.
+  outputFileTracingIncludes: process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64') ? {
+    '/api/podcast/**': [
+      `./node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/libonnxruntime.so.1`,
+      `./node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/libonnxruntime_providers_shared.so`,
+      `./node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/libonnxruntime.so.1`,
+      `./node_modules/onnxruntime-node/bin/napi-v3/linux/${process.arch}/libonnxruntime_providers_shared.so`,
+    ],
+  } : {},
+  outputFileTracingExcludes: process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64') ? {
     '/api/podcast/**': [
       '**/onnxruntime-node/bin/napi-v3/darwin/**',
       '**/onnxruntime-node/bin/napi-v3/win32/**',
-      '**/onnxruntime-node/bin/napi-v3/linux/arm64/**',
+      `**/onnxruntime-node/bin/napi-v3/linux/${process.arch === 'x64' ? 'arm64' : 'x64'}/**`,
+      `**/onnxruntime-node/bin/napi-v3/linux/${process.arch}/libonnxruntime.so.1.*`,
     ],
   } : {},
   transpilePackages: ['@chenglou/pretext'],
