@@ -278,7 +278,7 @@ async function generatePodcastForPost(
     // Get settings
     const settings = await getTTSSettings()
     const durationMinutes = settings.podcast_duration_minutes || 15
-    const wordCount = timeBudget(durationMinutes).words
+    const wordCount = timeBudget(durationMinutes, settings.mixing_settings).words
 
     // Fetch post content
     let postTitle = ''

@@ -74,7 +74,7 @@ export async function generateStudioScript(body: GenerateScriptRequest, onPhase?
     // Get TTS settings for duration
     const settings = await getTTSSettings()
     const durationMinutes = body.durationMinutes || settings.podcast_duration_minutes || 15
-    const { words: wordCount, ceiling: maxWordCount } = timeBudget(durationMinutes)
+    const { words: wordCount, ceiling: maxWordCount } = timeBudget(durationMinutes, settings.mixing_settings)
     const perTopicWords = Math.round(wordCount * .055)
     // tokens: proportional to target — podcast scripts with emotion tags,
     // stage directions, and formatting need ~3x tokens per word
@@ -438,7 +438,7 @@ export async function generateStudioScript(body: GenerateScriptRequest, onPhase?
     })
 
     if (!productionReady(editorial)) {
-      return NextResponse.json({ error: 'Skript nach zwei Durchgängen unvollständig. ' + editorial.issues.join(' · ') }, { status: 422 })
+      return NextResponse.json({ error: 'Schlussredaktion nach zwei Durchgängen fehlgeschlagen: ' + editorial.issues.join(' · ') }, { status: 422 })
     }
 
     // Regie für die Rotation der nächsten Folgen merken (auch bei reinen

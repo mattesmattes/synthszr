@@ -162,7 +162,8 @@ describe('full editorial and memory passes', () => {
     const line = { speaker: 'HOST' as const, text: 'The fast one.' }
     expect(lineSeconds(line)).toEqual(lineSeconds({ ...line, text: 'The last one.' }))
     expect(lineSeconds({ ...line, text: '[talking fast] The fast one.' })).toBeLessThan(lineSeconds(line))
-    expect(timeBudget(15)).toMatchObject({ words: 1980, tolerance: 45 })
+    expect(timeBudget(15)).toMatchObject({ words: 1869, ceiling: 1944, tolerance: 45, hardTolerance: 120 })
+    expect(timeBudget(15, { outro_enabled: false }).words).toBeGreaterThan(timeBudget(15).words)
     const draft = 'HOST: [dry] One.\n[beat]\nGUEST: Two.\n---MOMENTS---\nHOST: Not spoken.'
     expect(parseScriptText(draft)).toHaveLength(2)
     expect(parseScriptText(draft)[1].pauseBeforeMs).toBe(500)
@@ -211,6 +212,26 @@ describe('full editorial and memory passes', () => {
     expect(revise).toHaveBeenCalledTimes(2)
     expect(productionReady(reviewed)).toBe(true)
     expect(reviewed.script).toBe(complete)
+  })
+
+  it('passes explicit word-delta instructions and separates soft vs hard time-budget gates', async () => {
+    const buildDialogue = (turns: number) => [
+      ...Array.from({ length: turns }, (_, i) => (i % 2 === 0 ? 'HOST: ' : 'GUEST: ') + 'word '.repeat(24).trim() + '.'),
+      'HOST: See you tomorrow.',
+    ].join('\n')
+    const slightlyLong = buildDialogue(90)
+    const trimmed = buildDialogue(88)
+    const wayTooLong = buildDialogue(102)
+    expect(auditScript(slightlyLong, 15).issues).toEqual([expect.stringMatching(/^Zeitbudget leicht verfehlt/)])
+    expect(auditScript(wayTooLong, 15).issues).toEqual([expect.stringMatching(/^Zeitbudget deutlich verfehlt/)])
+    expect(productionReady({ edited: true, issues: auditScript(wayTooLong, 15).issues })).toBe(false)
+
+    const revise = vi.fn().mockResolvedValueOnce(slightlyLong).mockResolvedValueOnce(trimmed)
+    const reviewed = await finalRead(slightlyLong, { minutes: 15, lang: 'en', due: [] }, revise)
+    expect(revise).toHaveBeenCalledTimes(2)
+    expect(revise.mock.calls[0][0]).toContain('TIME CORRECTION REQUIRED: Draft is ')
+    expect(revise.mock.calls[0][0]).toContain('OVER the 900 s target')
+    expect(productionReady(reviewed)).toBe(true)
   })
 
   it('runs the edit after bridge insertion and refuses changed markers or fabricated numbers', async () => {
