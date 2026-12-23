@@ -395,10 +395,14 @@ export function NewsletterEmail({
                     <Link href="https://oh-so.com/raidar"><Img src={`${baseUrl}/footer/email-raidar.png`} alt="RAIDAR" height="14" style={{ height: '14px', width: 'auto' }} /></Link>
                   </td>
                   <td style={footerBrandCell}>
-                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-voxel.png`} alt="CODE CRASH" height="37" style={{ height: '37px', width: 'auto' }} /></Link>
-                  </td>
-                  <td style={footerBrandCell}>
                     <Link href="https://www.synthszr.com"><Img src={`${baseUrl}/footer/email-synthszr.png`} alt="SYNTHSZR" height="15" style={{ height: '15px', width: 'auto' }} /></Link>
+                  </td>
+                  {/* One logo, two links: two images that touch. They carry the footer background, so the black stays visible when a mail app darkens it. */}
+                  <td style={{ ...footerBrandCell, paddingRight: 0 }}>
+                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="64" height="20" /></Link>
+                  </td>
+                  <td style={{ ...footerBrandCell, paddingLeft: 0 }}>
+                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="40" height="20" /></Link>
                   </td>
                 </tr>
               </tbody>
@@ -541,7 +545,7 @@ const footerBrandsTable = {
 }
 
 const footerBrandCell = {
-  padding: '0 20px',
+  padding: '0 10px',
   verticalAlign: 'middle' as const,
 }
 
