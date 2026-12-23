@@ -231,12 +231,12 @@ export function NewsletterEmail({
           {`
             @supports (mix-blend-mode: difference) {
               .logo-black { display: none !important; }
-              .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+              .logo-white { display: block !important; mix-blend-mode: difference !important; }
             }
             u + .body .logo-black { display: none !important; }
-            u + .body .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+            u + .body .logo-white { display: block !important; mix-blend-mode: difference !important; }
             [data-ogsc] .logo-black { display: none !important; }
-            [data-ogsc] .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+            [data-ogsc] .logo-white { display: block !important; mix-blend-mode: difference !important; }
           `}
         </style>
       </Head>
@@ -411,12 +411,12 @@ export function NewsletterEmail({
                   <td style={footerBrandCell}>
                     <Link href="https://www.synthszr.com"><FooterLogo src={`${baseUrl}/footer/email-synthszr`} alt="SYNTHSZR" height={15} /></Link>
                   </td>
-                  {/* One logo, two links: two images that touch. They carry the footer background, so the black stays visible when a mail app darkens it. */}
+                  {/* One logo, two links: two images that touch. The black versions carry the footer background, so they stay visible on dark where blending is unsupported. */}
                   <td style={{ ...footerBrandCell, paddingRight: 0 }}>
-                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="64" height="20" /></Link>
+                    <Link href="https://codecrash.ai"><FooterLogo src={`${baseUrl}/footer/email-code-crash`} alt="Code Crash" height={20} /></Link>
                   </td>
                   <td style={{ ...footerBrandCell, paddingLeft: 0 }}>
-                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="40" height="20" /></Link>
+                    <Link href="https://codecrash.ai/circle"><FooterLogo src={`${baseUrl}/footer/email-circle`} alt="Circle" height={20} /></Link>
                   </td>
                 </tr>
               </tbody>

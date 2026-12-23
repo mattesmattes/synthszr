@@ -38,10 +38,10 @@ it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei
   expect(fs.existsSync('public/footer/email-voxel.png')).toBe(true)
 })
 
-it('zeichnet die schwarzen Logos im Dark Mode weiß', async () => {
+it('zeichnet alle Logos im Dark Mode weiß und auf einer Mitte', async () => {
   const html = await renderFooter()
 
-  for (const name of ['oh-so', 'raidar', 'synthszr']) {
+  for (const name of ['oh-so', 'raidar', 'synthszr', 'code-crash', 'circle']) {
     // Schwarz ist der Normalfall, Weiß ist ohne Unterstützung im Mailprogramm unsichtbar
     expect(html, name).toMatch(new RegExp(`<img[^>]*class="logo-black"[^>]*/footer/email-${name}\\.png`))
     expect(html, name).toMatch(
@@ -55,6 +55,7 @@ it('zeichnet die schwarzen Logos im Dark Mode weiß', async () => {
   for (const selector of ['u + .body .logo-white', '[data-ogsc] .logo-white', '@supports (mix-blend-mode: difference)']) {
     expect(html).toContain(selector)
   }
-  // Rechnet gegen den echten Hintergrund: auf Hell schwarz, auf Dunkel weiß
-  expect(html.match(/mix-blend-mode: difference !important/g)).toHaveLength(3)
+  // Rechnet gegen den echten Hintergrund: auf Hell schwarz, auf Dunkel weiß.
+  // block statt inline-block: Sonst sitzt das Logo auf der Textzeile und rutscht nach oben
+  expect(html.match(/display: block !important; mix-blend-mode: difference !important/g)).toHaveLength(3)
 })
