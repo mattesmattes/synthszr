@@ -12,6 +12,7 @@ import { SITE_URL, safeJsonLd } from '@/lib/seo/site'
 import { shortenForMeta } from '@/lib/seo/meta-description'
 import { buildGlossaryJsonLd } from '@/lib/glossary/structured-data'
 import { BloomLanguageSwitcher } from '@/components/bloom-language-switcher'
+import { Newsletter } from '@/components/newsletter'
 import { SiteFooter } from '@/components/site-footer'
 import { RelatedTerms } from '@/components/glossary/related-terms'
 import { TermProducts } from '@/components/glossary/term-products'
@@ -410,19 +411,20 @@ export default async function GlossaryTermPage({ params }: PageProps) {
           />
         </aside>
 
-        {/* Newsletter und Footer IN der Textspalte, aus demselben Grund wie der
-            Sprachumschalter oben: beide zentrieren sich intern per mx-auto
-            (max-w-2xl bzw. w-[704px]), und weil SiteFooter sonst ausserhalb von
-            <main> steht, ist ihre Achse die des Fensters — die des Lexikontexts
-            liegt aber um die halbe Sidebar-Breite (rund 108px) weiter rechts.
-            Hier liegen Text, Bild, Newsletter und Footer auf einer Achse.
+        {/* Newsletter IN der Textspalte, aus demselben Grund wie der
+            Sprachumschalter oben: er zentriert sich intern per mx-auto
+            (max-w-2xl), und ausserhalb von <main> wäre seine Achse die des
+            Fensters — die des Lexikontexts liegt aber um die halbe
+            Sidebar-Breite (rund 108px) weiter rechts. Der Footer ist ein Band
+            über die ganze Breite und steht deshalb unter <main>.
             row-start-2 statt implizitem Fluss: sonst landete der Block neben dem
             <aside> in dessen Zeile. */}
         <div className="lg:col-start-2 lg:row-start-2">
-          <SiteFooter locale={lang} />
+          <Newsletter locale={locale} />
         </div>
         </div>
       </main>
+      <SiteFooter locale={lang} showNewsletter={false} />
     </>
   )
 }

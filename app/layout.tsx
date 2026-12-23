@@ -138,7 +138,7 @@ export default function RootLayout({
             useEffect oder ein deferred Script kommen zu spaet. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className={`${ibmPlexSerif.variable} ${spaceMono.variable} font-serif antialiased`}>
+      <body className={`${ibmPlexSerif.variable} ${spaceMono.variable} min-h-screen font-serif antialiased`}>
         {children}
         <script
           type="application/ld+json"

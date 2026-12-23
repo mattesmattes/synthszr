@@ -9,49 +9,54 @@ import type { ActiveLanguage } from '@/lib/i18n/active-languages'
 import { agentReadingCopy } from '@/lib/agents/reading'
 import { AUTHOR } from '@/lib/data/author'
 
+const LINK = 'inline-flex min-h-[44px] items-center transition-colors hover:text-foreground'
+
 /** Vollständiger Seiten-Footer (wie auf /home): Newsletter-Anmeldung + Brand-Footer
- *  mit Sprach-Switcher und rechtlichen Links. */
+ *  mit Sprach-Switcher und rechtlichen Links. Das Band sieht aus wie auf codecrash.ai
+ *  und ist in beiden Themes dunkel: `dark` gibt allem darin die hellen Töne. */
 export async function SiteFooter({ locale, showNewsletter = true, languages }: { locale: string; showNewsletter?: boolean; languages?: ActiveLanguage[] }) {
   const t = await getTranslations(locale as LanguageCode)
   return (
     <>
       {showNewsletter && <Newsletter locale={locale as LanguageCode} />}
-      <footer className="border-t border-border mt-12">
-        <div className="mx-auto w-[704px] max-w-full px-6 py-12">
-          <div className="flex flex-col items-center gap-6">
+      {/* sticky + top-[100vh]: auf kurzen Seiten rutscht das Band an den unteren Rand,
+          sonst stünde darunter ein heller Streifen. */}
+      <footer className="dark sticky top-[100vh] mt-12 border-t border-[#232327] bg-[#0a0a0c] text-[#a1a1a6]">
+        <div className="mx-auto max-w-[1240px] px-6 pt-[26px] pb-[34px]">
+          <div className="flex flex-col items-center gap-3.5">
             <FooterBrands />
-            <div className="flex flex-wrap items-center justify-center gap-6 text-xs">
+            <div className="flex flex-wrap items-center justify-center gap-x-7 text-sm">
               <Suspense fallback={null}>
                 <LanguageSwitcher currentLocale={locale as LanguageCode} languages={languages} />
               </Suspense>
-              <Link href={`/${locale}/rankings`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/rankings`} className={LINK}>
                 Charts
               </Link>
-              <Link href={`/${locale}/rankings/reports`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/rankings/reports`} className={LINK}>
                 Reports
               </Link>
-              <Link href={`/${locale}/stocks`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/stocks`} className={LINK}>
                 Stocks
               </Link>
-              <Link href={`/${locale}/companies`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/companies`} className={LINK}>
                 Companies
               </Link>
-              <Link href={`/${locale}/glossary`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/glossary`} className={LINK}>
                 {t['nav.glossary']}
               </Link>
-              <a href={`/${locale}/sources`} className="hover:text-accent transition-colors">
+              <a href={`/${locale}/sources`} className={LINK}>
                 {t['footer.sources'] || 'Sources'}
               </a>
-              <Link href={`/${locale}/author/${AUTHOR.slug}`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/author/${AUTHOR.slug}`} className={LINK}>
                 {AUTHOR.name}
               </Link>
-              <Link href={`/${locale}/agents`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/agents`} className={LINK}>
                 {agentReadingCopy(locale).navLabel}
               </Link>
-              <Link href={`/${locale}/impressum`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/impressum`} className={LINK}>
                 Imprint
               </Link>
-              <Link href={`/${locale}/datenschutz`} className="hover:text-accent transition-colors">
+              <Link href={`/${locale}/datenschutz`} className={LINK}>
                 Privacy
               </Link>
             </div>
