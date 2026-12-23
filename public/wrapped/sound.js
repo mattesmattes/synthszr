@@ -9,7 +9,7 @@
     const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return;
     ctx = new Ctx({latencyHint: 'playback'}); out = ctx.createGain(); meter = ctx.createAnalyser(); meter.fftSize = 128; meter.smoothingTimeConstant = 0.7; out.gain.value = 0; out.connect(meter).connect(ctx.destination);
   };
-  const load = () => { file ||= fetch(FILE).then((r) => { if (!r.ok) throw new Error(`Music: ${r.status}`); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)).catch((e) => { file = null; throw e; }); return file; };
+  const load = () => { file ||= fetch(FILE, {priority: 'low'}).then((r) => { if (!r.ok) throw new Error(`Music: ${r.status}`); return r.arrayBuffer(); }).then((b) => ctx.decodeAudioData(b)).catch((e) => { file = null; throw e; }); return file; };
   const start = async () => {
     if (on) return;
     open(); if (!ctx) return;
@@ -32,7 +32,8 @@
   let asleep = false;
   const sleep = () => { if (document.hidden && on) { asleep = true; pause(); } else if (!document.hidden && asleep) { asleep = false; start(); } };
   buttons.forEach((b) => b.addEventListener('click', press)); document.addEventListener('visibilitychange', sleep);
-  if (store() !== 'off') { GESTURES.forEach((g) => window.addEventListener(g, first)); start(); }
+  // Loads ahead of the first click, so the music answers at once
+  if (store() !== 'off') { GESTURES.forEach((g) => window.addEventListener(g, first)); start(); if (ctx) load().catch(() => 0); }
   dash.draw('ton', {
     mount: (el) => {
       const bars = Array.from({length: 5}, () => el.appendChild(document.createElement('i'))), data = new Uint8Array(64), job = {id: 0};
