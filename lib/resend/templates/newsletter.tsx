@@ -225,9 +225,23 @@ export function NewsletterEmail({
             }
           `}
         </style>
+        {/* Dark mode: a white logo blended against the real background turns black on light and white on dark.
+            One rule set per mail app: Apple Mail, Gmail, Outlook. All others keep the black logo. */}
+        <style>
+          {`
+            @supports (mix-blend-mode: difference) {
+              .logo-black { display: none !important; }
+              .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+            }
+            u + .body .logo-black { display: none !important; }
+            u + .body .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+            [data-ogsc] .logo-black { display: none !important; }
+            [data-ogsc] .logo-white { display: inline-block !important; mix-blend-mode: difference !important; }
+          `}
+        </style>
       </Head>
       {previewText && <Preview>{previewText}</Preview>}
-      <Body style={main}>
+      <Body className="body" style={main}>
         <Container style={container}>
           {/* Cover Image with Logo - clicks to article with autoplay */}
           {coverImageUrl && (
@@ -389,13 +403,13 @@ export function NewsletterEmail({
               <tbody>
                 <tr>
                   <td style={footerBrandCell}>
-                    <Link href="https://oh-so.com"><Img src={`${baseUrl}/footer/email-oh-so.png`} alt="OH-SO" height="25" style={{ height: '25px', width: 'auto' }} /></Link>
+                    <Link href="https://oh-so.com"><FooterLogo src={`${baseUrl}/footer/email-oh-so`} alt="OH-SO" height={25} /></Link>
                   </td>
                   <td style={footerBrandCell}>
-                    <Link href="https://oh-so.com/raidar"><Img src={`${baseUrl}/footer/email-raidar.png`} alt="RAIDAR" height="14" style={{ height: '14px', width: 'auto' }} /></Link>
+                    <Link href="https://oh-so.com/raidar"><FooterLogo src={`${baseUrl}/footer/email-raidar`} alt="RAIDAR" height={14} /></Link>
                   </td>
                   <td style={footerBrandCell}>
-                    <Link href="https://www.synthszr.com"><Img src={`${baseUrl}/footer/email-synthszr.png`} alt="SYNTHSZR" height="15" style={{ height: '15px', width: 'auto' }} /></Link>
+                    <Link href="https://www.synthszr.com"><FooterLogo src={`${baseUrl}/footer/email-synthszr`} alt="SYNTHSZR" height={15} /></Link>
                   </td>
                   {/* One logo, two links: two images that touch. They carry the footer background, so the black stays visible when a mail app darkens it. */}
                   <td style={{ ...footerBrandCell, paddingRight: 0 }}>
@@ -542,6 +556,18 @@ const footerSection = {
 
 const footerBrandsTable = {
   margin: '0 auto 16px',
+}
+
+function FooterLogo({ src, alt, height }: { src: string; alt: string; height: number }) {
+  const style = { height: `${height}px`, width: 'auto' }
+  return (
+    <>
+      <Img className="logo-black" src={`${src}.png`} alt={alt} height={height} style={style} />
+      <span className="logo-white" style={{ display: 'none' }}>
+        <Img src={`${src}-white.png`} alt={alt} height={height} style={style} />
+      </span>
+    </>
+  )
 }
 
 const footerBrandCell = {

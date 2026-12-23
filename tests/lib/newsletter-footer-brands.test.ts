@@ -5,8 +5,8 @@ import { NewsletterEmail } from '@/lib/resend/templates/newsletter'
 
 const BASE = 'https://www.synthszr.com'
 
-it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei Zielen', async () => {
-  const html = await render(
+const renderFooter = () =>
+  render(
     NewsletterEmail({
       subject: 'Test',
       previewText: 'Preview',
@@ -18,6 +18,9 @@ it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei
       locale: 'de',
     })
   )
+
+it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei Zielen', async () => {
+  const html = await renderFooter()
   const logos = [...html.matchAll(/<a[^>]*href="([^"]+)"[^>]*>\s*<img[^>]*alt="([^"]*)"[^>]*src="[^"]*\/footer\/([^"]+)"/g)]
 
   expect(logos.map(([, href, alt]) => [alt, href])).toEqual([
@@ -33,4 +36,25 @@ it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei
   for (const [, , , file] of logos) expect(fs.existsSync(`public/footer/${file}`), file).toBe(true)
   // Verschickte Mails laden das alte Logo weiter von hier
   expect(fs.existsSync('public/footer/email-voxel.png')).toBe(true)
+})
+
+it('zeichnet die schwarzen Logos im Dark Mode weiß', async () => {
+  const html = await renderFooter()
+
+  for (const name of ['oh-so', 'raidar', 'synthszr']) {
+    // Schwarz ist der Normalfall, Weiß ist ohne Unterstützung im Mailprogramm unsichtbar
+    expect(html, name).toMatch(new RegExp(`<img[^>]*class="logo-black"[^>]*/footer/email-${name}\\.png`))
+    expect(html, name).toMatch(
+      new RegExp(`<span class="logo-white" style="display:none[^"]*">\\s*<img[^>]*/footer/email-${name}-white\\.png`)
+    )
+    expect(fs.existsSync(`public/footer/email-${name}-white.png`), name).toBe(true)
+  }
+
+  // Gmail, Outlook und Apple Mail brauchen je einen eigenen Selektor
+  expect(html).toMatch(/<body[^>]*class="body"/)
+  for (const selector of ['u + .body .logo-white', '[data-ogsc] .logo-white', '@supports (mix-blend-mode: difference)']) {
+    expect(html).toContain(selector)
+  }
+  // Rechnet gegen den echten Hintergrund: auf Hell schwarz, auf Dunkel weiß
+  expect(html.match(/mix-blend-mode: difference !important/g)).toHaveLength(3)
 })
