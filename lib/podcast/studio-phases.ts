@@ -11,7 +11,7 @@ export const scriptMilestones = {
 } as const
 
 export type ScriptPhase = keyof typeof scriptMilestones
-export type StudioPhase = 'queued' | ScriptPhase | 'audio_pending' | 'recording' | 'mixing' | 'saving' | 'memory' | 'done'
+export type StudioPhase = 'queued' | ScriptPhase | 'audio_pending' | 'recording' | 'mix_pending' | 'mixing' | 'saving' | 'memory' | 'done'
 export type StudioRequest = {
   postId: string
   locale: string

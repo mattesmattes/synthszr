@@ -8,6 +8,7 @@ import { POST as generateScript } from '@/app/api/podcast/generate-script/route'
 import { GET as advance } from '@/app/api/podcast/jobs/advance/route'
 import { GET as readStudio } from '@/app/api/podcast/jobs/studio/route'
 import { GET as readJob } from '@/app/api/podcast/jobs/[jobId]/route'
+import { recordPodcastJob } from '@/lib/podcast/record-job'
 import { extractEpisodeMemory } from '@/lib/podcast/memory'
 
 const mock = vi.hoisted(() => ({
@@ -258,4 +259,86 @@ describe('Studio background production', () => {
     expect(tables.podcast_jobs[0].status).toBe('failed')
     expect(mock.render).not.toHaveBeenCalled()
   })
+
+  it('checkpoints recording across chunks, skips recorded lines on resume and finishes via mix_pending', async () => {
+    const { tables } = database()
+    const longScript = [
+      'HOST: First line.',
+      'GUEST: Second line.',
+      'HOST: Third line.',
+      'GUEST: Fourth line.',
+    ].join('\n')
+    const job = {
+      id: 'chunk-job',
+      script: longScript,
+      host_voice_id: 'shimmer',
+      guest_voice_id: 'ash',
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      title: 'chunk-test',
+      status: 'pending',
+      progress: 0,
+      current_line: 0,
+      total_lines: 4,
+      source_locale: 'en',
+      created_by: 'manual-admin',
+      job_kind: 'audio',
+      studio_phase: null,
+      post_id: id,
+    }
+    tables.podcast_jobs.push(job)
+
+    const signal = Int16Array.from({ length: 24000 }, (_, i) => Math.round(5000 * Math.sin(i * .08)))
+    const wav = pcm16ToWav(Buffer.from(signal.buffer))
+    mock.render.mockResolvedValue({ format: 'wav', buffer: wav, contentType: 'audio/wav' })
+    mock.recognize.mockReset()
+      .mockResolvedValueOnce('First line.')
+      .mockResolvedValueOnce('Second line.')
+      .mockResolvedValueOnce('Third line.')
+      .mockResolvedValueOnce('Fourth line.')
+    mock.put.mockImplementation(async (name: string) => ({ url: `https://test.invalid/${name}` }))
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array(wav), { status: 200 }))
+
+    // Chunk 1: stops after batch 1 (3 lines) because recordingBudgetMs is 0
+    const r1 = await recordPodcastJob('chunk-job', 'manual', { recordingBudgetMs: 0, inlineMixBudgetMs: 0 })
+    const p1 = await r1.json()
+    expect(p1).toMatchObject({ success: true, needsContinuation: true, phase: 'recording', currentLine: 3, totalLines: 4 })
+    expect(mock.render).toHaveBeenCalledTimes(3)
+    expect(job.status).toBe('pending')
+
+    // Chunk 2: records only line 4 (no duplicate synthesis!) and hands off to mix_pending
+    const r2 = await recordPodcastJob('chunk-job', 'manual', { recordingBudgetMs: 0, inlineMixBudgetMs: 0 })
+    const p2 = await r2.json()
+    expect(p2).toMatchObject({ success: true, needsContinuation: true, phase: 'mixing', currentLine: 4, totalLines: 4 })
+    expect(mock.render).toHaveBeenCalledTimes(4)
+    expect(job.studio_phase).toBe('mix_pending')
+
+    // Chunk 3: downloads the 4 stored segment URLs and mixes to completion without calling render again
+    const r3 = await recordPodcastJob('chunk-job', 'manual', { awaitMemory: true })
+    const p3 = await r3.json()
+    expect(p3).toMatchObject({ success: true })
+    expect(mock.render).toHaveBeenCalledTimes(4)
+    expect(job.status).toBe('completed')
+    expect(job.progress).toBe(100)
+    expect(tables.post_podcasts).toHaveLength(4)
+  })
+
+  it('marks a stale manual processing job (>850s) as failed on status poll', async () => {
+    const { tables } = database()
+    const id = await studioJob(idOrUndefined())
+    Object.assign(tables.podcast_jobs[0], {
+      status: 'processing',
+      started_at: new Date(Date.now() - 860_000).toISOString(),
+      progress: 99,
+    })
+    const res = await readJob(request({}), { params: Promise.resolve({ jobId: id }) })
+    const data = await res.json()
+    expect(data.status).toBe('failed')
+    expect(data.errorMessage).toContain('800 s')
+    expect(tables.podcast_jobs[0].status).toBe('failed')
+  })
 })
+
+function idOrUndefined() {
+  return id
+}

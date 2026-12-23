@@ -15,6 +15,7 @@ const phases: Record<StudioPhase, [number, string]> = {
   reviewing: [0, 'Skript und Zeitbudget prüfen'],
   audio_pending: [1, 'Skript geprüft · Aufnahme wartet auf den nächsten Minutenlauf'],
   recording: [1, 'Stimmen aufnehmen und prüfen'],
+  mix_pending: [2, 'Aufnahme fertig · Mix wartet auf den nächsten Minutenlauf'],
   mixing: [2, 'Stimmen, Intro, Zwischenspiel und Outro mischen'],
   saving: [2, 'Fertige Aufnahme speichern'],
   memory: [3, 'Episodengedächtnis und Shownotes aktualisieren'],

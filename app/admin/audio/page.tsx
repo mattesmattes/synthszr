@@ -220,6 +220,7 @@ function AudioPage() {
 
   // Job-based podcast generation state
   const [podcastProgress, setPodcastProgress] = useState(0)
+  const [podcastPhase, setPodcastPhase] = useState<string | null>(null)
   const [podcastCurrentLine, setPodcastCurrentLine] = useState(0)
   const [podcastTotalLines, setPodcastTotalLines] = useState(0)
 
@@ -725,6 +726,7 @@ function AudioPage() {
     setPodcastError(null)
     setPodcastAudioUrl(null)
     setPodcastProgress(0)
+    setPodcastPhase(null)
     setPodcastCurrentLine(0)
 
     try {
@@ -741,20 +743,35 @@ function AudioPage() {
       const jobId = createData.jobId
       setPodcastTotalLines(createData.totalLines)
 
-      // The request stays open for the whole recording. A failed request may
-      // still have reached the worker, so check its persisted status first.
-      let startError = ''
-      fetch('/api/podcast/jobs/process', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ jobId }),
-      }).then(async response => {
-        if (response.ok) return
-        const problem = await response.json().catch(() => null)
-        startError = problem?.error || 'Aufnahme konnte nicht gestartet werden (HTTP ' + response.status + ')'
-      }).catch(() => { startError = 'Verbindung beim Start der Aufnahme unterbrochen' })
+      // Each invocation can run up to 800s. Long episodes checkpoint cleanly
+      // and return { needsContinuation: true } so the next step gets a fresh budget.
+      let processError = ''
+      let processErrorAt = 0
+      const runProcessSteps = async () => {
+        for (let step = 0; step < 10 && mountedRef.current; step++) {
+          const response = await fetch('/api/podcast/jobs/process', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({ jobId }),
+          })
+          if (!response.ok) {
+            const problem = await response.json().catch(() => null)
+            processError = problem?.error || 'Verarbeitung fehlgeschlagen (HTTP ' + response.status + ')'
+            processErrorAt = Date.now()
+            return
+          }
+          const payload = await response.json().catch(() => null)
+          if (!payload?.needsContinuation) return
+        }
+      }
+      runProcessSteps().catch(() => {
+        processError = 'Verbindung zum Aufnahme-Worker unterbrochen'
+        processErrorAt = Date.now()
+      })
 
+      let lastProgress = -1
+      let lastProgressAt = Date.now()
       let completed = false
       while (!completed && mountedRef.current) {
         await new Promise(resolve => setTimeout(resolve, 2000))
@@ -763,9 +780,15 @@ function AudioPage() {
         const status = await statusRes.json()
         if (!mountedRef.current) break
         if (!statusRes.ok) throw new Error(status.error || 'Status-Abfrage fehlgeschlagen')
-        if (status.status === 'pending' && startError) throw new Error(startError)
 
-        setPodcastProgress(status.progress || 0)
+        const nextProgress = status.progress || 0
+        if (nextProgress !== lastProgress) {
+          lastProgress = nextProgress
+          lastProgressAt = Date.now()
+        }
+
+        setPodcastProgress(nextProgress)
+        setPodcastPhase(status.studioPhase || null)
         setPodcastCurrentLine(status.currentLine || 0)
         setPodcastTotalLines(status.totalLines || 0)
 
@@ -782,6 +805,8 @@ function AudioPage() {
           }
         } else if (status.status === 'failed') {
           throw new Error(status.errorMessage || 'Podcast-Generierung fehlgeschlagen')
+        } else if (processError && (status.status === 'pending' || Date.now() - Math.max(processErrorAt, lastProgressAt) > 30_000)) {
+          throw new Error(processError)
         }
       }
     } catch (error) {
@@ -1035,9 +1060,11 @@ function AudioPage() {
                   <div className="flex-1 space-y-1">
                     <div className="flex items-center justify-between text-sm">
                       <span className="text-muted-foreground">
-                        {podcastProgress >= 90 && podcastCurrentLine >= podcastTotalLines
-                          ? 'Audio zusammenführen...'
-                          : `Zeile ${podcastCurrentLine} / ${podcastTotalLines}`
+                        {podcastPhase === 'saving' || podcastProgress >= 98
+                          ? 'Fertige MP3 speichern & mit Beitrag verknüpfen…'
+                          : podcastPhase === 'mixing' || podcastPhase === 'mix_pending' || (podcastProgress >= 90 && podcastCurrentLine >= podcastTotalLines)
+                            ? 'Intro, Outro & MP3 mischen…'
+                            : `Stimmen aufnehmen & prüfen: Zeile ${podcastCurrentLine} / ${podcastTotalLines}`
                         }
                       </span>
                       <span className="font-medium">{podcastProgress}%</span>

@@ -70,8 +70,10 @@ export async function advanceStudioProduction() {
     return 'timeout'
   }
   if (job.studio_phase === 'queued') return runStudioScript(job.id)
-  if (job.studio_phase !== 'audio_pending') return 'idle'
+  if (job.studio_phase !== 'audio_pending' && job.studio_phase !== 'mix_pending') return 'idle'
   const { recordPodcastJob } = await import('./record-job')
   const response = await recordPodcastJob(job.id, 'studio')
-  return response.ok ? 'recorded' : 'audio_failed'
+  if (!response.ok) return 'audio_failed'
+  const payload = await response.json().catch(() => null)
+  return payload?.needsContinuation ? 'continued' : 'recorded'
 }

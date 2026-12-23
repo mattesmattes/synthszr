@@ -28,20 +28,47 @@ export async function GET(
     return NextResponse.json({ error: 'Job not found' }, { status: 404 })
   }
 
+  let status = job.status
+  let errorMessage = job.error_message
+  let completedAt = job.completed_at
+
+  if (
+    job.status === 'processing' &&
+    job.started_at &&
+    Date.now() - Date.parse(job.started_at) > 850_000
+  ) {
+    const timeoutMessage = 'Zeitlimit der Verarbeitung überschritten (800 s).'
+    const nowIso = new Date().toISOString()
+    await supabase
+      .from('podcast_jobs')
+      .update({
+        status: 'failed',
+        completed_at: nowIso,
+        error_message: timeoutMessage,
+      })
+      .eq('id', job.id)
+      .eq('status', 'processing')
+      .eq('started_at', job.started_at)
+    status = 'failed'
+    errorMessage = timeoutMessage
+    completedAt = nowIso
+  }
+
   return NextResponse.json({
     id: job.id,
     script: job.script,
-    status: job.status,
+    status,
+    studioPhase: job.studio_phase,
     progress: job.progress,
     currentLine: job.current_line,
     totalLines: job.total_lines,
     audioUrl: job.audio_url,
-    segmentUrls: job.status === 'completed' ? job.segment_urls : undefined,
-    segmentMetadata: job.status === 'completed' ? job.segment_metadata : undefined,
+    segmentUrls: status === 'completed' ? job.segment_urls : undefined,
+    segmentMetadata: status === 'completed' ? job.segment_metadata : undefined,
     durationSeconds: job.duration_seconds,
-    errorMessage: job.error_message,
+    errorMessage,
     createdAt: job.created_at,
     startedAt: job.started_at,
-    completedAt: job.completed_at,
+    completedAt,
   })
 }

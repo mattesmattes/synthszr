@@ -110,13 +110,13 @@ export async function decodeAudio(buffer: Buffer): Promise<Float32Array[]> {
     const { channels, sampleRate } = decodeWAV(buffer)
 
     let result = channels
-    if (result.length === 1) {
-      result = [result[0], new Float32Array(result[0])]
-    }
-
     if (sampleRate !== SAMPLE_RATE) {
       console.log(`[Crossfade] Resampling WAV from ${sampleRate} Hz to ${SAMPLE_RATE} Hz`)
       result = result.map(ch => resampleChannel(ch, sampleRate, SAMPLE_RATE))
+    }
+
+    if (result.length === 1) {
+      result = [result[0], new Float32Array(result[0])]
     }
 
     return result
@@ -146,13 +146,13 @@ export async function decodeMP3(mp3Buffer: Buffer): Promise<Float32Array[]> {
 
   decoder.free()
 
-  if (channels.length === 1) {
-    channels.push(new Float32Array(channels[0]))
-  }
-
   if (sourceSampleRate !== SAMPLE_RATE) {
     console.log(`[Crossfade] Resampling from ${sourceSampleRate} Hz to ${SAMPLE_RATE} Hz`)
     channels = channels.map(channel => resampleChannel(channel, sourceSampleRate, SAMPLE_RATE))
+  }
+
+  if (channels.length === 1) {
+    channels.push(new Float32Array(channels[0]))
   }
 
   return channels
