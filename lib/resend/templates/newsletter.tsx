@@ -395,10 +395,20 @@ export function NewsletterEmail({
                     <Link href="https://oh-so.com/raidar"><Img src={`${baseUrl}/footer/email-raidar.png`} alt="RAIDAR" height="14" style={{ height: '14px', width: 'auto' }} /></Link>
                   </td>
                   <td style={footerBrandCell}>
-                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-voxel.png`} alt="CODE CRASH" height="37" style={{ height: '37px', width: 'auto' }} /></Link>
-                  </td>
-                  <td style={footerBrandCell}>
                     <Link href="https://www.synthszr.com"><Img src={`${baseUrl}/footer/email-synthszr.png`} alt="SYNTHSZR" height="15" style={{ height: '15px', width: 'auto' }} /></Link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            {/* One logo, two links: two images that touch. */}
+            <table role="presentation" cellPadding={0} cellSpacing={0} align="center" style={footerBrandsTable}>
+              <tbody>
+                <tr>
+                  <td>
+                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="91" height="26" /></Link>
+                  </td>
+                  <td>
+                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="56" height="26" /></Link>
                   </td>
                 </tr>
               </tbody>
