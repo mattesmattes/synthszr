@@ -61,7 +61,7 @@ const protectedRoutes = ['/admin', '/api/admin', '/docs']
 const authRoutes = ['/login']
 
 // Routes that should NOT have locale prefix (static, api, admin, etc.)
-const NON_LOCALIZED_PREFIXES = ['/api', '/admin', '/login', '/_next', '/favicon', '/docs', '/newsletter']
+const NON_LOCALIZED_PREFIXES = ['/api', '/admin', '/login', '/_next', '/favicon', '/docs', '/newsletter', '/wrapped']
 
 // Aktive Sprachen: nie den Request blockieren. Start-Wert = PUBLIC_LOCALES
 // (Code-Wahrheit, identisch zu Sitemap/hreflang); DB-Refresh läuft im

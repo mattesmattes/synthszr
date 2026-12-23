@@ -723,6 +723,21 @@ Not-Aus: `update curation_runs set cancel_requested = true where id = …` —
 `advanceRun` schließt den Run beim nächsten Tick als `cancelled` ab, bevor er
 weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 
+## Recent Changes (2026-12-23)
+
+### Synthszr Wrapped 2026 (`/wrapped`)
+- Eigenständige statische Seite in `public/wrapped/` (HTML, CSS, Module, d3,
+  Schrift, Musik), ohne React und ohne API-Aufrufe. Rewrite `/wrapped` →
+  `/wrapped/index.html` in `next.config.mjs`, Ausnahme vom Locale-Redirect über
+  `NON_LOCALIZED_PREFIXES` in `middleware.ts` (Test
+  `tests/lib/wrapped-route.test.ts`). Asset-Pfade sind absolut
+  (`/wrapped/…`), weil Next den Schrägstrich am Ende entfernt.
+- Zahlen sind ein fester Stand vom 2026-12-22 in `data.js`, nur aggregiert und
+  nur Felder, die eine Grafik zeigt. Die Kennzahlen im Fließtext stehen
+  zusätzlich fest in `index.html`; wer `data.js` ändert, muss beide anpassen.
+- `loop.mp3` hat je 0,5 s Vor- und Nachlauf; `sound.js` loopt zwischen `FROM`
+  und `FROM + LONG`. Ton startet erst mit der ersten Eingabe (Browser-Regel).
+
 ## Recent Changes (2026-11-17)
 
 ### Nacht-Artikel: Planungsbudget und Kappe für Wiederholungen

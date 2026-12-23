@@ -62,6 +62,8 @@ const nextConfig = {
     return [
       { source: '/.well-known/agent-card.json', destination: '/api/agents/card' },
       { source: '/.well-known/agent.json', destination: '/api/agents/card' },
+      // Jahresrückblick: eigenständige statische Seite aus public/wrapped
+      { source: '/wrapped', destination: '/wrapped/index.html' },
     ]
   },
 
