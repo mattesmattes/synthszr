@@ -17,6 +17,7 @@ export async function renderVerifiedTake(
   const label = 'Take ' + (index + 1) + ' (' + input.speaker + ', ' + input.voice + ')'
   if (!target) throw new Error(label + ' ohne Sprechtext')
   const checks: string[] = []
+  let lastHeard = ''
   for (let attempt = 1; attempt <= 3; attempt++) {
     const direction: LineDelivery = attempt === 1
       ? { ...delivery, cues: delivery.cues?.filter(cue => !cue.startsWith('Start with ')) }
@@ -51,10 +52,12 @@ export async function renderVerifiedTake(
     const pcm = originalBounds.internalSilenceSec > 1.6 ? shortenInternalSilence(original, sampleRate) : original
     const bounds = pcm === original ? originalBounds : speechBounds(pcm, sampleRate)
     let transcript = bounds.activeSec >= .06 ? await transcribe(pcm, sampleRate, lang) : ''
+    if (transcript) lastHeard = transcript
     let issues = checkTake(target, transcript, bounds, lang)
     const transportIssues = take.transcript ? checkTake(target, take.transcript, bounds, lang) : []
     if (issues.length === 1 && issues[0] === 'text-mismatch') {
       const alternate = await transcribe(pcm, sampleRate, lang, target)
+      if (alternate) lastHeard = alternate
       if (!checkTake(target, alternate, bounds, lang).length ||
           corroboratedName(target, alternate, take.transcript, lang)) {
         transcript = alternate
@@ -82,5 +85,5 @@ export async function renderVerifiedTake(
     }
     checks.push('attempt ' + attempt + ': ' + [...new Set(issues)].join(', '))
   }
-  throw new Error(label + ' nach drei Versuchen abgebrochen (' + checks.join(' / ') + '). Solltext „' + target.slice(0, 150) + '“')
+  throw new Error(label + ' nach drei Versuchen abgebrochen (' + checks.join(' / ') + '). Solltext „' + target.slice(0, 150) + '“' + (lastHeard ? ' · Gehört „' + lastHeard.slice(0, 150) + '“' : ''))
 }

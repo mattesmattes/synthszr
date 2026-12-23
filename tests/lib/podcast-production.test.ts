@@ -38,6 +38,14 @@ describe('automatic take checks', () => {
     expect(checkTake('Say it.', 'Ha! Say it! Ha! Say it!', signal)).toContain('repetition')
     expect(checkTake('Huh.', 'Let me read this aloud. Huh.', signal)).toContain('commentary')
     expect(checkTake('Okay.', '', speechBounds(new Float32Array(100), 100))).toEqual(['no-speech'])
+    expect(checkTake('And on the eighteenth green... she was right.', 'And on the 18th green... she was right.', signal)).toEqual([])
+    expect(checkTake('And on the eighteenth green... she was right.', 'And on the nineteenth green... she was right.', signal)).toContain('text-mismatch')
+    expect(checkTake('Hm.', 'Hmm.', signal)).toEqual([])
+    expect(checkTake('Already two preprints out with École Polytechnique.', 'Already two preprints out with Ecole Polytechnique.', signal)).toEqual([])
+    expect(checkTake('Cohere beats Whisper large-v3 and Scribe v3.', 'Cohere beats Whisper large v three and Scribe V 3.', signal)).toEqual([])
+    expect(checkTake('Agent orders came to 0.018 percent.', 'Agent orders came to zero point oh one eight percent.', signal)).toEqual([])
+    expect(checkTake('And your 2027 optimism gets a mascot.', 'And your twenty twenty-seven optimism gets a mascot.', signal)).toEqual([])
+    expect(checkTake("I don't think it cannot work.", "I do not think it can't work.", signal)).toEqual([])
   })
 
   it('does not trust a complete provider transcript over missing speech', async () => {
@@ -92,7 +100,7 @@ describe('automatic take checks', () => {
 
   it('never publishes an omitted line and stops at three attempts', async () => {
     const render = vi.fn().mockResolvedValue(take())
-    await expect(renderVerifiedTake(input, delivery, 8, 'en', render, vi.fn().mockResolvedValue('Say'))).rejects.toThrow('Take 9')
+    await expect(renderVerifiedTake(input, delivery, 8, 'en', render, vi.fn().mockResolvedValue('Say'))).rejects.toThrow(/Take 9.*Gehört „Say“/)
     expect(render).toHaveBeenCalledTimes(3)
   })
 })

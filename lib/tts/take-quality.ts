@@ -26,15 +26,37 @@ function germanNumber(n: number): string {
   return String(n)
 }
 
+const ordinalToCardinal: Record<string, string> = {
+  first: 'one', second: 'two', third: 'three', fourth: 'four', fifth: 'five',
+  sixth: 'six', seventh: 'seven', eighth: 'eight', ninth: 'nine', tenth: 'ten',
+  eleventh: 'eleven', twelfth: 'twelve', thirteenth: 'thirteen', fourteenth: 'fourteen',
+  fifteenth: 'fifteen', sixteenth: 'sixteen', seventeenth: 'seventeen', eighteenth: 'eighteen',
+  nineteenth: 'nineteen', twentieth: 'twenty', thirtieth: 'thirty', fortieth: 'forty',
+  fiftieth: 'fifty', sixtieth: 'sixty', seventieth: 'seventy', eightieth: 'eighty',
+  ninetieth: 'ninety', hundredth: 'hundred', thousandth: 'thousand',
+  millionth: 'million', billionth: 'billion',
+}
+
+function foldDiacritics(s: string): string {
+  return s.normalize('NFD').replace(/\p{Diacritic}/gu, '')
+}
+
 /** Normalize typography and common spoken variants without losing negations or digits. */
 export function tokens(text: string, lang: string): string[] {
-  let s = text.normalize('NFKC').toLowerCase().replace(/[\u2019']/g, '')
+  let s = text.normalize('NFKC').toLowerCase()
+  if (lang !== 'de') s = foldDiacritics(s)
+  s = s.replace(/[\u2019']/g, '')
     .replace(/\[(?:laughs?|laughter|sighs?|breath|chuckles?)\]/gi, ' ')
     .replace(/\b(?:[a-z]\.){2,}/g, word => word.replace(/\./g, ''))
     .replace(/%/g, lang === 'de' ? ' prozent' : ' percent')
   if (lang !== 'de') {
     s = s.replace(/\b(\d+\.\d+)\s+(\d+[bm])\b/g, '$1$2')
       .replace(/\bwon\b/g, 'one')
+      .replace(/\bv(\d)\b/g, 'v $1')
+      .replace(/(?<!\d)\.(\d+)\b/g, '0.$1')
+      .replace(/\b(cannot|cant)\b/g, 'can not')
+      .replace(/\bwont\b/g, 'will not')
+      .replace(/\b(do|does|did|is|are|was|were|have|has|had|would|could|should)nt\b/g, '$1 not')
       .replace(/\bnot an?\b/g, 'no')
       .replace(/\b(20|30|40|50|60|70|80|90)s\b/g, n => tens[Number(n.slice(0, 2)) / 10].replace(/y$/, 'ies'))
       .replace(/\b(open[ -]ai)(s?)\b/g, 'openai$2').replace(/\b([a-z]+)[- ](\d+)\b/g, (raw, prefix, digits) => /^(eim|gpt|k|llama)$/.test(prefix) ? prefix + digits : raw)
@@ -47,17 +69,21 @@ export function tokens(text: string, lang: string): string[] {
         const [n, frac] = number.split('.')
         return englishNumber(Number(n)) + (frac ? ' point ' + [...frac].map(d => units[Number(d)]).join(' ') : '')
       })
+      .replace(/\btwenty[ -]twenty[ -](one|two|three|four|five|six|seven|eight|nine)\b/g, 'two thousand twenty $1')
+      .replace(/\btwenty[ -](ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b/g, 'two thousand $1')
+      .replace(/\bpoint oh\b/g, 'point zero')
       .replace(/\ba (hundred|thousand|million|billion)\b/g, 'one $1')
       .replace(/\b(hundred|thousand) and /g, '$1 ')
       .replace(/\b(?:a i|g p t|i i s|u s|a p i)\b/g, abbr => abbr.replace(/ /g, ''))
       .replace(/\b(through|threw)\b/g, 'through')
+      .replace(/\b(?:h+m+|m+h*m+)\b/g, 'hm')
       .replace(/\b(uh|um)\b/g, ' ')
   } else {
     s = s.replace(/\b\d{1,3}(?:\.\d{3})+\b/g, n => n.replace(/\./g, '')).replace(/(\d),(\d)/g, '$1 komma $2')
       .replace(/\b\d{1,6}\b/g, n => germanNumber(Number(n)))
   }
-  s = s.replace(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth)\b/g,
-    word => units['x first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth'.split(' ').indexOf(word)])
+  s = s.replace(/\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|thirteenth|fourteenth|fifteenth|sixteenth|seventeenth|eighteenth|nineteenth|twentieth|thirtieth|fortieth|fiftieth|sixtieth|seventieth|eightieth|ninetieth|hundredth|thousandth|millionth|billionth)\b/g,
+    word => ordinalToCardinal[word])
   return s.match(/[\p{L}\p{N}]+/gu) ?? []
 }
 
@@ -131,9 +157,10 @@ export function corroboratedName(expected: string, heard: string, provider: stri
   const a = tokens(expected, lang), b = tokens(heard, lang)
   if (a.join(' ') !== tokens(provider, lang).join(' ') || a.length !== b.length) return false
   const i = a.findIndex((word, n) => word !== b[n])
-  if (i < 1 || i >= a.length - 1 || a[i].length < 5 || a[i][0] !== b[i][0]) return false
-  const names = expected.match(/\b[A-Z][a-z]{4,}\b/g) ?? []
-  if (!names.some(name => name.toLowerCase() === a[i]) || critical.has(a[i]) || critical.has(b[i])) return false
+  if (i < (a.length >= 4 ? 0 : 1) || i >= a.length - 1 || a[i].length < 5 || a[i][0] !== b[i][0]) return false
+  const names = expected.match(/\b\p{Lu}\p{Ll}{3,}\b/gu) ?? []
+  const normalizeName = (name: string) => (lang !== 'de' ? foldDiacritics(name.toLowerCase()) : name.toLowerCase())
+  if (!names.some(name => normalizeName(name) === a[i]) || critical.has(a[i]) || critical.has(b[i])) return false
   const limit = Math.ceil(a[i].length / 2)
   const consonants = (word: string) => word.replace(/[aeiouy]/g, '')
   const skeleton = consonants(a[i])
