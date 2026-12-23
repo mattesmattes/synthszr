@@ -25,7 +25,7 @@ draw('platte', ['tage'], (el, rows) => {
     g.append('line').attr('stroke', C.ink).attr('stroke-width', 0.75).attr('x1', Math.cos(a(i)) * R * 0.915).attr('y1', Math.sin(a(i)) * R * 0.915).attr('x2', Math.cos(a(i)) * R * 0.975).attr('y2', Math.sin(a(i)) * R * 0.975);
   });
   g.append('circle').attr('r', R * 0.255).attr('fill', paint(C.dim, 'orb'));
-  const big = Math.max(11, R * 0.044), lab = g.append('g').attr('text-anchor', 'middle').attr('fill', C.ink).attr('class', 'sw-t');
+  const big = Math.max(11, R * 0.039), lab = g.append('g').attr('text-anchor', 'middle').attr('fill', C.ink).attr('class', 'sw-t');
   const hand = g.append('line').attr('stroke', C.ink).attr('stroke-width', 1.5).attr('visibility', 'hidden');
   const say = (d) => {
     const lines = d ? [date(d.date), `${num(d.visitors)} visits`, `${num(d.podcast_percent)}% of downloads`, `${num(d.signups)} new subscribers`] : [`${rows.length} days`, 'Synthszr'];
@@ -68,7 +68,7 @@ draw('schwarm', ['ausgaben'], (el, rows) => {
     .attr('fill', (n) => paint(n === top[0] ? C.p : C.g, 'orb')).attr('stroke', (n) => (top.includes(n) ? C.ink : C.bg)).attr('stroke-width', (n) => (top.includes(n) ? 1.25 : 0.5));
   bind(dots, (n) => [n.d.title, W.dateFull(n.d.date), `${num(n.d.readers)} readers`, `${num(n.d.homepage)} on the homepage, ${num(n.d.article_page)} on the article page`]);
   const tags = svg.append('g').attr('pointer-events', 'none').selectAll('text').data(top.filter((n) => n.r > 11)).join('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('dy', '0.35em')
-    .attr('x', (n) => n.x).attr('y', (n) => n.y).attr('font-size', (n) => Math.max(11, Math.min(40, n.r * 0.55))).attr('fill', C.bg).text((n) => num(n.d.readers));
+    .attr('x', (n) => n.x).attr('y', (n) => n.y).attr('font-size', (n) => Math.max(11, Math.min(36, n.r * 0.49))).attr('fill', C.bg).text((n) => num(n.d.readers));
   W.from(el, dots, {r: W.seed('r')}, {d: 700, delay: (n) => n.x / w * 1200, ease: d3.easeBackOut});
   W.fade(el, tags, (n) => n.x / w * 1200 + 450);
   W.solid(el, svg, {layers: [{marks: dots, t: (n) => n.x / w, fall: 460, grow: 1, shine: 0.55}], spread: 1300});
@@ -115,7 +115,7 @@ draw('strom', ['wochen'], (el, rows) => {
     const i = rows.findIndex((d) => d.week === week); if (i < 0) return;
     const px = x(day(week)), y1 = y(d3.max(st, (s) => s[i][1]));
     notes.append('line').attr('x1', px).attr('x2', px).attr('y1', 30).attr('y2', y1).attr('stroke', C.ink);
-    notes.append('text').attr('class', 'sw-t').attr('x', px + (anchor === 'end' ? -6 : 6)).attr('y', 40).attr('text-anchor', anchor).attr('font-size', sm ? 13 : 18).text(text);
+    notes.append('text').attr('class', 'sw-t').attr('x', px + (anchor === 'end' ? -6 : 6)).attr('y', 40).attr('text-anchor', anchor).attr('font-size', sm ? 12 : 16).text(text);
   };
   const jump = dash.data('momentum').data?.[0];
   if (jump) { mark(jump.week, `${date(jump.week)}: ${num(jump.visits)}`, 'start'); mark(jump.record_week, `${date(jump.record_week)}: ${num(jump.record)}`, 'end'); }
@@ -139,13 +139,13 @@ draw('spitzen', ['spitzen'], (el, rows) => {
   W.legend(el, Object.entries(SRC));
   [...d3.group(rows, (d) => d.days)].forEach(([k, list], i) => {
     const sum = d3.sum(list, (d) => d.visitors), g = svg.append('g').attr('transform', `translate(0,${i * (bh + 46)})`);
-    g.append('text').attr('class', 'sw-t').attr('y', 22).attr('font-size', 18).text(k);
+    g.append('text').attr('class', 'sw-t').attr('y', 22).attr('font-size', 16).text(k);
     let at = 0;
     const seg = [...list].sort((a, b) => Object.keys(SRC).indexOf(a.source) - Object.keys(SRC).indexOf(b.source)).map((d) => { const s = {d, x: at, w: d.visitors / sum * w, p: d.visitors / sum}; at += s.w; return s; });
     const bars = g.selectAll('rect').data(seg).join('rect').attr('x', (s) => s.x).attr('y', 34).attr('width', (s) => Math.max(1, s.w - 2)).attr('height', bh).attr('fill', (s) => paint(SRC[s.d.source]));
     W.from(el, bars, {width: 0}, {d: (s) => s.w / w * 900, delay: (s) => i * 350 + s.x / w * 900, ease: d3.easeLinear});
     bind(bars, (s) => [s.d.source, `${num(s.d.visitors)} visits`, `${W.pct(s.p)} of these days`]);
-    const pcs = g.selectAll('.pc').data(seg.filter((s) => s.w > 60)).join('text').attr('class', 'sw-t').attr('pointer-events', 'none').attr('x', (s) => s.x + 10).attr('y', 34 + bh - 12).attr('font-size', bh * 0.42)
+    const pcs = g.selectAll('.pc').data(seg.filter((s) => s.w > 60)).join('text').attr('class', 'sw-t').attr('pointer-events', 'none').attr('x', (s) => s.x + 10).attr('y', 34 + bh - 12).attr('font-size', bh * 0.37)
       .attr('fill', (s) => W.on(SRC[s.d.source])).text((s) => W.pct(s.p));
     W.fade(el, pcs, (s) => i * 350 + (s.x + s.w) / w * 900);
   });
@@ -161,12 +161,12 @@ draw('verteiler', ['tage'], (el, all) => {
   hill.append('path').attr('fill', paint(C.b, 'down')).attr('d', d3.area().x((d) => x(day(d.date))).y0(b).y1((d) => y(d.recipients)).curve(d3.curveStepAfter)(rows));
   svg.append('line').attr('x2', w).attr('y1', b).attr('y2', b).attr('stroke', C.ink);
   const last = rows[rows.length - 1];
-  const now = svg.append('text').attr('class', 'sw-t').attr('x', w).attr('y', t - 8).attr('text-anchor', 'end').attr('font-size', 24).text(num(last.recipients));
+  const now = svg.append('text').attr('class', 'sw-t').attr('x', w).attr('y', t - 8).attr('text-anchor', 'end').attr('font-size', 21).text(num(last.recipients));
   W.wipe(el, svg, hill, [0, w, h], {d: 1900});
   const rise = d3.scaleLinear(rows.map((d) => x(day(d.date))), rows.map((d) => 6 + 150 * (b - y(d.recipients)) / (b - t)));
   W.solid(el, svg, {layers: [{marks: hill.selectAll('path'), strip: true, hx: (px) => rise(px), flow: (px) => px / w}], spin: [-38, -20], spread: 1400, rise: 500});
   W.count(el, now, last.recipients, num, {d: 1900, from: rows[0].recipients, ease: d3.easeCubicInOut});
-  svg.append('text').attr('class', 'sw-t').attr('x', 0).attr('y', b - 10).attr('font-size', 24).text(num(rows[0].recipients));
+  svg.append('text').attr('class', 'sw-t').attr('x', 0).attr('y', b - 10).attr('font-size', 21).text(num(rows[0].recipients));
   svg.append('text').attr('class', 'sw-t sw-t-s').attr('x', 0).attr('y', h - 8).text(date(rows[0].date));
   svg.append('text').attr('class', 'sw-t sw-t-s').attr('x', w).attr('y', h - 8).attr('text-anchor', 'end').text(date(last.date));
   const c = svg.append('line').attr('y1', t).attr('y2', b).attr('stroke', C.ink).attr('visibility', 'hidden');
@@ -183,15 +183,15 @@ draw('stimmen', ['takes'], (el, all) => {
   const {svg, bind} = stage(el, w, h, 'Votes per take: disagree on the left, agree on the right, every dot one vote');
   const maxN = d3.max(rows, (d) => d.disagree), maxY = d3.max(rows, (d) => d.agree);
   const left = sm ? 0 : w * 0.46, step = Math.min(sm ? 30 : 46, (w - left - 12) / (maxN + maxY + 0.6)), r = step * 0.42, mid = left + maxN * step + step * 0.3;
-  svg.append('text').attr('class', 'sw-t').attr('x', mid - 10).attr('y', 14).attr('text-anchor', 'end').attr('font-size', 15).text('Disagree');
-  svg.append('text').attr('class', 'sw-t').attr('x', mid + 10).attr('y', 14).attr('font-size', 15).text('Agree');
+  svg.append('text').attr('class', 'sw-t').attr('x', mid - 10).attr('y', 14).attr('text-anchor', 'end').attr('font-size', 13).text('Disagree');
+  svg.append('text').attr('class', 'sw-t').attr('x', mid + 10).attr('y', 14).attr('font-size', 13).text('Agree');
   svg.append('line').attr('x1', mid).attr('x2', mid).attr('y1', 0).attr('y2', sm ? 20 : h).attr('stroke', C.ink);
   rows.forEach((d, i) => {
     const g = svg.append('g').attr('transform', `translate(0,${34 + i * rh})`), cy = sm ? rh - r - 8 : rh / 2;
     g.append('rect').attr('width', w).attr('height', rh).attr('fill', 'transparent');
     if (i) g.append('line').attr('x2', w).attr('stroke', C.line);
     const ls = wrap(d.story, sm ? Math.floor(w / 8.6) : Math.floor(left / 8.1), 2);
-    ls.forEach((l, j) => g.append('text').attr('class', 'sw-t').attr('font-size', 15).attr('y', sm ? 20 + j * 18 : rh / 2 + 5 + (j - (ls.length - 1) / 2) * 18).text(l));
+    ls.forEach((l, j) => g.append('text').attr('class', 'sw-t').attr('font-size', 13).attr('y', sm ? 20 + j * 16 : rh / 2 + 5 + (j - (ls.length - 1) / 2) * 16).text(l));
     if (sm) g.append('line').attr('x1', mid).attr('x2', mid).attr('y1', cy - r - 3).attr('y2', cy + r + 3).attr('stroke', C.ink);
     for (let k = 0; k < d.disagree; k += 1) g.append('circle').datum(i * 90 + k * 70).attr('cx', mid - step * (k + 0.65)).attr('cy', cy).attr('r', r).attr('fill', C.p);
     for (let k = 0; k < d.agree; k += 1) g.append('circle').datum(i * 90 + k * 70).attr('cx', mid + step * (k + 0.65)).attr('cy', cy).attr('r', r).attr('fill', C.g);
@@ -221,8 +221,8 @@ draw('blasen', ['anteile', 'kommentare'], (el, a, rows) => {
   const g = svg.selectAll('.b').data(list).join('g').attr('transform', (d) => `translate(${d.x},${(s - d.b) * 0.72})`);
   g.append('path').attr('d', ({b}) => `M0,0H${b}V${b * 0.72}H${b * 0.42}L${b * 0.2},${b * 0.98}V${b * 0.72}H0Z`).attr('fill', (d) => paint(d.fill));
   const text = (y, size, label) => g.append('text').attr('class', 'sw-t').attr('x', (d) => d.b / 2).attr('y', (d) => d.b * y).attr('dy', '0.35em').attr('text-anchor', 'middle').attr('font-size', size).attr('fill', C.bg).text(label);
-  W.count(el, text(0.29, (d) => d.b * 0.3, (d) => W.pct(d.p / 100)), (d) => d.p, (v) => `${v}%`, {d: 1300});
-  text(0.54, (d) => Math.max(13, d.b * 0.09), (d) => d.by);
+  W.count(el, text(0.29, (d) => d.b * 0.267, (d) => W.pct(d.p / 100)), (d) => d.p, (v) => `${v}%`, {d: 1300});
+  text(0.54, (d) => Math.max(12, d.b * 0.08), (d) => d.by);
   W.from(el, g, {transform: (d) => `translate(${d.x + d.b * 0.2},${(s - d.b) * 0.72 + d.b * 0.98}) scale(0.001)`}, {d: 800, delay: (d, i) => i * 450, ease: d3.easeBackOut});
   W.solid(el, svg, {layers: [{marks: g.select('path'), h: (d) => 26 + d.b * 0.28, t: (d, i) => i * 0.6}], spin: [-40, -18], spread: 700});
   bind(g, (d) => [d.by, `${W.pct(d.p / 100)} of comments`, ...d.more]);
@@ -246,7 +246,7 @@ draw('welle', ['podcast'], (el, rows) => {
     free = x(i) + 40;
     svg.append('text').attr('class', 'sw-t sw-t-s').attr('x', Math.min(w - 26, x(i))).attr('y', h - 4).text(W.month(day(d.date)));
   });
-  peak.append('text').attr('class', 'sw-t').attr('x', x(best) + x.bandwidth()).attr('y', 20).attr('text-anchor', 'end').attr('font-size', sm ? 15 : 20).text(`Episode ${rows[best].episode}: 100%`);
+  peak.append('text').attr('class', 'sw-t').attr('x', x(best) + x.bandwidth()).attr('y', 20).attr('text-anchor', 'end').attr('font-size', sm ? 13 : 18).text(`Episode ${rows[best].episode}: 100%`);
   peak.append('line').attr('x1', x(best) + x.bandwidth() / 2).attr('x2', x(best) + x.bandwidth() / 2).attr('y1', 26).attr('y2', mid - y(100)).attr('stroke', C.ink);
   svg.on('pointermove click', (e) => {
     const i = Math.max(0, Math.min(rows.length - 1, Math.floor(d3.pointer(e, svg.node())[0] / (w / rows.length)))), d = rows[i];
@@ -263,11 +263,11 @@ W.seats = (rows, key, val) => {
 };
 const APP = {'Apple Podcasts': C.p, Browser: C.b, Spotify: C.g, Overcast: C.ink, 'Pocket Casts': '#8C8C8C', 'Other apps': null};
 draw('halbrund', ['podcast_apps'], (el, rows) => {
-  const w = Math.min(el.clientWidth, 620), h = w / 2 + 12, order = Object.keys(APP), sorted = [...rows].sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app));
+  const w = Math.min(el.clientWidth, 620), h = w / 2 + 17, order = Object.keys(APP), sorted = [...rows].sort((a, b) => order.indexOf(a.app) - order.indexOf(b.app));
   const {svg, bind, dither, paint} = stage(el, w, h, 'A hundred dots in a half circle: downloads by podcast app');
   W.legend(el, sorted.map((d) => [d.app, APP[d.app]]));
   const rs = [0.42, 0.55, 0.68, 0.81, 0.94].map((f) => f * w / 2), len = d3.sum(rs), cnt = rs.map((r) => Math.round(100 * r / len)); cnt[4] += 100 - d3.sum(cnt);
-  const pts = rs.flatMap((r, i) => d3.range(cnt[i]).map((j) => { const t = Math.PI - (j / (cnt[i] - 1)) * Math.PI; return {t, x: w / 2 + Math.cos(t) * r, y: h - 14 - Math.sin(t) * r}; })).sort((a, b) => b.t - a.t);
+  const pts = rs.flatMap((r, i) => d3.range(cnt[i]).map((j) => { const t = Math.PI - (j / (cnt[i] - 1)) * Math.PI; return {t, x: w / 2 + Math.cos(t) * r, y: h - 17 - Math.sin(t) * r}; })).sort((a, b) => b.t - a.t);
   const seats = W.seats(sorted, 'app', 'percent');
   const dots = svg.selectAll('circle').data(seats).join('circle').attr('cx', (d, i) => pts[i].x).attr('cy', (d, i) => pts[i].y).attr('r', w * 0.0265).attr('fill', (s) => paint(APP[s.d.app], 'orb') || dither).attr('stroke', (s) => (APP[s.d.app] ? 'none' : C.ink)).attr('stroke-width', 0.75);
   W.from(el, dots, {r: W.seed('r')}, {d: 450, delay: (s, i) => i * 14, ease: d3.easeBackOut});
@@ -283,7 +283,7 @@ draw('rekord', ['rekordwoche'], (el, rows) => {
   const {svg, bind, paint} = stage(el, w, s, `${name}: ${say(d.value)} in the week of ${date(d.week)}, ${say(d.typical)} in a typical week`);
   const g = svg.append('g').attr('transform', `translate(${R + 1},${R + 1})`), base = R - 1;
   const disc = g.append('circle').attr('r', R).attr('fill', paint(col, 'orb')), core = g.append('circle').attr('cy', base - r).attr('r', r).attr('fill', C.bg);
-  const mid = -r, fs = Math.min(R * 0.42, (R - r) * 1.15) * (part ? 0.86 : 1);
+  const mid = -r, fs = Math.min(R * 0.42, (R - r) * 1.15) * (part ? 0.76 : 0.89);
   const text = g.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('y', mid).attr('dy', '0.35em').attr('font-size', fs).attr('fill', C.bg).text(part ? `+${d.plus}%` : `${num(d.factor)}×`);
   const wait = Number(el.dataset.row) * 180;
   W.from(el, disc, {r: W.seed('r')}, {d: 900, delay: wait, ease: d3.easeBackOut});
@@ -301,7 +301,7 @@ draw('grate', ['rekordtage'], (el, rows) => {
   const wd = new Intl.DateTimeFormat('en-US', {weekday: 'short', timeZone: 'UTC'}), ridges = [];
   rows.forEach((d) => {
     svg.append('line').attr('x1', x(d.date)).attr('x2', x(d.date)).attr('y1', 20).attr('y2', end).attr('stroke', C.soft);
-    svg.append('text').attr('class', 'sw-t').attr('font-size', sm ? 12 : 15).attr('text-anchor', 'middle').attr('x', x(d.date)).attr('y', h - 8).text(`${wd.format(day(d.date))}${sm ? '' : ' ' + Number(d.date.slice(8))}`);
+    svg.append('text').attr('class', 'sw-t').attr('font-size', sm ? 11 : 13).attr('text-anchor', 'middle').attr('x', x(d.date)).attr('y', h - 8).text(`${wd.format(day(d.date))}${sm ? '' : ' ' + Number(d.date.slice(8))}`);
   });
   keys.forEach((k, i) => {
     const [name, col] = KPI[k], base = up + 28 + i * row, y = d3.scaleLinear([0, d3.max(rows, (d) => d[k])], [base, base - up]), top = d3.greatest(rows, (d) => d[k]);
@@ -315,8 +315,8 @@ draw('grate', ['rekordtage'], (el, rows) => {
     g.append('path').attr('d', d3.line().curve(d3.curveMonotoneX)(pts)).attr('fill', 'none').attr('stroke', col).attr('stroke-width', sm ? 2 : 2.5);
     const tag = svg.append('g');
     tag.append('circle').attr('cx', x(top.date)).attr('cy', y(top[k])).attr('r', sm ? 4 : 5).attr('fill', C.ink).attr('stroke', C.bg).attr('stroke-width', 1.5);
-    tag.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('font-size', sm ? 16 : 22).attr('x', x(top.date)).attr('y', y(top[k]) - 12).text(num(top[k]) + (k === 'podcast' ? '%' : ''));
-    svg.append('text').attr('class', 'sw-t').attr('font-size', sm ? 14 : 19).attr('x', 0).attr('y', sm ? base - up * 0.86 : base - 6).text(name);
+    tag.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('font-size', sm ? 14 : 20).attr('x', x(top.date)).attr('y', y(top[k]) - 12).text(num(top[k]) + (k === 'podcast' ? '%' : ''));
+    svg.append('text').attr('class', 'sw-t').attr('font-size', sm ? 12 : 17).attr('x', 0).attr('y', sm ? base - up * 0.86 : base - 6).text(name);
     W.wipe(el, svg, g, [L, w - L, h], {d: 1300, delay: i * 220});
     const high = d3.scaleLinear(pts.map((p) => p[0]), pts.map((p) => 8 + 130 * (base - p[1]) / up));
     ridges.push({marks: g.select('path'), skin: g, strip: true, seg: 8, hx: (px) => high(px), t: () => i * 0.12, flow: (px) => 0.64 * (px - L) / (w - L)});

@@ -745,8 +745,8 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   und dunkler Schatten entstehen in EINEM WebGL-Bild unter dem SVG; ab `MELT`
   blendet es in das gerasterte fertige SVG über, dann folgt der Tausch in einem
   Bild. Safari verlangt zweierlei: SVG-Bilder über einen 2D-Canvas in die
-  Textur (sonst falsche P3-Farben) und die Bühne auf ganzen CSS-Pixeln
-  (`align`). Änderungen am Übergang immer auch in Safari prüfen, nicht nur in
+  Textur (sonst falsche P3-Farben) und Container UND Bühne auf ganzen
+  CSS-Pixeln (`align`; Safari rundet den Container als eigene Ebene). Änderungen am Übergang immer auch in Safari prüfen, nicht nur in
   Chromium.
 - `loop.mp3` hat je 0,5 s Vor- und Nachlauf; `sound.js` loopt zwischen `FROM`
   und `FROM + LONG`. Ton startet erst mit der ersten Eingabe (Browser-Regel).

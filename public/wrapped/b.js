@@ -18,19 +18,19 @@ draw('kacheln', ['produkte'], (el, all) => {
   for (const g of root.children) {
     const gw = g.x1 - g.x0; if (gw <= 54 || g.y1 - g.y0 <= 44) continue;
     const val = ` ${num(g.value)}`;
-    heads.append('text').attr('class', 'sw-t').attr('x', g.x0 + 1).attr('y', g.y0 + 15).attr('font-size', 14).text(fit(g.data.name, gw - (gw > 130 ? 40 : 0), 14) + (gw > 130 ? val : ''));
+    heads.append('text').attr('class', 'sw-t').attr('x', g.x0 + 1).attr('y', g.y0 + 15).attr('font-size', 13).text(fit(g.data.name, gw - (gw > 130 ? 40 : 0), 13) + (gw > 130 ? val : ''));
   }
   const cell = svg.append('g').selectAll('g').data(root.leaves()).join('g').attr('transform', (d) => `translate(${d.x0},${d.y0})`);
   const fill = (d) => (d.parent.data.rest ? dither : vendor(d.parent.data.name) || C.dim);
   cell.append('rect').attr('width', (d) => d.x1 - d.x0).attr('height', (d) => d.y1 - d.y0).attr('fill', (d) => paint(fill(d)));
   cell.each(function (d) {
-    const cw = d.x1 - d.x0, ch = d.y1 - d.y0, size = Math.max(11, Math.min(34, Math.sqrt(cw * ch) / 7));
+    const cw = d.x1 - d.x0, ch = d.y1 - d.y0, size = Math.max(11, Math.min(30, Math.sqrt(cw * ch) / 7.9));
     if (cw < 34 || ch < 17) return;
     const g = d3.select(this), col = W.on(fill(d));
-    if (d.parent.data.rest) { g.append('rect').attr('x', 6).attr('y', 6).attr('width', Math.min(cw - 12, d.data.name.length * 11.5)).attr('height', 30).attr('fill', C.bg); g.append('text').attr('class', 'sw-t').attr('x', 12).attr('y', 28).attr('font-size', 18).text(d.data.name); return; }
+    if (d.parent.data.rest) { g.append('rect').attr('x', 6).attr('y', 6).attr('width', Math.min(cw - 12, d.data.name.length * 10.2)).attr('height', 27).attr('fill', C.bg); g.append('text').attr('class', 'sw-t').attr('x', 12).attr('y', 26).attr('font-size', 16).text(d.data.name); return; }
     const lines = ch > size * 3.4 ? wrap(d.data.name, Math.max(4, Math.floor((cw - 12) / (size * 0.6))), 3) : [d.data.name];
     lines.map((l) => fit(l, cw - 10, size)).forEach((l, i) => g.append('text').attr('class', 'sw-t').attr('x', 6).attr('y', size + 3 + i * size * 1.08).attr('font-size', size).attr('fill', col).text(l));
-    if (ch > size * (lines.length + 2.2)) g.append('text').attr('class', 'sw-t').attr('x', 6).attr('y', ch - 8).attr('font-size', Math.max(12, size * 0.8)).attr('fill', col).text(num(d.value));
+    if (ch > size * (lines.length + 2.2)) g.append('text').attr('class', 'sw-t').attr('x', 6).attr('y', ch - 8).attr('font-size', Math.max(11, size * 0.8)).attr('fill', col).text(num(d.value));
   });
   W.from(el, cell, {transform: (d) => `translate(${(d.x0 + d.x1) / 2},${(d.y0 + d.y1) / 2}) scale(0.001)`}, {d: 550, delay: (d, i) => i * 16});
   W.fade(el, heads.selectAll('text'), (d, i) => 250 + i * 60);
@@ -52,7 +52,7 @@ draw('sehnen', ['firmenpaare'], (el, rows) => {
   bind(ribs, (d) => [`${names[d.source.index]} and ${names[d.target.index]}`, `${num(d.source.value)} shared stories`]);
   const arcs = g.append('g').selectAll('g').data(ch.groups).join('g');
   arcs.append('path').attr('d', d3.arc().innerRadius(R).outerRadius(R + 12)).attr('fill', (d) => (vendor(names[d.index]) ? col(d.index) : C.ink));
-  arcs.append('text').attr('class', 'sw-t').attr('font-size', s < 480 ? 12 : 15).attr('dy', '0.35em').attr('transform', (d) => { const a = (d.startAngle + d.endAngle) / 2; return `rotate(${a * 360 / TAU - 90}) translate(${R + 18}) ${a > Math.PI ? 'rotate(180)' : ''}`; })
+  arcs.append('text').attr('class', 'sw-t').attr('font-size', s < 480 ? 11 : 13).attr('dy', '0.35em').attr('transform', (d) => { const a = (d.startAngle + d.endAngle) / 2; return `rotate(${a * 360 / TAU - 90}) translate(${R + 18}) ${a > Math.PI ? 'rotate(180)' : ''}`; })
     .attr('text-anchor', (d) => ((d.startAngle + d.endAngle) / 2 > Math.PI ? 'end' : 'start')).text((d) => names[d.index]);
   W.from(el, g, {transform: `translate(${s / 2},${s / 2}) rotate(-120) scale(0.3)`}, {d: 1500});
   W.from(el, ribs, {opacity: 0}, {delay: (d, i) => 500 + i * 22, d: 500});
@@ -102,19 +102,20 @@ draw('raenge', ['produkt_raenge'], (el, all) => {
     const spots = d3.pairs(r.v).map(([p, q]) => ({p, q, t: Math.min(thick(p), thick(q)), bend: Math.abs(mid(p) - mid(q))})).filter((o) => o.bend < o.t * (o.p.month === months[0] ? 2.4 : 0.75)).map((o) => ({...o, fs: Math.min(28, o.t * 0.44, (step - 40) / (r.name.length * 0.58))}));
     const best = sm ? null : spots[d3.maxIndex(spots, (o) => o.fs)];
     if (best?.fs >= 9.8) {
+      best.fs = Math.max(9.8, best.fs * 0.89);
       const id = `sw-lane-${i}`;
       svg.select('defs').append('path').attr('id', id).attr('d', edge([[x(best.p.month), mid(best.p)], [x(best.p.month) + bar / 2, mid(best.p)], [x(best.q.month) - bar / 2, mid(best.q)], [x(best.q.month), mid(best.q)]], 'M'));
       words.append('text').datum(r).attr('class', 'sw-t').attr('dy', '0.35em').attr('font-size', best.fs).attr('fill', ink).attr('text-anchor', 'middle').append('textPath').attr('href', '#' + id).attr('startOffset', '50%').text(r.name);
     }
     const tag = best?.fs >= 9.8 || sm || r.v.some((d) => d.month === months[months.length - 1]) ? null : d3.greatest(r.v, thick);
     r.v.forEach((d) => {
-      const [a, b] = slot.get(d), fs = Math.min(sm ? 11 : 15, b - a - 1), y = (a + b) / 2, long = r.name.length * 6.6, two = d === tag && b - a >= 34 && (long < 78 || d.month === months[0]), at = Math.max(x(d.month), long / 2 + 3);
+      const [a, b] = slot.get(d), fs = Math.min(sm ? 11 : 13, b - a - 1), y = (a + b) / 2, long = r.name.length * 6.6, two = d === tag && b - a >= 34 && (long < 78 || d.month === months[0]), at = Math.max(x(d.month), long / 2 + 3);
       if (fs >= 9) word(r, d.rank, x(d.month), two ? y - 8 : y, fs, ink);
-      if (two) word(r, r.name, at, y + 8, 11.5, ink); else if (d === tag) word(r, r.name, at, b + 9, 11.5, C.ink).attr('stroke', C.bg).attr('stroke-width', 3).attr('paint-order', 'stroke');
+      if (two) word(r, r.name, at, y + 8, 11, ink); else if (d === tag) word(r, r.name, at, b + 9, 11, C.ink).attr('stroke', C.bg).attr('stroke-width', 3).attr('paint-order', 'stroke');
     });
   });
   const end = rows.filter((d) => d.month === months[months.length - 1]), ends = svg.append('g').selectAll('g').data(end).join('g').attr('transform', (d) => `translate(${w - right + bar / 2 + (sm ? 7 : 16)},${(slot.get(d)[0] + slot.get(d)[1]) / 2})`);
-  ends.append('text').attr('class', 'sw-t').attr('dy', sm ? '0.35em' : '-0.05em').attr('font-size', sm ? 12 : 18).text((d) => fit(`${d.rank} ${d.product}`, (right - bar / 2 - (sm ? 7 : 16)) * 1.1, sm ? 12 : 18));
+  ends.append('text').attr('class', 'sw-t').attr('dy', sm ? '0.35em' : '-0.05em').attr('font-size', sm ? 11 : 16).text((d) => fit(`${d.rank} ${d.product}`, (right - bar / 2 - (sm ? 7 : 16)) * 1.1, sm ? 11 : 16));
   if (!sm) ends.append('text').attr('class', 'sw-t sw-t-s').attr('dy', '1.35em').attr('fill', C.mute).text((d) => `${num(d.mentions)} mentions`);
   W.wipe(el, svg, bands.node().parentNode ? d3.select(bands.node().parentNode) : bands, [0, w, h], {d: 1900});
   W.fade(el, words, 1500); W.fade(el, ends, 1700);
@@ -141,7 +142,7 @@ draw('streuung', ['produkte'], (el, all) => {
   W.solid(el, svg, {layers: [{marks: dots, t: (d) => x(d.mentions) / w, fall: 460, shine: 0.55}], spread: 1300});
   bind(dots, (d) => [d.product, d.vendor, `${num(d.mentions)} mentions, ${num(d.visits)} visits`]);
   const boxes = rows.map((d) => [x(d.mentions) - r, y(d.visits) - r, x(d.mentions) + r, y(d.visits) + r]), placed = [], names = svg.append('g');
-  const want = [...new Set([...[...rows].sort((a, b) => b.mentions - a.mentions).slice(0, 7), ...[...rows].sort((a, b) => b.visits - a.visits).slice(0, 9)])], fs = sm ? 12 : 15;
+  const want = [...new Set([...[...rows].sort((a, b) => b.mentions - a.mentions).slice(0, 7), ...[...rows].sort((a, b) => b.visits - a.visits).slice(0, 9)])], fs = sm ? 11 : 13;
   for (const d of want) {
     const tw = d.product.length * fs * 0.6, cx = x(d.mentions), cy = y(d.visits);
     for (const [dx, dy, an] of [[r + 5, 0, 'start'], [-r - 5, 0, 'end'], [0, -r - 9, 'middle'], [0, r + 10, 'middle'], [r, -r - 9, 'end']]) {
@@ -181,6 +182,7 @@ draw('begriffe', ['lexikon'], (el, rows) => {
       if (Math.hypot(half * 0.8, wide) < n.r * 0.95) { best = {fs, ls}; break; }
     }
     if (!best) return;
+    best.fs = Math.max(sm ? 9 : 10, best.fs * 0.89);
     const col = W.on(THEME[n.d.topic]), extra = n.r > 34 ? 1.1 : 0, t = d3.select(this), top = -((best.ls.length + extra - 1) / 2) * best.fs * 1.05;
     best.ls.forEach((l, i) => t.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('dy', '0.35em').attr('fill', col).attr('font-size', best.fs).attr('y', top + i * best.fs * 1.05).text(l));
     if (extra) t.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('dy', '0.35em').attr('fill', col).attr('font-size', best.fs * 0.9).attr('y', top + (best.ls.length + 0.1) * best.fs * 1.05).text(num(n.d.visits));
@@ -223,9 +225,9 @@ draw('uhr', ['leseuhr'], (el, rows) => {
     const [from, to] = [W.clock(d.hour), W.clock(d.hour + 1)], half = from.slice(-4) === to.slice(-4);
     return [`${DAYS[d.weekday - 1]}, ${half ? from.slice(0, -5) : from} to ${to}`, `${num(d.views)} page views`];
   });
-  d3.range(0, 24, 3).forEach((k) => { const a = k / 24 * TAU - Math.PI / 2; g.append('text').attr('class', 'sw-t').attr('font-size', 14).attr('text-anchor', 'middle').attr('dy', '0.35em').attr('x', Math.cos(a) * (R + 14)).attr('y', Math.sin(a) * (R + 14)).text(k % 12 ? k % 12 : W.clock(k)); });
+  d3.range(0, 24, 3).forEach((k) => { const a = k / 24 * TAU - Math.PI / 2; g.append('text').attr('class', 'sw-t').attr('font-size', 13).attr('text-anchor', 'middle').attr('dy', '0.35em').attr('x', Math.cos(a) * (R + 14)).attr('y', Math.sin(a) * (R + 14)).text(k % 12 ? k % 12 : W.clock(k)); });
   const best = d3.greatest(d3.rollups(rows, (v) => d3.sum(v, (d) => d.views), (d) => d.hour), (q) => q[1])[0];
-  g.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('y', -4).attr('font-size', r0 * 0.4).text(W.clock(best));
+  g.append('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('y', -4).attr('font-size', r0 * 0.36).text(W.clock(best));
   g.append('text').attr('class', 'sw-t sw-t-s').attr('text-anchor', 'middle').attr('y', r0 * 0.28).text('busiest hour');
 });
 
@@ -248,7 +250,7 @@ draw('fluss', ['herkunft'], (el, all) => {
   const lab = (m, left) => m.forEach((n, name) => {
     const at = left ? svg : goals;
     at.append('rect').attr('x', left ? lx : rx).attr('y', n.y).attr('width', nw).attr('height', n.h).attr('fill', C.ink);
-    const fs = sm ? 12 : minor.has(name) ? 14 : 17, ls = wrap(name, left ? (sm ? 13 : 24) : (sm ? 11 : 16), 2), big = !minor.has(name), t = at.append('text').attr('class', 'sw-t').attr('text-anchor', left ? 'end' : 'start').attr('font-size', fs).attr('y', n.y + n.h / 2 - (big ? (ls.length - 1 + 1) / 2 * fs * 1.15 : (ls.length - 1) / 2 * fs * 1.1));
+    const fs = sm ? 11 : minor.has(name) ? 13 : 15, ls = wrap(name, left ? (sm ? 13 : 24) : (sm ? 11 : 16), 2), big = !minor.has(name), t = at.append('text').attr('class', 'sw-t').attr('text-anchor', left ? 'end' : 'start').attr('font-size', fs).attr('y', n.y + n.h / 2 - (big ? (ls.length - 1 + 1) / 2 * fs * 1.15 : (ls.length - 1) / 2 * fs * 1.1));
     const tx = left ? lx - 8 : rx + nw + 8;
     ls.forEach((l, i) => t.append('tspan').attr('x', tx).attr('dy', i ? fs * 1.12 : fs * 0.35).text(l + (!big && i === ls.length - 1 && !sm ? ` ${num(n.v)}` : '')));
     if (big) t.append('tspan').attr('x', tx).attr('dy', fs * 1.15).text(num(n.v));
@@ -269,18 +271,18 @@ draw('trichter', ['trichter'], (el, rows) => {
   W.solid(el, svg, {layers: [{marks: boxes, h: (d, i) => 30 + i * 44, t: (d, i) => i / rows.length}], spin: [-44, -20], spread: 1300, rise: 800});
   bind(boxes, (d) => [d.stage, num(d.count)]);
   rows.forEach((d, i) => {
-    const fs = sm ? 26 : Math.min(72, w * 0.05), cap = fs * 0.7, y = sm ? s + 24 + i * 58 : i * ((s - cap - 30) / (rows.length - 1));
+    const fs = sm ? 23 : Math.min(64, w * 0.0445), cap = fs * 0.7, y = sm ? s + 24 + i * 58 : i * ((s - cap - 30) / (rows.length - 1));
     const row = svg.append('g');
     row.append('rect').attr('x', tx).attr('y', y + cap / 2 - 11).attr('width', 22).attr('height', 22).attr('fill', fills[i]).attr('stroke', i ? 'none' : C.ink).attr('stroke-width', 0.75);
     W.count(el, row.append('text').attr('class', 'sw-t').attr('x', tx + 34).attr('y', y + cap).attr('font-size', fs).text(num(d.count)), d.count, num, {d: 900, delay: i * 300});
-    row.append('text').attr('class', 'sw-t').attr('x', tx + 34).attr('y', y + cap + (sm ? 18 : 26)).attr('font-size', sm ? 13 : 16).text(d.stage);
+    row.append('text').attr('class', 'sw-t').attr('x', tx + 34).attr('y', y + cap + (sm ? 18 : 26)).attr('font-size', sm ? 12 : 14).text(d.stage);
     W.fade(el, row, i * 300);
   });
 });
 
 // 19 Sources: type size by number of links
 draw('quellen', ['quellen'], (el, rows) => {
-  const w = el.clientWidth, size = d3.scaleLinear([0, rows[0].links], [w < 640 ? 9 : 10, w < 640 ? 40 : Math.min(112, w * 0.085)]);
+  const w = el.clientWidth, size = d3.scaleLinear([0, rows[0].links], [w < 640 ? 9 : 10, w < 640 ? 36 : Math.min(100, w * 0.0757)]);
   const kids = rows.slice(0, w < 640 ? 14 : 22).map((d, i) => {
     const li = document.createElement('li'); li.style.fontSize = size(d.links) + 'px';
     const a = document.createElement('span'); a.textContent = d.domain;

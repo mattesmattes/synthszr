@@ -201,11 +201,13 @@ const sort = (svg, layers) => {
 };
 
 // Puts a chart on whole CSS pixels of the page. Safari rounds the place of an SVG to those, but a canvas to the finer pixels of the display,
-// so the two would sit up to one display pixel apart
-const align = (svg) => {
-  const {style} = svg.parentNode; style.left = ''; style.top = '';
-  const r = svg.getBoundingClientRect(), off = (v) => (Math.round(v) - v).toFixed(4) + 'px';
-  style.left = off(r.left + window.scrollX); style.top = off(r.top + window.scrollY);
+// so the two would sit up to one display pixel apart. It rounds the box around them on its own too, so that box goes first
+const align = (el, svg) => {
+  for (const box of [el, svg.parentNode]) {
+    const {style} = box; style.left = ''; style.top = '';
+    const r = (box === el ? el : svg).getBoundingClientRect(), off = (v) => (Math.round(v) - v).toFixed(6) + 'px';
+    style.left = off(r.left + window.scrollX); style.top = off(r.top + window.scrollY);
+  }
 };
 
 // layers: {marks, skin, h, hx, t, flow, strip, seg, thick, fall, grow}. t and flow run from 0 to 1 and are spread over the build-up
@@ -245,7 +247,7 @@ W.solid = (el, svgSel, {layers, tilt = 56, spin = [-34, -16], spread = 1000, ris
       const plane = {v: new Float32Array([[0, 0], [1, 0], [1, 1], [0, 1]].flatMap(([x, y]) => [x * w, y * h, 0, 0, 0, 1, x, y, 0, 0, 0, -1e6])), i: new Uint32Array([0, 1, 2, 0, 2, 3])};
       parts = [...stock.bodies.map((b, i) => ({l: layers[i], map: texture(pics[i]), body: load(b)})), {map: pics[layers.length] ? texture(pics[layers.length]) : null, body: load(plane)}];
       tag(kinds.drawn, 'sw-mark', true); tag(kinds.late, 'sw-late', true);
-      align(svg); face = screen(w, h + UP, q); face.cv.style.top = -UP + 'px'; svg.before(face.cv);
+      align(el, svg); face = screen(w, h + UP, q); face.cv.style.top = -UP + 'px'; svg.before(face.cv);
       // The finished picture for the last moments. It loads while the solids grow
       const {cv} = face;
       (stock.whole ? Promise.resolve(stock.whole) : picture({marks: d3.selectAll(kinds.drawn)}, svg, w, h, 1)).then((im) => {
