@@ -27,6 +27,9 @@ it('zeigt im Newsletter dieselben Marken wie der Web-Footer, Code Crash mit zwei
     ['Code Crash', 'https://codecrash.ai'],
     ['Circle', 'https://codecrash.ai/circle'],
   ])
+  // Alle in einer Tabellenzeile, damit nichts umbricht
+  const row = html.slice(html.lastIndexOf('/footer/email-oh-so.png'), html.lastIndexOf('/footer/email-circle.png'))
+  expect(row).not.toContain('</tr>')
   for (const [, , , file] of logos) expect(fs.existsSync(`public/footer/${file}`), file).toBe(true)
   // Verschickte Mails laden das alte Logo weiter von hier
   expect(fs.existsSync('public/footer/email-voxel.png')).toBe(true)

@@ -397,18 +397,12 @@ export function NewsletterEmail({
                   <td style={footerBrandCell}>
                     <Link href="https://www.synthszr.com"><Img src={`${baseUrl}/footer/email-synthszr.png`} alt="SYNTHSZR" height="15" style={{ height: '15px', width: 'auto' }} /></Link>
                   </td>
-                </tr>
-              </tbody>
-            </table>
-            {/* One logo, two links: two images that touch. */}
-            <table role="presentation" cellPadding={0} cellSpacing={0} align="center" style={footerBrandsTable}>
-              <tbody>
-                <tr>
-                  <td>
-                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="91" height="26" /></Link>
+                  {/* One logo, two links: two images that touch. Mid grey, so it stays visible when a mail app darkens the background. */}
+                  <td style={{ ...footerBrandCell, paddingRight: 0 }}>
+                    <Link href="https://codecrash.ai"><Img src={`${baseUrl}/footer/email-code-crash.png`} alt="Code Crash" width="63" height="18" /></Link>
                   </td>
-                  <td>
-                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="56" height="26" /></Link>
+                  <td style={{ ...footerBrandCell, paddingLeft: 0 }}>
+                    <Link href="https://codecrash.ai/circle"><Img src={`${baseUrl}/footer/email-circle.png`} alt="Circle" width="39" height="18" /></Link>
                   </td>
                 </tr>
               </tbody>
@@ -551,7 +545,7 @@ const footerBrandsTable = {
 }
 
 const footerBrandCell = {
-  padding: '0 20px',
+  padding: '0 10px',
   verticalAlign: 'middle' as const,
 }
 
