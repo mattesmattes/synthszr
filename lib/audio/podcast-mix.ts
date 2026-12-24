@@ -1,5 +1,5 @@
 import { masterDurationSeconds } from './wav'
-import { BITRATE, CHANNELS, decodeAudio, SAMPLE_RATE as rate } from './codec'
+import { BITRATE, CHANNELS, decodeMonoAudio, SAMPLE_RATE as rate } from './codec'
 import type { AudioSegment, CrossfadeOptions } from './crossfade'
 import { analyzeText } from './dsp'
 import { type AudioEnvelope, sampleEnvelope, legacyIntroToEnvelopes, legacyOutroToEnvelopes } from './envelope'
@@ -9,6 +9,19 @@ import { speechBounds } from './speech'
 const clamp = (x: number, min: number, max: number) => Math.max(min, Math.min(max, x))
 const samples = (seconds: number) => Math.round(seconds * rate)
 const length = (e: AudioEnvelope) => e.points[e.points.length - 1].sec
+const toInt16 = (src: Float32Array, start: number, end: number): Int16Array => {
+  const from = Math.max(0, start)
+  const to = Math.min(src.length, end)
+  const out = new Int16Array(Math.max(0, to - from))
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Math.max(-32768, Math.min(32767, Math.round(src[from + i] * 32767)))
+  }
+  return out
+}
+const toCompactStereo = (pcm: Float32Array[], maxSamples?: number): Int16Array[] => {
+  const limit = Math.min(pcm[0].length, maxSamples ?? pcm[0].length)
+  return pcm.slice(0, 2).map(ch => toInt16(ch, 0, limit))
+}
 
 export function gapMs(prev: AudioSegment, next: AudioSegment, o: CrossfadeOptions) {
   if (next.pauseBeforeMs) return clamp(next.pauseBeforeMs, 450, 800)
@@ -29,13 +42,13 @@ export function gapMs(prev: AudioSegment, next: AudioSegment, o: CrossfadeOption
 interface Clip {
   start: number
   end: number
-  pcm: Float32Array
+  pcm: Int16Array
   left: number
   right: number
 }
 
 interface Music {
-  pcm: Float32Array[]
+  pcm: Int16Array[]
   start: number
   end: number
   gain: (sec: number) => number
@@ -55,7 +68,8 @@ async function musicBeds(segments: AudioSegment[], o: CrossfadeOptions, starts: 
       intro_fadeout_curve: o.introFadeoutCurve,
     }).music
     const startSpeech = starts[0] / rate
-    beds.push({ pcm, start: 0, end: Math.min(pcm[0].length, samples(length(env)), end),
+    const bedEnd = Math.min(pcm[0].length, samples(length(env)), end)
+    beds.push({ pcm: toCompactStereo(pcm, bedEnd), start: 0, end: bedEnd,
       dialog: o.introDialogEnvelope,
       gain: sec => Math.min(sampleEnvelope(env, sec), .28 + .72 * clamp((startSpeech - sec) / .45, 0, 1)) })
   }
@@ -70,7 +84,7 @@ async function musicBeds(segments: AudioSegment[], o: CrossfadeOptions, starts: 
       const stop = marker >= 0 && next > i ? starts[next] : start + samples(length(env))
       const finish = Math.min(stop, end, start + pcm[0].length)
       const speed = samples(length(env)) / (finish - start)
-      beds.push({ pcm, start, end: finish, dialog: o.intermezzoDialogEnvelope, speed,
+      beds.push({ pcm: toCompactStereo(pcm, finish - start), start, end: finish, dialog: o.intermezzoDialogEnvelope, speed,
         gain: sec => Math.min(.25, sampleEnvelope(env, sec * speed)) })
     }
   }
@@ -89,7 +103,7 @@ async function musicBeds(segments: AudioSegment[], o: CrossfadeOptions, starts: 
     const lead = Math.min(end, samples(overlap), pcm[0].length)
     const start = end - lead
     const bed = Math.min(.24, sampleEnvelope(env, lead / rate))
-    beds.push({ pcm, start, end: start + pcm[0].length, dialog: o.outroDialogEnvelope, gain: sec => {
+    beds.push({ pcm: toCompactStereo(pcm), start, end: start + pcm[0].length, dialog: o.outroDialogEnvelope, gain: sec => {
       const after = sec - lead / rate
       if (after <= 0) return Math.min(.24, sampleEnvelope(env, sec))
       return bed + (1 - bed) * clamp((after - .08) / .65, 0, 1)
@@ -115,7 +129,7 @@ export async function mixPodcast(segments: AudioSegment[], o: CrossfadeOptions) 
   const clips: Clip[] = []
   let end = o.includeIntro ? samples(offset) : 0
   for (const [i, s] of segments.entries()) {
-    const [pcm] = await decodeAudio(s.buffer)
+    const pcm = await decodeMonoAudio(s.buffer)
     const { first, last } = speechBounds(pcm, rate)
     if (last <= first) throw new Error('Silent segment ' + (i + 1))
     const duration = last - first
@@ -125,7 +139,7 @@ export async function mixPodcast(segments: AudioSegment[], o: CrossfadeOptions) 
     end = start + duration
     o.onTiming?.(i, start / rate, duration / rate)
     const pad = Math.min(first, samples(.075), start)
-    const data = pcm.subarray(first - pad, last + samples(.1))
+    const data = toInt16(pcm, first - pad, last + samples(.1))
     const angle = clamp(s.speaker === 'HOST' ? o.stereoHost ?? .35 : o.stereoGuest ?? .65, 0, 1) * Math.PI / 2
     clips.push({ pcm: data, start: start - pad, end: start - pad + data.length, left: Math.cos(angle), right: Math.sin(angle) })
   }
@@ -147,7 +161,7 @@ export async function mixPodcast(segments: AudioSegment[], o: CrossfadeOptions) 
       if (c.end <= pos || c.start >= pos + n) continue
       for (let i = Math.max(0, c.start - pos); i < Math.min(n, c.end - pos); i++) {
         const j = pos + i - c.start
-        const v = 2 * c.pcm[j] * Math.min(1, j / 90, (c.pcm.length - j) / 90)
+        const v = 2 * (c.pcm[j] / 32768) * Math.min(1, j / 90, (c.pcm.length - j) / 90)
         left[i] += v * c.left
         right[i] += v * c.right
       }
@@ -159,8 +173,8 @@ export async function mixPodcast(segments: AudioSegment[], o: CrossfadeOptions) 
         const sec = j / rate
         const gain = b.gain(sec) * .96
         const speech = b.dialog ? clamp(sampleEnvelope(b.dialog, sec * (b.speed ?? 1)), .90, 1) : 1
-        left[i] = left[i] * speech + b.pcm[0][j] * gain
-        right[i] = right[i] * speech + (b.pcm[1] ?? b.pcm[0])[j] * gain
+        left[i] = left[i] * speech + (b.pcm[0][j] / 32768) * gain
+        right[i] = right[i] * speech + ((b.pcm[1] ?? b.pcm[0])[j] / 32768) * gain
       }
     }
     for (let i = 0; i < n; i++) {

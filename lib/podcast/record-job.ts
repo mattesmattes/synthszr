@@ -10,6 +10,7 @@ import { getTTSSettings } from '@/lib/tts/openai-tts'
 import { isSpeakable, prepareLineForTTS, spokenText, type TTSProviderId } from '@/lib/tts/line-delivery'
 import { defaultModelFor } from '@/lib/tts/render-line'
 import { renderVerifiedTake } from '@/lib/tts/verified-take'
+import { releaseRecognizer } from '@/lib/tts/local-transcript'
 import { fallbackRealtimeVoice, isOpenAIRealtimeModel } from '@/lib/tts/podcast-voices'
 import { MIN_AUDIO_BYTES } from '@/lib/tts/retry'
 import { getPersonalityState, advanceState } from '@/lib/podcast/personality'
@@ -69,6 +70,7 @@ async function finalizeMixAndComplete(params: {
   awaitMemory?: boolean
 }) {
   const { supabase, job, studio, lines, segmentBuffers, segmentUrls, safeTitle, timestamp, awaitMemory } = params
+  await releaseRecognizer()
   const segments: AudioSegment[] = []
   const segmentMetadata: SegmentMetadata[] = []
 
@@ -128,6 +130,7 @@ async function finalizeMixAndComplete(params: {
     })
     cumulativeTime += segmentDuration
   }
+  segmentBuffers.length = 0
 
   // Read mixing settings from DB and apply to crossfade
   const ttsSettings = await getTTSSettings()
@@ -339,6 +342,7 @@ export async function mixPodcastJob(jobId: string, source: 'studio' | 'manual', 
   if (!claimed) return NextResponse.json({ message: 'Job already claimed' })
 
   try {
+    await releaseRecognizer()
     const lines = parseScriptText(job.script)
     if (lines.length === 0) throw new Error('Script has no valid dialogue lines')
 

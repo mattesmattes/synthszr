@@ -22,7 +22,7 @@ vi.mock('@/lib/auth/session', () => ({ getSession: mock.session, requireAdmin: a
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: mock.client }))
 vi.mock('@/lib/tts/openai-tts', () => ({ getTTSSettings: async () => ({ mixing_settings: { intro_enabled: false, outro_enabled: false } }) }))
 vi.mock('@/lib/tts/render-line', () => ({ renderLine: mock.render, defaultModelFor: vi.fn() }))
-vi.mock('@/lib/tts/local-transcript', () => ({ transcribeLocal: mock.recognize }))
+vi.mock('@/lib/tts/local-transcript', () => ({ transcribeLocal: mock.recognize, releaseRecognizer: async () => {} }))
 vi.mock('@vercel/blob', () => ({ put: mock.put }))
 vi.mock('@/lib/podcast/personality', () => ({ getPersonalityState: async () => ({ episode_count: 356 }), advanceState: mock.advance }))
 vi.mock('@/lib/ai/model-config', () => ({ getModelForUseCase: async () => 'test' }))

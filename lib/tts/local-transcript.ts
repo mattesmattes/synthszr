@@ -18,6 +18,19 @@ async function loadRecognizer() {
 let model: ReturnType<typeof loadRecognizer> | undefined
 let queue = Promise.resolve()
 
+/** Releases the cached ONNX Whisper session so mixing has full worker RAM. */
+export async function releaseRecognizer(): Promise<void> {
+  const current = model
+  model = undefined
+  if (!current) return
+  try {
+    const asr = await current
+    await (asr as { dispose?: () => Promise<void> }).dispose?.()
+  } catch {
+    // Ignore disposal errors; dropping the reference still allows GC.
+  }
+}
+
 /** Serialize CPU inference within a worker. TTS network requests still run in parallel. */
 export function transcribeLocal(pcm: Float32Array, rate: number, lang: string, vocabulary?: string): Promise<string> {
   const task = queue.then(async () => {

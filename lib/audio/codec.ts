@@ -126,6 +126,38 @@ export async function decodeAudio(buffer: Buffer): Promise<Float32Array[]> {
 }
 
 /**
+ * Decode WAV or MP3 directly into a single mono Float32Array at SAMPLE_RATE,
+ * avoiding a duplicate second channel allocation for mono speech segments.
+ */
+export async function decodeMonoAudio(buffer: Buffer): Promise<Float32Array> {
+  const isWAV = buffer.length > 4 &&
+    buffer[0] === 0x52 && buffer[1] === 0x49 &&
+    buffer[2] === 0x46 && buffer[3] === 0x46
+
+  if (isWAV) {
+    console.log(`[Crossfade] Detected WAV format`)
+    const { channels, sampleRate } = decodeWAV(buffer)
+    let mono: Float32Array
+    if (channels.length === 1) {
+      mono = channels[0]
+    } else {
+      mono = new Float32Array(channels[0].length)
+      for (let i = 0; i < mono.length; i++) {
+        mono[i] = (channels[0][i] + channels[1][i]) * 0.5
+      }
+    }
+    if (sampleRate !== SAMPLE_RATE) {
+      console.log(`[Crossfade] Resampling WAV from ${sampleRate} Hz to ${SAMPLE_RATE} Hz`)
+      mono = resampleChannel(mono, sampleRate, SAMPLE_RATE)
+    }
+    return mono
+  }
+
+  const decoded = await decodeMP3(buffer)
+  return decoded[0]
+}
+
+/**
  * Decode MP3 buffer to PCM samples
  * Returns channels resampled to SAMPLE_RATE if needed
  */
