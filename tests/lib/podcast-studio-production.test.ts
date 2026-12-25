@@ -323,6 +323,46 @@ describe('Studio background production', () => {
     expect(tables.post_podcasts).toHaveLength(4)
   })
 
+  it('mixes a studio job stuck in audio_pending when all segment_urls are already present (no 409 wedge)', async () => {
+    const { tables } = database()
+    const signal = Int16Array.from({ length: 24000 }, (_, i) => Math.round(5000 * Math.sin(i * .08)))
+    const wav = pcm16ToWav(Buffer.from(signal.buffer))
+    vi.stubGlobal('fetch', async () => new Response(new Uint8Array(wav), { status: 200 }))
+    mock.put.mockImplementation(async (name: string) => ({ url: `https://test.invalid/${name}` }))
+
+    const job: Row = {
+      id: 'studio-audio-complete',
+      script: 'HOST: One.\nGUEST: Two.',
+      host_voice_id: 'shimmer',
+      guest_voice_id: 'ash',
+      provider: 'openai',
+      model: 'gpt-realtime-2.1-mini',
+      status: 'pending',
+      progress: 80,
+      current_line: 2,
+      total_lines: 2,
+      segment_urls: ['https://test.invalid/0.wav', 'https://test.invalid/1.wav'],
+      segment_metadata: [
+        { index: 0, speaker: 'HOST', text: 'One.', spokenText: 'One.', url: 'https://test.invalid/0.wav' },
+        { index: 1, speaker: 'GUEST', text: 'Two.', spokenText: 'Two.', url: 'https://test.invalid/1.wav' },
+      ],
+      source_locale: 'en',
+      created_by: 'podcast-studio-v1',
+      job_kind: 'script_audio',
+      studio_phase: 'audio_pending',
+      post_id: id,
+    }
+    tables.podcast_jobs.push(job)
+
+    const res = await recordPodcastJob('studio-audio-complete', 'studio', { awaitMemory: true })
+    const payload = await res.json()
+    expect(res.status).toBe(200)
+    expect(payload.success).toBe(true)
+    expect(mock.render).not.toHaveBeenCalled()
+    expect(job.status).toBe('completed')
+    expect(job.studio_phase).toBe('done')
+  })
+
   it('marks a stale manual processing job (>850s) as failed on status poll', async () => {
     const { tables } = database()
     const id = await studioJob(idOrUndefined())

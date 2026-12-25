@@ -37,10 +37,10 @@ describe('scriptRequestBudget', () => {
   it('schaltet Denken ab, wo das Modell es erlaubt, und laesst max_tokens unveraendert', () => {
     expect(scriptRequestBudget('claude-opus-5', 12000)).toEqual({ max_tokens: 12000, thinking: { type: 'disabled' } })
   })
-  it('gibt Modellen ohne abschaltbares Denken reichlich Spielraum (Befund 2026-11-15: 20.000 reichten nicht)', () => {
-    expect(scriptRequestBudget('claude-opus-5-5', 12000)).toEqual({ max_tokens: 64000 })
+  it('gibt Modellen ohne abschaltbares Denken reichlich Spielraum und effort low (Befund 2026-11-15 / 2026-12-25)', () => {
+    expect(scriptRequestBudget('claude-opus-5-5', 12000)).toEqual({ max_tokens: 64000, output_config: { effort: 'low' } })
     // Ein größeres Ziel wächst darüber hinaus mit.
-    expect(scriptRequestBudget('claude-opus-5-5', 60000)).toEqual({ max_tokens: 68000 })
+    expect(scriptRequestBudget('claude-opus-5-5', 60000)).toEqual({ max_tokens: 68000, output_config: { effort: 'low' } })
   })
 })
 

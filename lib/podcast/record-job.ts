@@ -322,7 +322,18 @@ export async function mixPodcastJob(jobId: string, source: 'studio' | 'manual', 
   if (job.created_by === 'podcast-on-publish') {
     return NextResponse.json({ error: 'Automatischer Produktionsstart deaktiviert' }, { status: 410 })
   }
-  if (studio !== (job.created_by === STUDIO_OWNER) || (studio && (job.job_kind !== 'script_audio' || job.studio_phase !== 'mix_pending'))) {
+  const studioReadyForMix = (() => {
+    if (!studio) return true
+    if (job.job_kind !== 'script_audio') return false
+    if (job.studio_phase === 'mix_pending') return true
+    if (job.studio_phase === 'audio_pending') {
+      const lines = parseScriptText(job.script)
+      const existingUrls = Array.isArray(job.segment_urls) ? (job.segment_urls as unknown[]).filter(isHttpUrl) : []
+      return lines.length > 0 && existingUrls.length >= lines.length
+    }
+    return false
+  })()
+  if (studio !== (job.created_by === STUDIO_OWNER) || !studioReadyForMix) {
     return NextResponse.json({ error: 'Auftrag ist nicht zum Mischen bereit' }, { status: 409 })
   }
 
@@ -336,7 +347,7 @@ export async function mixPodcastJob(jobId: string, source: 'studio' | 'manual', 
       attempts: (job.attempts ?? 0) + 1,
     })
     .eq('id', job.id).eq('status', 'pending')
-  if (studio) claim.eq('created_by', STUDIO_OWNER).eq('studio_phase', 'mix_pending')
+  if (studio) claim.eq('created_by', STUDIO_OWNER).eq('studio_phase', job.studio_phase)
   const { data: claimed, error: claimError } = await claim.select('id').maybeSingle()
   if (claimError) return NextResponse.json({ error: claimError.message }, { status: 500 })
   if (!claimed) return NextResponse.json({ message: 'Job already claimed' })

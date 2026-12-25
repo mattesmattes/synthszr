@@ -51,15 +51,24 @@ const THINKING_HEADROOM_TOKENS = 8000
  */
 const STREAMED_MAX_TOKENS = 64_000
 
+export type ScriptRequestBudget = {
+  max_tokens: number
+  thinking?: { type: 'disabled' }
+  output_config?: { effort: 'low' }
+}
+
 /**
  * Aufruf-Parameter je Modell: Denken aus, wo es geht (die Skript-Aufgabe ist
- * Schreiben, kein Reasoning); sonst reichlich Spielraum, damit nach dem
- * Denken der ganze Text herauskommt.
+ * Schreiben, kein Reasoning); sonst reichlich Spielraum plus effort 'low',
+ * damit Opus 5.5 weder das Budget verbraucht noch minutenlang nachdenkt.
  */
-export function scriptRequestBudget(model: string, maxTokens: number): { max_tokens: number; thinking?: { type: 'disabled' } } {
+export function scriptRequestBudget(model: string, maxTokens: number): ScriptRequestBudget {
   const caps = getModelCapabilities(model)
   if (caps.supportsDisabledThinking) return { max_tokens: maxTokens, thinking: { type: 'disabled' } }
-  return { max_tokens: Math.max(maxTokens + THINKING_HEADROOM_TOKENS, STREAMED_MAX_TOKENS) }
+  return {
+    max_tokens: Math.max(maxTokens + THINKING_HEADROOM_TOKENS, STREAMED_MAX_TOKENS),
+    ...(caps.supportsEffort ? { output_config: { effort: 'low' as const } } : {}),
+  }
 }
 
 /** Rückfallmodell mit abschaltbarem Denken; null, wenn das Hauptmodell das schon kann. */

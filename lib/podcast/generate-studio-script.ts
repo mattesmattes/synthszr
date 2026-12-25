@@ -426,14 +426,28 @@ export async function generateStudioScript(body: GenerateScriptRequest, onPhase?
     await onPhase?.('bridge')
     const assembled = await ensureIntermezzoMarker(texturedScript, ttsLang)
     await onPhase?.('reviewing')
+    const callFinalRead = (targetModel: string) => (content: string) => {
+      const params: Parameters<typeof anthropic.messages.stream>[0] & { output_config?: { effort: 'low' } } = {
+        model: targetModel,
+        ...scriptRequestBudget(targetModel, maxTokens),
+        messages: [{ role: 'user', content }],
+      }
+      return anthropic.messages.stream(params as Parameters<typeof anthropic.messages.stream>[0]).finalMessage()
+    }
     const { script: scriptWithMarker, ...editorial } = await finalRead(assembled, {
       minutes: durationMinutes, lang: ttsLang, due, mix: settings.mixing_settings, smalltalkTopic: safeSmalltalk,
     }, async content => {
-      const result = await anthropic.messages.stream({
-        model: usedModel, ...scriptRequestBudget(usedModel, maxTokens),
-        messages: [{ role: 'user', content }],
-      }).finalMessage()
-      if (result.stop_reason !== 'end_turn') throw new Error('Gesamtlektüre abgebrochen')
+      let result = await callFinalRead(usedModel)(content)
+      if (shouldRetryWithFallback(result)) {
+        const fallback = fallbackModelFor(usedModel)
+        if (fallback) {
+          console.warn(`[Podcast Script] Gesamtlektüre ${usedModel}: stop_reason ${result.stop_reason} — zweiter Versuch mit ${fallback}`)
+          result = await callFinalRead(fallback)(content)
+        }
+      }
+      if (result.stop_reason !== 'end_turn') {
+        throw new Error(`Gesamtlektüre abgebrochen (stop_reason: ${result.stop_reason ?? 'unbekannt'})`)
+      }
       return extractScriptText(result)
     })
 

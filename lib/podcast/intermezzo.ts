@@ -28,6 +28,8 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { withUsageLogging } from '@/lib/ai/usage-log'
+import { getModelCapabilities } from '@/lib/claude/model-capabilities'
+import { extractScriptText, fallbackModelFor, shouldRetryWithFallback } from './script-diagnostics'
 
 /** TTS language of the podcast (LOCALE_TO_TTS_LANG collapses to 'de' | 'en'). */
 export type IntermezzoLanguage = 'de' | 'en'
@@ -42,14 +44,16 @@ export async function ensureIntermezzoMarker(
 ): Promise<string> {
   if (!script.trim()) return script
 
-  // Preserve a correctly placed bridge. Removing just its marker would
-  // leave the original dialogue in place and generate a second scene.
+  // Preserve a correctly placed bridge with 3–7 spoken turns. Removing just its
+  // marker would leave the original dialogue in place and generate a second scene.
   const bridges = [...script.matchAll(/^\s*\[INTERMEZZO\]\s*$/gim)]
   if (bridges.length === 1) {
     const following = script.slice(bridges[0].index! + bridges[0][0].length)
     const next = following.match(/^\s*\[ARTICLE\s+(\d+)\]\s*$/im)
-    if (next && (next[1] === '5' || !/\[ARTICLE\s+5\]/i.test(script)) &&
-      /^(?:HOST|GUEST)\b/im.test(following.slice(0, next.index))) return script
+    if (next && (next[1] === '5' || !/\[ARTICLE\s+5\]/i.test(script))) {
+      const bridgeTurns = following.slice(0, next.index).split('\n').filter((l) => /^(?:HOST|GUEST)\s*(?:\(overlapping\))?\s*:/i.test(l.trim())).length
+      if (bridgeTurns >= 3 && bridgeTurns <= 7) return script
+    }
   }
 
   // Strip any [INTERMEZZO] line the model placed on its own — its
@@ -144,17 +148,33 @@ async function generateReflectionBlock(
     // (v.a. den Sprach-Pin) — Haiku produzierte flacheren, driftenden Dialog.
     const model = await getModelForUseCase('podcast_intermezzo')
     const prompt = buildReflectionPrompt(trailingLines, leadingLines, language)
-    const response = await anthropic.messages.create({
-      model,
-      max_tokens: 1200,
-      messages: [{ role: 'user', content: prompt }],
-    })
+    const callModel = (targetModel: string) => {
+      const caps = getModelCapabilities(targetModel)
+      const params: Anthropic.MessageCreateParamsNonStreaming & { output_config?: { effort: 'low' } } = caps.supportsDisabledThinking
+        ? {
+            model: targetModel,
+            max_tokens: 1200,
+            thinking: { type: 'disabled' },
+            messages: [{ role: 'user', content: prompt }],
+          }
+        : {
+            model: targetModel,
+            max_tokens: 8000,
+            ...(caps.supportsEffort ? { output_config: { effort: 'low' as const } } : {}),
+            messages: [{ role: 'user', content: prompt }],
+          }
+      return anthropic.messages.create(params as Anthropic.MessageCreateParamsNonStreaming)
+    }
+    let response = await callModel(model)
+    if (shouldRetryWithFallback(response)) {
+      const fallback = fallbackModelFor(model)
+      if (fallback) {
+        console.warn(`[Intermezzo] ${model} stop_reason=${response.stop_reason} — retry with ${fallback}`)
+        response = await callModel(fallback)
+      }
+    }
 
-    const raw = response.content
-      .filter((b): b is Anthropic.TextBlock => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim()
+    const raw = extractScriptText(response).trim()
 
     if (!raw) return null
 

@@ -279,6 +279,93 @@ describe('full editorial and memory passes', () => {
     expect(productionReady(reviewed)).toBe(false)
     expect(reviewed.script).toBe(original)
   })
+
+  it('normalizes leading [ARTICLE 1] and markdown-wrapped markers in finalRead', async () => {
+    const body = [
+      'HOST: ' + 'alpha '.repeat(20).trim() + '.',
+      '[ARTICLE 2]',
+      'GUEST: ' + 'beta '.repeat(20).trim() + '.',
+      '[INTERMEZZO]',
+      'HOST: ' + 'think one two three four five six seven eight nine '.repeat(2).trim() + '.',
+      'GUEST: ' + 'reply one two three four five six seven eight nine '.repeat(2).trim() + '.',
+      'HOST: ' + 'third one two three four five six seven eight nine '.repeat(2).trim() + '.',
+      'GUEST: ' + 'fourth one two three four five six seven eight nine '.repeat(2).trim() + '.',
+      '[ARTICLE 5]',
+      'HOST: Closing now. See you tomorrow.',
+    ].join('\n')
+    const revised = body
+      .replace(/^HOST:/, '[ARTICLE 1]\nHOST:')
+      .replace('[ARTICLE 2]', '**[ ARTICLE  2 ]**')
+      .replace('[INTERMEZZO]', '`[INTERMEZZO]`')
+      .replace('[ARTICLE 5]', '**[ARTICLE 5]**')
+    const minutes = auditScript(body, 15).seconds / 60
+    const reviewed = await finalRead(body, { minutes, lang: 'en', due: [] }, vi.fn().mockResolvedValue(revised))
+    expect(reviewed.edited).toBe(true)
+    expect(productionReady(reviewed)).toBe(true)
+    expect(reviewed.script).not.toContain('**[')
+    expect(reviewed.script).not.toContain('`[INTERMEZZO]`')
+  })
+
+  it('allows repairing missing [INTERMEZZO] without marker deadlock and passes reject feedback on retry', async () => {
+    const original = [
+      'HOST: ' + 'intro '.repeat(15).trim() + '.',
+      '[ARTICLE 2]',
+      'GUEST: ' + 'story '.repeat(15).trim() + '.',
+      '[ARTICLE 5]',
+      'HOST: See you tomorrow.',
+    ].join('\n')
+    const repaired = [
+      'HOST: ' + 'intro '.repeat(15).trim() + '.',
+      '[ARTICLE 2]',
+      'GUEST: ' + 'story '.repeat(15).trim() + '.',
+      '[INTERMEZZO]',
+      'HOST: ' + 'bridge one two three four five six seven eight '.repeat(2).trim() + '.',
+      'GUEST: ' + 'reply one two three four five six seven eight '.repeat(2).trim() + '.',
+      'HOST: ' + 'turn three four five six seven eight nine '.repeat(2).trim() + '.',
+      'GUEST: ' + 'turn four five six seven eight nine '.repeat(2).trim() + '.',
+      '[ARTICLE 5]',
+      'HOST: See you tomorrow.',
+    ].join('\n')
+    const revise = vi.fn()
+      .mockResolvedValueOnce('HOST: Only one line with no markers.')
+      .mockResolvedValueOnce(repaired)
+    const minutes = auditScript(repaired, 15).seconds / 60
+    const reviewed = await finalRead(original, { minutes, lang: 'en', due: [] }, revise)
+    expect(revise).toHaveBeenCalledTimes(2)
+    expect(revise.mock.calls[1][0]).toContain('PREVIOUS REVISION WAS REJECTED FOR:')
+    expect(revise.mock.calls[1][0]).toContain('REQUIRED ARTICLE MARKERS')
+    expect(reviewed.edited).toBe(true)
+    expect(productionReady(reviewed)).toBe(true)
+  })
+
+  it('uses two-stage gates for solos (40s soft, 60s hard) and bridge (25–35s soft vs hard), with solo anchors and real throw errors', async () => {
+    const solo45 = 'HOST: ' + 'word '.repeat(110).trim() + '.\nGUEST: See you tomorrow.'
+    const solo65 = 'HOST: ' + 'word '.repeat(170).trim() + '.\nGUEST: See you tomorrow.'
+    expect(auditScript(solo45, 2).issues).toEqual(expect.arrayContaining([expect.stringMatching(/^Solo über 40 Sekunden\b/)]))
+    expect(productionReady({ edited: true, issues: ['Solo über 40 Sekunden bis Zeile 1 (44 s)'] })).toBe(true)
+    expect(auditScript(solo65, 2).issues).toEqual(expect.arrayContaining([expect.stringMatching(/^Langes Solo über 60 Sekunden\b/)]))
+    expect(productionReady({ edited: true, issues: ['Langes Solo über 60 Sekunden bis Zeile 1 (68 s)'] })).toBe(false)
+
+    // Soft bridge drift (3 turns, ~20s) vs hard bridge failure (1 turn)
+    const softBridge = [
+      'HOST: Open.',
+      '[INTERMEZZO]',
+      'HOST: ' + 'reflect '.repeat(16).trim() + '.',
+      'GUEST: ' + 'answer '.repeat(16).trim() + '.',
+      'HOST: ' + 'move '.repeat(16).trim() + '.',
+      '[ARTICLE 5]',
+      'GUEST: See you tomorrow.',
+    ].join('\n')
+    expect(auditScript(softBridge, 2).issues).toEqual(expect.arrayContaining([expect.stringMatching(/^Zwischenspiel leicht anpassen\b/)]))
+    expect(productionReady({ edited: true, issues: ['Zwischenspiel leicht anpassen (3 Wechsel, 19 s; Ziel 4–6 Wechsel, 25–35 s)'] })).toBe(true)
+
+    const reviseFail = vi.fn().mockRejectedValue(new Error('rate_limit_boom'))
+    const failed = await finalRead(solo45, { minutes: 2, lang: 'en', due: [] }, reviseFail)
+    expect(reviseFail.mock.calls[0][0]).toContain('LONG SOLOS TO SPLIT')
+    expect(reviseFail.mock.calls[0][0]).toContain('"word word word word word word word word"')
+    expect(failed.issues.join(' ')).toContain('Gesamtlektüre abgebrochen (rate_limit_boom)')
+    expect(failed.issues.join(' ')).not.toContain('Artikelreihenfolge')
+  })
 })
 
 describe('onnxruntime-node Vercel tracing config', () => {
