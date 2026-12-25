@@ -92,9 +92,11 @@ export async function POST(request: NextRequest) {
     const originError = requireValidOrigin(request)
     if (originError) return originError
 
-    // Rate limit check - 10 requests per hour per IP to prevent spam
+    // Rate limit check - 10 requests per hour per IP to prevent spam (fail-closed on Redis errors)
     const clientIP = getClientIP(request)
-    const rateLimitResult = await checkRateLimit(`newsletter:${clientIP}`, newsletterLimiter ?? undefined)
+    const rateLimitResult = await checkRateLimit(`newsletter:${clientIP}`, newsletterLimiter ?? undefined, {
+      failClosedOnError: true,
+    })
 
     if (!rateLimitResult.success) {
       return rateLimitResponse(rateLimitResult)
@@ -179,29 +181,54 @@ export async function POST(request: NextRequest) {
     // Returns the same 202 accepted response to avoid turning this into an oracle.
     const normalizedEmail = email.trim().toLowerCase()
     const emailHash = createHash('sha256').update(normalizedEmail).digest('hex').slice(0, 24)
-    const emailRl = await checkRateLimit(`newsletter-email:${emailHash}`, newsletterLimiter ?? undefined)
+    const emailRl = await checkRateLimit(`newsletter-email:${emailHash}`, newsletterLimiter ?? undefined, {
+      failClosedOnError: true,
+    })
     if (!emailRl.success) {
       return accepted()
     }
 
     const supabase = createAdminClient()
 
+    // Validate requested language against active rows in public.languages before
+    // querying existing subscribers so it cannot act as a membership oracle.
+    let resolvedLang = langStr
+    if (resolvedLang !== 'de') {
+      const { data: langRow } = await supabase
+        .from('languages')
+        .select('code, is_active')
+        .eq('code', resolvedLang)
+        .maybeSingle()
+      const row = langRow as { code?: string; is_active?: boolean } | null
+      if (!row || row.is_active === false) {
+        return NextResponse.json(
+          { error: 'Invalid language' },
+          { status: 400 }
+        )
+      }
+    }
+
     // Check if email already exists
     const { data: existing, error: existingError } = await supabase
       .from('subscribers')
-      .select('id, status')
+      .select('id, status, preferences')
       .eq('email', normalizedEmail)
       .single()
 
     logIfUnexpected('newsletter/subscribe', existingError)
 
     if (existing) {
-      // Already subscribed: do nothing at all, and say exactly what we say to
-      // everyone else. No mail either - resending a confirmation to a
-      // confirmed address would let a third party spam that inbox.
-      if (existing.status === 'active') {
+      // Already subscribed or permanently bounced: do nothing and answer with
+      // the exact same 202 accepted response to prevent membership enumeration.
+      if (existing.status === 'active' || existing.status === 'bounced') {
         return accepted()
       }
+
+      const existingPrefs =
+        existing.preferences && typeof existing.preferences === 'object' && !Array.isArray(existing.preferences)
+          ? (existing.preferences as Record<string, unknown>)
+          : {}
+      const mergedPrefs = { ...existingPrefs, language: resolvedLang }
 
       // Reactivate if unsubscribed
       if (existing.status === 'unsubscribed') {
@@ -212,30 +239,34 @@ export async function POST(request: NextRequest) {
             confirmation_sent_at: new Date().toISOString(),
             unsubscribed_at: null,
             updated_at: new Date().toISOString(),
-            preferences: { language: langStr },
+            preferences: mergedPrefs,
           })
           .eq('id', existing.id)
 
         if (reactivateError) {
           console.error('Subscribe reactivate error:', reactivateError)
         } else {
-          await issueConfirmation(supabase, existing.id, email, langStr)
+          await issueConfirmation(supabase, existing.id, email, resolvedLang)
         }
         return accepted()
       }
 
       // Resend confirmation if pending
       if (existing.status === 'pending') {
-        await supabase
+        const { error: pendingError } = await supabase
           .from('subscribers')
           .update({
             confirmation_sent_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
-            preferences: { language: langStr },
+            preferences: mergedPrefs,
           })
           .eq('id', existing.id)
 
-        await issueConfirmation(supabase, existing.id, email, langStr)
+        if (pendingError) {
+          console.error('Subscribe pending update error:', pendingError)
+        } else {
+          await issueConfirmation(supabase, existing.id, email, resolvedLang)
+        }
         return accepted()
       }
     }
@@ -248,7 +279,7 @@ export async function POST(request: NextRequest) {
         name: cleanName,
         status: 'pending',
         confirmation_sent_at: new Date().toISOString(),
-        preferences: { language: langStr },
+        preferences: { language: resolvedLang },
         referral_code: generateReferralCode(),
       })
       .select('id')
@@ -267,7 +298,7 @@ export async function POST(request: NextRequest) {
       await trackReferral(refCode, email, newSubscriber.id)
     }
 
-    await issueConfirmation(supabase, newSubscriber.id, email, langStr)
+    await issueConfirmation(supabase, newSubscriber.id, email, resolvedLang)
 
     // The new subscriber's id stays server-side.
     return accepted()

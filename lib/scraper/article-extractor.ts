@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom'
 import { Readability } from '@mozilla/readability'
 import { isTrackingRedirectUrl } from '@/lib/utils/url-sanitizer'
-import { assertPublicUrl, safeFetch } from '@/lib/security/ssrf'
+import { assertPublicUrl, safeFetch, SsrfBlockedError } from '@/lib/security/ssrf'
 import { readResponseBuffer } from '@/lib/security/bounded-body'
 
 /**
@@ -205,11 +205,15 @@ export async function extractArticleContent(url: string, attempt = 1): Promise<E
         })
         clearTimeout(headTimeout)
         if (headResponse.url && headResponse.url !== url) {
+          await assertPublicUrl(headResponse.url)
           urlToFetch = headResponse.url
           console.log(`[ArticleExtractor] Resolved tracking redirect via HEAD: ${url.slice(0, 50)}... → ${urlToFetch.slice(0, 50)}...`)
         }
-      } catch {
-        // HEAD failed (or was blocked by the SSRF guard), continue with original URL
+      } catch (headErr) {
+        if (headErr instanceof SsrfBlockedError) {
+          throw headErr
+        }
+        // HEAD failed for non-SSRF reason, continue with original URL
       }
     }
 
@@ -311,6 +315,9 @@ export async function extractArticleContent(url: string, attempt = 1): Promise<E
       finalUrl,
     }
   } catch (error) {
+    if (error instanceof SsrfBlockedError) {
+      throw error
+    }
     if (error instanceof Error && error.name === 'AbortError') {
       // Retry once on timeout
       if (attempt === 1) {
@@ -546,6 +553,9 @@ export async function extractViaMarkdownNew(url: string): Promise<{ title: strin
     console.log(`[ArticleExtractor] markdown.new success: ${markdown.length} chars, title: "${(title || 'none').slice(0, 50)}"`)
     return { title, content: markdown }
   } catch (error) {
+    if (error instanceof SsrfBlockedError) {
+      throw error
+    }
     if (error instanceof Error && error.name === 'AbortError') {
       console.log(`[ArticleExtractor] markdown.new timeout for: ${url.slice(0, 60)}`)
     } else {

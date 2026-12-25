@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchPremarketSyntheses } from '@/lib/premarket/client'
+import { resolveAllowedPremarketQuery } from '@/lib/premarket/allowlist'
 import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
+
+const globalPremarketLimiter = rateLimiters.premarketGlobal()
 
 /**
  * GET /api/premarket/view
@@ -14,13 +17,22 @@ import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/
  * - isin: Exact ISIN filter
  */
 export async function GET(request: NextRequest) {
-  // Rate limit check - 30 requests per minute per IP
+  // Rate limit check - 30 requests per minute per IP + global budget (fail-closed)
   const clientIP = getClientIP(request)
   const rateLimiter = rateLimiters.standard()
-  const rateLimitResult = await checkRateLimit(`premarket-view:${clientIP}`, rateLimiter ?? undefined)
+  const rateLimitResult = await checkRateLimit(`premarket-view:${clientIP}`, rateLimiter ?? undefined, {
+    failClosedOnError: true,
+  })
 
   if (!rateLimitResult.success) {
     return rateLimitResponse(rateLimitResult)
+  }
+
+  const globalRl = await checkRateLimit('premarket:global', globalPremarketLimiter ?? undefined, {
+    failClosedOnError: true,
+  })
+  if (!globalRl.success) {
+    return rateLimitResponse(globalRl)
   }
 
   const { searchParams } = new URL(request.url)
@@ -36,16 +48,28 @@ export async function GET(request: NextRequest) {
     )
   }
 
+  const allowedQuery = resolveAllowedPremarketQuery({ search, isin })
+  if (!allowedQuery) {
+    return NextResponse.json(
+      { ok: false, error: 'Kein Premarket-Instrument gefunden' },
+      { status: 404 }
+    )
+  }
+
   try {
     const result = await fetchPremarketSyntheses({
-      search,
-      isin,
+      search: allowedQuery.search,
+      isin: allowedQuery.isin,
       limit: 1,
       withSynthesis: true,
     })
 
     if (!result.ok) {
-      return NextResponse.json(result, { status: 500 })
+      console.error('[api/premarket/view] Upstream error:', result.error)
+      return NextResponse.json(
+        { ok: false, error: 'Premarket-Daten konnten nicht geladen werden.' },
+        { status: 502 }
+      )
     }
 
     if (!result.data || result.data.length === 0) {
@@ -65,7 +89,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: error instanceof Error ? error.message : 'Unbekannter Fehler',
+        error: 'Premarket-Daten konnten nicht geladen werden.',
       },
       { status: 500 }
     )

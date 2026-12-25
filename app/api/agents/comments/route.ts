@@ -41,7 +41,9 @@ export async function POST(request: NextRequest) {
 
   const now = new Date()
   const limiter = isNewAgent(account, now) ? rateLimiters.agentNew() : rateLimiters.agentEstablished()
-  const rl = await checkRateLimit(`agents-comment:${account.id}`, limiter ?? undefined)
+  const rl = await checkRateLimit(`agents-comment:${account.id}`, limiter ?? undefined, {
+    failClosedOnError: true,
+  })
   if (!rl.success) {
     logAgentApiEvent({ endpoint: 'comments', statusCode: 429, errorCode: 'rate_limit', agentHandle: account.handle, userAgent: ua })
     return rateLimitResponse(rl)

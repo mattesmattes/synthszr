@@ -1,14 +1,40 @@
+import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resampleChannel } from '@/lib/audio/codec'
+
+/**
+ * Resolves a private, non-symlink ASR cache directory scoped to the current UID
+ * when `PODCAST_ASR_CACHE` is unset.
+ */
+export function resolveSafeAsrCacheDir(): string {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null
+  const dir = process.env.PODCAST_ASR_CACHE || join(tmpdir(), `synthszr-asr-${uid ?? 'user'}`)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const stat = lstatSync(dir)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) {
+    throw new Error(`Unsafe ASR cache directory (symlink or non-directory): ${dir}`)
+  }
+  if (uid !== null && stat.uid !== uid) {
+    throw new Error(`Unsafe ASR cache directory owner mismatch: ${dir}`)
+  }
+  try {
+    chmodSync(dir, 0o700)
+  } catch {
+    // Non-fatal on filesystems without POSIX chmod semantics
+  }
+  return dir
+}
 
 async function loadRecognizer() {
   // Only model files are fetched on a cold start. No audio, text or prompt
   // is sent to a transcription service. Offline workers use a prewarmed cache.
   const { pipeline } = await import('@huggingface/transformers')
+  const revision = process.env.PODCAST_ASR_MODEL_REVISION?.trim() || undefined
   return pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
-    cache_dir: process.env.PODCAST_ASR_CACHE || join(tmpdir(), 'synthszr-asr'),
+    cache_dir: resolveSafeAsrCacheDir(),
     local_files_only: process.env.PODCAST_ASR_OFFLINE === '1',
+    ...(revision ? { revision } : {}),
     dtype: 'q8',
     device: 'cpu',
     session_options: { intraOpNumThreads: 2, interOpNumThreads: 1 },

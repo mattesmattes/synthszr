@@ -15,6 +15,50 @@ export interface EmailMessage {
   listUnsubscribePost: string | null  // Header "List-Unsubscribe-Post" (RFC 8058 One-Click)
 }
 
+export function hasDuplicateFromHeaders(
+  headers: Array<{ name?: string | null; value?: string | null }>,
+): boolean {
+  let count = 0
+  for (const h of headers) {
+    if (h.name?.toLowerCase() === 'from') {
+      count++
+      if (count > 1) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Validates SPF/DKIM/DMARC/ARC authentication headers for messages pulled from
+ * Gmail's SPAM folder. Non-SPAM messages pass directly; SPAM messages must show
+ * at least `dmarc=pass`, `arc=pass`, or both `dkim=pass` and `spf=pass` in
+ * `Authentication-Results` or `ARC-Authentication-Results`.
+ */
+export function hasValidSpamAuthentication(
+  headers: Array<{ name?: string | null; value?: string | null }>,
+  labelIds?: string[] | null,
+): boolean {
+  if (!labelIds || !labelIds.includes('SPAM')) return true
+  const authHeaders = headers
+    .filter((h) => {
+      const n = h.name?.toLowerCase()
+      return n === 'authentication-results' || n === 'arc-authentication-results'
+    })
+    .map((h) => (h.value || '').toLowerCase())
+
+  if (authHeaders.length === 0) return false
+
+  let hasDkimPass = false
+  let hasSpfPass = false
+  for (const val of authHeaders) {
+    if (/\bdmarc=pass\b/.test(val)) return true
+    if (/\barc=pass\b/.test(val)) return true
+    if (/\bdkim=pass\b/.test(val)) hasDkimPass = true
+    if (/\bspf=pass\b/.test(val)) hasSpfPass = true
+  }
+  return hasDkimPass && hasSpfPass
+}
+
 export class GmailClient {
   private gmail: gmail_v1.Gmail
 
@@ -259,6 +303,15 @@ export class GmailClient {
     }
 
     const headers = message.payload.headers || []
+    if (hasDuplicateFromHeaders(headers)) {
+      console.warn(`[Gmail] Rejecting message ${message.id} with duplicate From headers`)
+      return null
+    }
+    if (!hasValidSpamAuthentication(headers, message.labelIds)) {
+      console.warn(`[Gmail] Rejecting SPAM message ${message.id} without valid SPF/DKIM/DMARC/ARC pass`)
+      return null
+    }
+
     const getHeader = (name: string): string => {
       const header = headers.find(h => h.name?.toLowerCase() === name.toLowerCase())
       return header?.value || ''
@@ -527,8 +580,21 @@ export class GmailClient {
   async fetchEmailsFromLabels(
     labelPattern: string,
     maxResults: number = 50,
-    afterDate?: Date
+    afterDate?: Date,
+    allowedSenders?: string[],
   ): Promise<EmailMessage[]> {
+    const allowedSenderSet = allowedSenders && allowedSenders.length > 0
+      ? new Set(
+          allowedSenders
+            .map((e) => e.trim().toLowerCase())
+            .filter((e) => isValidSenderEmail(e)),
+        )
+      : null
+    if (allowedSenders && allowedSenders.length > 0 && (!allowedSenderSet || allowedSenderSet.size === 0)) {
+      console.warn('[Gmail] fetchEmailsFromLabels: empty valid sender allowlist, failing closed')
+      return []
+    }
+
     // First, find all labels matching the pattern
     const allLabels = await this.listLabels()
 
@@ -611,6 +677,13 @@ export class GmailClient {
 
         const email = this.parseMessage(fullMessage.data)
         if (email) {
+          if (allowedSenderSet) {
+            const parsedFrom = extractEmailAddress(email.from)
+            if (!parsedFrom || !allowedSenderSet.has(parsedFrom)) {
+              console.warn(`[Gmail] Skipping label message ${msg.id} from non-registered sender: ${email.from}`)
+              continue
+            }
+          }
           emails.push(email)
         }
       } catch (error) {
@@ -690,13 +763,11 @@ export class GmailClient {
           const subject = getHeader('Subject')
           const dateStr = getHeader('Date')
 
-          // Parse "Name <email@domain.com>" format
-          const emailMatch = fromRaw.match(/<([^>]+)>/)
-          const email = emailMatch ? emailMatch[1].toLowerCase() : fromRaw.toLowerCase().trim()
+          const parsedEmail = extractEmailAddress(fromRaw)
+          if (!parsedEmail) continue
           const nameMatch = fromRaw.match(/^([^<]+)/)
-          const name = nameMatch ? nameMatch[1].trim().replace(/^["']|["']$/g, '') : email
-
-          if (!email || !email.includes('@')) continue
+          const name = nameMatch ? nameMatch[1].trim().replace(/^["']|["']$/g, '') : parsedEmail
+          const email = parsedEmail
 
           const existing = senderMap.get(email)
           const msgDate = dateStr ? new Date(dateStr) : new Date()

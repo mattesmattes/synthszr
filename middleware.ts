@@ -31,17 +31,25 @@ function verifyBearerTokenEdge(authHeader: string | null, expected: string | und
 }
 
 /**
- * Validates Origin header on state-changing cookie-authenticated /api/admin/*
- * requests as defense-in-depth against CSRF.
+ * Validates Origin/Referer and Sec-Fetch-Site headers on state-changing
+ * cookie-authenticated admin and podcast API requests against CSRF.
  */
-function isValidAdminOrigin(request: NextRequest): boolean {
+function isValidAdminOrigin(request: NextRequest, requireOriginHeader: boolean = false): boolean {
+  const secFetchSite = request.headers.get('sec-fetch-site')?.toLowerCase()
+  if (secFetchSite === 'cross-site') return false
+
   const origin = request.headers.get('origin')
-  if (!origin) return true
+  const referer = request.headers.get('referer')
+  const candidate = origin || referer
+  if (!candidate) return !requireOriginHeader
+
   try {
-    const originHost = new URL(origin).origin
-    if (originHost === request.nextUrl.origin) return true
+    const candidateOrigin = new URL(candidate).origin
+    if (candidateOrigin === request.nextUrl.origin) return true
     const configured = process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL
-    if (configured && originHost === new URL(configured).origin) return true
+    if (configured && candidateOrigin === new URL(configured).origin) return true
+    const baseConfigured = process.env.NEXT_PUBLIC_BASE_URL
+    if (baseConfigured && candidateOrigin === new URL(baseConfigured).origin) return true
   } catch {
     return false
   }
@@ -259,7 +267,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
       isAuthenticated &&
       pathname.startsWith('/api/admin') &&
       STATE_CHANGING_METHODS.has(request.method) &&
-      !isValidAdminOrigin(request)
+      !isValidAdminOrigin(request, false)
     ) {
       return NextResponse.json({ error: 'Forbidden: invalid origin' }, { status: 403 })
     }
@@ -269,6 +277,17 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     }
 
     return NextResponse.next()
+  }
+
+  // CSRF/Origin protection for cookie-authenticated state-changing /api/podcast/* requests
+  // (leaves public GET /api/podcast/[postId] and CRON_SECRET GET /api/podcast/jobs/advance untouched)
+  if (
+    pathname.startsWith('/api/podcast') &&
+    STATE_CHANGING_METHODS.has(request.method) &&
+    Boolean(sessionToken) &&
+    !isValidAdminOrigin(request, true)
+  ) {
+    return NextResponse.json({ error: 'Forbidden: invalid origin' }, { status: 403 })
   }
 
   // ========================================

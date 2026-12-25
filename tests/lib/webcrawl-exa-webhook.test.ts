@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildExaEventDedupKey,
   computeExaSignature,
-  EXA_PROCESSED_EVENTS_KEY,
   extractExaMonitorPages,
   parseExaMonitorEvent,
   parseExaSignatureHeader,
@@ -12,7 +11,7 @@ import {
 } from '@/lib/webcrawl/exa'
 
 const mockState = vi.hoisted(() => ({
-  processedEvents: [] as string[],
+  claimedKeys: new Map<string, unknown>(),
   savedConfigs: [] as unknown[],
   exaConfig: {
     enabled: true,
@@ -43,18 +42,24 @@ vi.mock('@/lib/supabase/admin', () => ({
       return {
         select: () => ({
           eq: (_col: string, key: string) => ({
-            maybeSingle: async () => {
-              if (key === EXA_PROCESSED_EVENTS_KEY) {
-                return { data: { value: [...mockState.processedEvents] }, error: null }
-              }
-              return { data: null, error: null }
-            },
+            maybeSingle: async () => ({ data: mockState.claimedKeys.has(key) ? { value: mockState.claimedKeys.get(key) } : null, error: null }),
           }),
         }),
-        upsert: async (payload: { key: string; value: unknown }) => {
-          if (payload.key === EXA_PROCESSED_EVENTS_KEY && Array.isArray(payload.value)) {
-            mockState.processedEvents = [...(payload.value as string[])]
+        insert: async (payload: { key: string; value: unknown }) => {
+          if (mockState.claimedKeys.has(payload.key)) {
+            return { error: { code: '23505', message: 'duplicate key value violates unique constraint' } }
           }
+          mockState.claimedKeys.set(payload.key, payload.value)
+          return { error: null }
+        },
+        delete: () => ({
+          eq: async (_col: string, key: string) => {
+            mockState.claimedKeys.delete(key)
+            return { error: null }
+          },
+        }),
+        upsert: async (payload: { key: string; value: unknown }) => {
+          mockState.claimedKeys.set(payload.key, payload.value)
           return { error: null }
         },
       }
@@ -305,7 +310,7 @@ describe('POST /api/webhook/exa route', () => {
   const originalFallback = process.env.EXA_WEBHOOK_SECRET
 
   beforeEach(() => {
-    mockState.processedEvents = []
+    mockState.claimedKeys.clear()
     mockState.savedConfigs = []
     mockState.triageCalls = []
     mockState.ingestCalls = []
@@ -356,7 +361,7 @@ describe('POST /api/webhook/exa route', () => {
       id: 'exa-monitor-mon_alpha',
       name: 'Exa Monitor: Foundation Model Releases',
     })
-    expect(mockState.processedEvents).toContain('evt_dedup_42')
+    expect(mockState.claimedKeys.size).toBe(1)
 
     const replay = await webhookPost(buildReq(rawBody, sig))
     expect(replay.status).toBe(200)
@@ -365,6 +370,21 @@ describe('POST /api/webhook/exa route', () => {
       duplicate: true,
       eventId: 'evt_dedup_42',
     })
+    expect(mockState.triageCalls).toHaveLength(1)
+    expect(mockState.ingestCalls).toHaveLength(1)
+  })
+
+  it('deduplicates concurrent replay deliveries atomically via PK insert', async () => {
+    const rawBody = JSON.stringify(makeCompletedEvent({ id: 'evt_concurrent_99' }))
+    const ts = Math.floor(Date.now() / 1000)
+    const sig = signHeader(SYNTHETIC_SECRET_ALPHA, ts, rawBody)
+
+    const [a, b] = await Promise.all([
+      webhookPost(buildReq(rawBody, sig)),
+      webhookPost(buildReq(rawBody, sig)),
+    ])
+    const results = [await a.json(), await b.json()]
+    expect(results.filter((r) => r.duplicate === true)).toHaveLength(1)
     expect(mockState.triageCalls).toHaveLength(1)
     expect(mockState.ingestCalls).toHaveLength(1)
   })

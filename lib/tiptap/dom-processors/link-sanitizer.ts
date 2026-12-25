@@ -9,12 +9,18 @@ import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 export function sanitizeAllLinks(container: HTMLElement): void {
   const allLinks = container.querySelectorAll('a[href]')
   allLinks.forEach((a: Element) => {
-    const href = a.getAttribute('href')
-    if (href && href.startsWith('http')) {
-      const clean = sanitizeUrl(href)
-      if (clean && clean !== href) {
-        a.setAttribute('href', clean)
-      }
+    const rawHref = a.getAttribute('href')
+    if (!rawHref) return
+    const href = rawHref.trim()
+    // Allow internal single-slash relative paths and fragment links
+    if ((href.startsWith('/') && !href.startsWith('//')) || href.startsWith('#')) {
+      return
+    }
+    const clean = sanitizeUrl(href)
+    if (!clean) {
+      a.removeAttribute('href')
+    } else if (clean !== rawHref) {
+      a.setAttribute('href', clean)
     }
   })
 }

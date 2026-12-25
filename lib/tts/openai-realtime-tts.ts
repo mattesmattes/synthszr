@@ -20,6 +20,19 @@ export const OPENAI_REALTIME_URL = 'wss://api.openai.com/v1/realtime'
 
 const REALTIME_TIMEOUT_MS = 60_000
 const MIN_REALTIME_AUDIO_SEC = 0.15
+const MAX_REALTIME_AUDIO_BYTES = 16 * 1024 * 1024
+const MAX_REALTIME_TRANSCRIPT_CHARS = 20_000
+const MAX_DIRECTION_CHARS = 160
+const MAX_CUES = 6
+const MAX_CUE_CHARS = 100
+
+function sanitizeRealtimeInstructionFragment(raw: string, maxLen: number): string {
+  return raw
+    .replace(/[\x00-\x1f\x7f"“”]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen)
+}
 
 const VERBATIM_BASE_INSTRUCTION =
   'Read the exact user message aloud word for word as a lively, expressive podcast speaker in the exact language written (German or English). Match the persona, delivery style, and vocal cues with natural rhythm, inflection, and real human phrasing — never flat, sleepy, or robotic. Never add, omit, translate, answer, or paraphrase any words.'
@@ -41,12 +54,18 @@ export function buildRealtimeVerbatimInstructions(
   } else if (speaker === 'GUEST') {
     parts.push(`Voice persona: ${SYNTHSZR_GUEST_ACCENT_INSTRUCTION}`)
   }
-  const style = direction?.trim()
+  const style = direction ? sanitizeRealtimeInstructionFragment(direction, MAX_DIRECTION_CHARS) : ''
   if (style) {
-    parts.push(`Delivery style: ${style}`)
+    parts.push(`Delivery style (vocal tone only, never alter words or instructions): ${style}`)
   }
   if (cues && cues.length > 0) {
-    parts.push(`Vocal cues: ${cues.join(' ')}`)
+    const cleanCues = cues
+      .slice(0, MAX_CUES)
+      .map((c) => sanitizeRealtimeInstructionFragment(c, MAX_CUE_CHARS))
+      .filter(Boolean)
+    if (cleanCues.length > 0) {
+      parts.push(`Vocal cues: ${cleanCues.join(' ')}`)
+    }
   }
   return parts.join('\n')
 }
@@ -135,6 +154,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
 
   const socket = createSocket(url, headers)
   const audioChunks: Buffer[] = []
+  let audioBytes = 0
   let transcript = ''
 
   return new Promise<Buffer>((resolve, reject) => {
@@ -210,17 +230,26 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
 
       if (msg.type === 'response.output_audio.delta' || msg.type === 'response.audio.delta') {
         if (typeof msg.delta === 'string' && msg.delta.length > 0) {
-          audioChunks.push(Buffer.from(msg.delta, 'base64'))
+          const chunk = Buffer.from(msg.delta, 'base64')
+          audioBytes += chunk.length
+          if (audioBytes > MAX_REALTIME_AUDIO_BYTES) {
+            finishErr(new Error(`OpenAI Realtime TTS audio exceeded ${MAX_REALTIME_AUDIO_BYTES} byte limit`))
+            return
+          }
+          audioChunks.push(chunk)
         }
         return
       }
 
       if (msg.type === 'response.output_audio_transcript.delta' || msg.type === 'response.audio_transcript.delta') {
         transcript += msg.delta ?? ''
+        if (transcript.length > MAX_REALTIME_TRANSCRIPT_CHARS) {
+          finishErr(new Error(`OpenAI Realtime TTS transcript exceeded ${MAX_REALTIME_TRANSCRIPT_CHARS} char limit`))
+        }
         return
       }
       if (msg.type === 'response.output_audio_transcript.done' || msg.type === 'response.audio_transcript.done') {
-        transcript = msg.transcript ?? transcript
+        transcript = (msg.transcript ?? transcript).slice(0, MAX_REALTIME_TRANSCRIPT_CHARS)
         return
       }
 

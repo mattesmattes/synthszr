@@ -17,7 +17,9 @@ const MAX_BODY_BYTES = 8 * 1024
 export async function POST(request: NextRequest) {
   const ip = getClientIP(request)
   const ua = request.headers.get('user-agent')
-  const rl = await checkRateLimit(`agents-register:${ip}`, rateLimiters.agentRegister() ?? undefined)
+  const rl = await checkRateLimit(`agents-register:${ip}`, rateLimiters.agentRegister() ?? undefined, {
+    failClosedOnError: true,
+  })
   if (!rl.success) {
     logAgentApiEvent({ endpoint: 'register', statusCode: 429, errorCode: 'rate_limit', userAgent: ua })
     return rateLimitResponse(rl)

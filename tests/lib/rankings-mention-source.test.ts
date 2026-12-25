@@ -50,13 +50,16 @@ describe('getProductDetail', () => {
   it('lädt zu den Erwähnungen KEINEN Newsletter-Volltext mehr', async () => {
     state.queues.products = [{ data: { id: 'p1', canonical_name: 'X', vendor_namespace: 'v', slug: 'x' }, error: null }]
     state.queues.product_mentions = [
-      { data: [{ id: 'm1', excerpt: 'e', mention_date: '2026-09-01', sentiment: null, daily_repo: { title: 'T', source_email: null, source_url: null } }], error: null },
+      { data: [{ id: 'm1', excerpt: 'e', mention_date: '2026-09-01', sentiment: null, daily_repo: { title: 'T', source_email: null, source_url: null, source_type: 'article' } }], error: null },
       { data: [], error: null },
     ]
     const p = await getProductDetail('x')
 
-    const select = state.chains.product_mentions[0].select.mock.calls[0][0] as string
+    const mentionsChain = state.chains.product_mentions[0]
+    const select = mentionsChain.select.mock.calls[0][0] as string
     expect(select).not.toMatch(/content/)
+    expect(select).toMatch(/daily_repo:daily_repo_id!inner/)
+    expect(mentionsChain.in).toHaveBeenCalledWith('daily_repo.source_type', ['article', 'webcrawl'])
     expect(p?.mentions[0]).toMatchObject({ id: 'm1', sourceTitle: 'T' })
     expect(p?.mentions[0]).not.toHaveProperty('sourceContent')
   })

@@ -11,7 +11,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const db = vi.hoisted(() => ({
-  existingSubscriber: null as { id: string; status: string } | null,
+  existingSubscriber: null as { id: string; status: string; preferences?: Record<string, unknown> } | null,
   insertedSubscriber: { id: 'new-subscriber-id' },
   tokenInserts: [] as any[],
   tokenDeletes: [] as any[],
@@ -218,6 +218,32 @@ describe('POST /api/newsletter/subscribe', () => {
     expect(enRes.status).toBe(202)
     expect(db.subscriberInserts[1]?.preferences).toEqual({ language: 'en' })
     expect(db.sentMails[1]?.subject).toMatch(/confirm/i)
+  })
+
+  it('returns identical 202 without insert or mail for bounced subscribers', async () => {
+    db.existingSubscriber = { id: 'bounced-id', status: 'bounced' }
+    const res = await signup('bounced@example.com')
+    expect(res.status).toBe(202)
+    expect(db.subscriberInserts).toHaveLength(0)
+    expect(db.sentMails).toHaveLength(0)
+  })
+
+  it('merges existing preferences for pending subscribers and rejects inactive languages', async () => {
+    db.existingSubscriber = { id: 'pending-id', status: 'pending', preferences: { language: 'de', custom_flag: true } }
+    const res = await subscribe(new NextRequest('https://www.synthszr.com/api/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://www.synthszr.com' },
+      body: JSON.stringify({ email: 'pending@example.com', language: 'en' }),
+    }))
+    expect(res.status).toBe(202)
+    expect(db.subscriberUpdates[0]?.payload.preferences).toEqual({ language: 'en', custom_flag: true })
+
+    const invalidLang = await subscribe(new NextRequest('https://www.synthszr.com/api/newsletter/subscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://www.synthszr.com' },
+      body: JSON.stringify({ email: 'pending@example.com', language: 'zz-foo' }),
+    }))
+    expect(invalidLang.status).toBe(400)
   })
 })
 

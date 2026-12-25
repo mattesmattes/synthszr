@@ -939,6 +939,7 @@ export async function enqueueExternalCandidates(
   const excluded: string[] = []
   const candidateMap = new Map<string, number>(Object.entries(state.candidates))
   const queuedNormKeys = new Set<string>()
+  const pendingTerms: Array<{ term: string; slug: string; dedupKey: string }> = []
 
   for (const term of cleaned) {
     if (term === '__proto__' || term === 'constructor' || term === 'prototype') {
@@ -958,15 +959,33 @@ export async function enqueueExternalCandidates(
       continue
     }
 
-    if (generatedSet.has(slug)) {
+    queuedNormKeys.add(dedupKey)
+    pendingTerms.push({ term, slug, dedupKey })
+  }
+
+  // Filter external candidates through the same LLM gate as internal crawls (fail-closed on filter failure).
+  let approvedSet = new Set<string>()
+  if (pendingTerms.length > 0) {
+    const filterRes = await filterCandidates(pendingTerms.map((p) => p.term))
+    if (filterRes.filterFailed) {
+      console.warn('[GlossaryCrawl] filterCandidates failed in enqueueExternalCandidates; skipping unverified terms (fail-closed)')
+      return { queued: [], alreadyExisting, excluded }
+    }
+    approvedSet = new Set(filterRes.keep.map((k) => k.toLowerCase()))
+  }
+
+  for (const entry of pendingTerms) {
+    if (!approvedSet.has(entry.term.toLowerCase())) {
+      excluded.push(entry.term)
+      continue
+    }
+    if (generatedSet.has(entry.slug)) {
       // Clear stale crawl tombstone when no glossary_terms row actually exists
-      generatedSet.delete(slug)
+      generatedSet.delete(entry.slug)
       generatedModified = true
     }
-
-    queuedNormKeys.add(dedupKey)
-    candidateMap.set(term, Math.max(candidateMap.get(term) ?? 0, priority))
-    queued.push({ term, slug })
+    candidateMap.set(entry.term, Math.max(candidateMap.get(entry.term) ?? 0, priority))
+    queued.push({ term: entry.term, slug: entry.slug })
   }
 
   if (queued.length > 0 || generatedModified) {

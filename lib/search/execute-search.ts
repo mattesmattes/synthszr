@@ -6,6 +6,9 @@ import { embedQuery } from '@/lib/search/embeddings'
 import { rerankPostHits } from '@/lib/search/rerank'
 import { searchPublishedTerms, type GlossarySearchHit } from '@/lib/glossary/terms'
 import { checkRateLimit, rateLimiters } from '@/lib/rate-limit'
+import { PUBLIC_LOCALES } from '@/lib/i18n/config'
+
+const ALLOWED_SEARCH_LOCALES = new Set<string>(PUBLIC_LOCALES)
 
 export const MAX_SEARCH_QUERY_LEN = 200
 const SEARCH_CACHE_TTL_MS = 10 * 60 * 1000
@@ -120,7 +123,8 @@ export async function executeSearch(opts: {
   full?: boolean
 }): Promise<SearchResultData> {
   const rawQuery = (opts.query || '').trim().slice(0, MAX_SEARCH_QUERY_LEN)
-  const locale = (opts.locale || 'de').trim().toLowerCase()
+  const rawLocale = (opts.locale || 'de').trim().toLowerCase()
+  const locale = ALLOWED_SEARCH_LOCALES.has(rawLocale) ? rawLocale : 'de'
   const isDefaultLocale = locale === 'de'
   const full = Boolean(opts.full)
   const maxPosts = full ? 30 : MAX_POSTS
@@ -140,6 +144,7 @@ export async function executeSearch(opts: {
   }
 
   const aiBudget = await checkRateLimit('search-ai:global', searchAiGlobalLimiter ?? undefined, {
+    failClosedOnError: true,
     fallbackLimit: 60,
     fallbackWindowMs: 60_000,
   })

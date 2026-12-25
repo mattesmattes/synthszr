@@ -6,8 +6,9 @@
 
 import { extractArticleContent, extractViaMarkdownNew } from '@/lib/scraper/article-extractor'
 import { capText, looksBlocked, stripMarkdownPreamble } from '@/lib/techmeme/text-quality'
-import { safeFetch } from '@/lib/security/ssrf'
+import { assertPublicUrl, safeFetch, SsrfBlockedError } from '@/lib/security/ssrf'
 import { readResponseBuffer } from '@/lib/security/bounded-body'
+import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 import type { DiscoveredCandidate, ExtractedPage, WebcrawlTier } from '@/lib/webcrawl/types'
 
 const MIN_USABLE_CHARS = 350
@@ -26,13 +27,19 @@ export function parseJinaResponse(raw: string): { title: string | null; content:
 
 /** Extracts article markdown via Jina Reader (`https://r.jina.ai/<url>`). */
 export async function extractViaJina(url: string): Promise<ExtractedPage | null> {
+  if (/[\s\x00-\x1f\x7f]/.test(url)) {
+    throw new SsrfBlockedError('URL contains disallowed whitespace or control characters')
+  }
+  const canonicalUrl = new URL(url).toString()
+  await assertPublicUrl(canonicalUrl)
+
   const headers: Record<string, string> = { Accept: 'text/plain' }
   if (process.env.JINA_API_KEY) {
     headers.Authorization = `Bearer ${process.env.JINA_API_KEY}`
   }
 
   try {
-    const res = await safeFetch(`https://r.jina.ai/${url}`, {
+    const res = await safeFetch(`https://r.jina.ai/${canonicalUrl}`, {
       headers,
       timeoutMs: 20_000,
     })
@@ -45,18 +52,21 @@ export async function extractViaJina(url: string): Promise<ExtractedPage | null>
     }
 
     return {
-      url,
-      title: title || url,
+      url: canonicalUrl,
+      title: title || canonicalUrl,
       content: capText(content),
       extractedVia: 'jina',
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     return null
   }
 }
 
 /** Extracts clean main-content markdown via Firecrawl `/v1/scrape` (requires `FIRECRAWL_API_KEY`). */
 export async function extractViaFirecrawl(url: string): Promise<ExtractedPage | null> {
+  await assertPublicUrl(url)
+
   const apiKey = process.env.FIRECRAWL_API_KEY
   if (!apiKey) return null
 
@@ -91,13 +101,14 @@ export async function extractViaFirecrawl(url: string): Promise<ExtractedPage | 
     }
 
     return {
-      url: payload?.data?.metadata?.sourceURL || url,
+      url: sanitizeUrl(payload?.data?.metadata?.sourceURL) || url,
       title: title || url,
       content: capText(markdown),
       publishedAt: payload?.data?.metadata?.publishedTime ?? null,
       extractedVia: 'firecrawl',
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     return null
   }
 }
@@ -115,7 +126,8 @@ async function tryReadability(url: string, fallbackTitle?: string | null): Promi
       publishedAt: extracted?.publishedDate ? extracted.publishedDate.toISOString() : null,
       extractedVia: 'readability',
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     return null
   }
 }
@@ -133,7 +145,8 @@ async function tryMarkdownNew(url: string, fallbackTitle?: string | null): Promi
       content: capText(content),
       extractedVia: 'markdown_new',
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     return null
   }
 }
@@ -146,6 +159,7 @@ export async function extractWebcrawlPage(
   preferredTier: WebcrawlTier = 'auto',
 ): Promise<ExtractedPage | null> {
   const url = candidate.url
+  await assertPublicUrl(url)
   const fallbackTitle = candidate.title ?? null
 
   const order: Array<() => Promise<ExtractedPage | null>> =

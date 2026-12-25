@@ -669,8 +669,9 @@ export async function buildMomentumMapData(
     const since30Iso = curr30Start.toISOString().slice(0, 10)
     const { data: mentionRows } = await supabase
       .from('product_mentions')
-      .select('product_id, mention_date, excerpt, sentiment, source_credibility, daily_repo(title, source_url, newsletter_date)')
+      .select('product_id, mention_date, excerpt, sentiment, source_credibility, daily_repo:daily_repo_id!inner(title, source_url, newsletter_date, source_type)')
       .in('product_id', featuredIds)
+      .in('daily_repo.source_type', ['article', 'webcrawl'])
       .gte('mention_date', since30Iso)
       .order('source_credibility', { ascending: false, nullsFirst: false })
       .order('mention_date', { ascending: false })
@@ -682,8 +683,8 @@ export async function buildMomentumMapData(
       excerpt: string | null
       sentiment: string | null
       daily_repo:
-        | { title: string | null; source_url: string | null; newsletter_date: string | null }
-        | Array<{ title: string | null; source_url: string | null; newsletter_date: string | null }>
+        | { title: string | null; source_url: string | null; newsletter_date: string | null; source_type?: string | null }
+        | Array<{ title: string | null; source_url: string | null; newsletter_date: string | null; source_type?: string | null }>
         | null
     }
 
@@ -691,6 +692,7 @@ export async function buildMomentumMapData(
       const list = evidenceByProduct.get(row.product_id) ?? []
       if (list.length >= 6) continue
       const dr = Array.isArray(row.daily_repo) ? row.daily_repo[0] : row.daily_repo
+      if (dr?.source_type && dr.source_type !== 'article' && dr.source_type !== 'webcrawl') continue
       const clean = (s: string | null | undefined) =>
         (s ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim()
       const title = clean(dr?.title)

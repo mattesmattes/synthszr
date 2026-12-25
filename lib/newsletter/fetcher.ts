@@ -316,7 +316,7 @@ export async function runNewsletterFetch(options?: {
     for (const labelPattern of NEWSSTAND_LABELS) {
       try {
         // INCREASED: Fetch up to 150 emails per label to ensure good coverage
-        const emails = await gmailClient.fetchEmailsFromLabels(labelPattern, 150, afterDate)
+        const emails = await gmailClient.fetchEmailsFromLabels(labelPattern, 150, afterDate, senderEmails)
         if (emails.length > 0) {
           console.log(`[Newsletter Fetch] Fetched ${emails.length} emails from label "${labelPattern}"`)
           labelEmails = labelEmails.concat(emails)
@@ -345,11 +345,9 @@ export async function runNewsletterFetch(options?: {
     // Identify registered senders that have NO emails in the batch
     // This catches newsletters that were missed due to batching limits or Gmail categorization
     const fetchedSenderEmails = new Set(
-      allEmails.map(e => {
-        // Extract email from "Name <email>" format
-        const match = e.from.match(/<([^>]+)>/)
-        return (match ? match[1] : e.from).toLowerCase()
-      })
+      allEmails
+        .map((e) => extractEmailAddress(e.from))
+        .filter((addr): addr is string => Boolean(addr))
     )
 
     const missedSenders = senderEmails.filter(s => !fetchedSenderEmails.has(s.toLowerCase()))
@@ -504,10 +502,6 @@ export async function runNewsletterFetch(options?: {
           })
           continue
         }
-        if (contentKey) {
-          seenContentKeysInRun.add(contentKey)
-          existingContentKeys.add(contentKey)
-        }
 
         const htmlContent = email.htmlBody || email.textBody || ''
         const parsed = parseNewsletterHtml(htmlContent, email.subject, email.from, email.date)
@@ -586,6 +580,11 @@ export async function runNewsletterFetch(options?: {
 
         if (insertError) {
           throw new Error(insertError.message)
+        }
+
+        if (contentKey) {
+          seenContentKeysInRun.add(contentKey)
+          existingContentKeys.add(contentKey)
         }
 
         processedNewsletters++

@@ -71,18 +71,7 @@ export function extractWebSearchResultUrls(content: unknown[]): Set<string> {
 
 function isUrlGroundedInSearchResults(sourceUrl: string, allowedSourceUrls: Set<string>): boolean {
   if (allowedSourceUrls.size === 0) return false
-  if (allowedSourceUrls.has(sourceUrl)) return true
-  try {
-    const targetOrigin = new URL(sourceUrl).origin
-    for (const allowed of allowedSourceUrls) {
-      try {
-        if (new URL(allowed).origin === targetOrigin) return true
-      } catch { /* ignore invalid allowed url */ }
-    }
-  } catch {
-    return false
-  }
-  return false
+  return allowedSourceUrls.has(sourceUrl)
 }
 
 /** Pure: validiert die Research-Antwort gegen die gültigen Dimensionen und optional gegen Web-Search-Quellen. */
@@ -109,10 +98,11 @@ export function parseResearchResponse(
     seen.add(p.data.dimension)
     features.push({ dimension: p.data.dimension, value, valueEn })
   }
+  const hasGroundedSource = allowedSourceUrls === undefined ? true : allowedSourceUrls.size > 0
   return {
-    description: outer.data.description ? stripCite(outer.data.description).slice(0, MAX_DESC) || null : null,
-    descriptionEn: outer.data.description_en ? stripCite(outer.data.description_en).slice(0, MAX_DESC) || null : null,
-    releaseDate: outer.data.release_date ? stripCite(outer.data.release_date).slice(0, MAX_RELEASE) || null : null,
+    description: hasGroundedSource && outer.data.description ? stripCite(outer.data.description).slice(0, MAX_DESC) || null : null,
+    descriptionEn: hasGroundedSource && outer.data.description_en ? stripCite(outer.data.description_en).slice(0, MAX_DESC) || null : null,
+    releaseDate: hasGroundedSource && outer.data.release_date ? stripCite(outer.data.release_date).slice(0, MAX_RELEASE) || null : null,
     features,
   }
 }

@@ -153,7 +153,15 @@ export function extractRealtimeInlineCues(text: string): { cleanText: string; cu
     if (!before) {
       cues.push(`Start with ${cuePhrase} before speaking.`)
     } else if (after) {
-      const anchor = after.split(/\s+/).slice(0, 4).join(' ').replace(/^["„‚'«»]+|["“”'«»,;:]+$/g, '').trim()
+      const anchor = after
+        .split(/\s+/)
+        .slice(0, 4)
+        .join(' ')
+        .replace(/[\x00-\x1f\x7f[\]"„‚'«»“”]/g, '')
+        .replace(/[,;:]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 40)
       if (anchor) {
         cues.push(`Insert ${cuePhrase} right before "${anchor}".`)
       } else {

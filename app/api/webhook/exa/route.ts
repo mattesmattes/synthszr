@@ -1,8 +1,8 @@
+import { createHash } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   buildExaEventDedupKey,
-  EXA_PROCESSED_EVENTS_KEY,
   EXA_SIGNATURE_TOLERANCE_SEC,
   extractExaMonitorPages,
   parseExaMonitorEvent,
@@ -18,33 +18,35 @@ export const runtime = 'nodejs'
 export const maxDuration = 120
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024
-const MAX_PROCESSED_EVENTS = 200
 
 type AdminClient = ReturnType<typeof createAdminClient>
 
-async function loadProcessedEventIds(supabase: AdminClient): Promise<string[]> {
-  const { data } = await supabase
-    .from('settings')
-    .select('value')
-    .eq('key', EXA_PROCESSED_EVENTS_KEY)
-    .maybeSingle()
-
-  if (!Array.isArray(data?.value)) return []
-  return data.value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+function exaEventClaimKey(dedupKey: string): string {
+  const digest = createHash('sha256').update(dedupKey).digest('hex').slice(0, 32)
+  return `exa_event:${digest}`
 }
 
-async function saveProcessedEventId(
+/**
+ * Atomically claims a webhook event ID via primary-key INSERT into `settings`.
+ * Eliminates the read-modify-write replay race across concurrent deliveries.
+ */
+async function claimExaEvent(
   supabase: AdminClient,
-  existing: string[],
   dedupKey: string,
-): Promise<void> {
-  const next = [...existing.filter((item) => item !== dedupKey), dedupKey].slice(-MAX_PROCESSED_EVENTS)
+): Promise<'claimed' | 'duplicate' | 'error'> {
+  const key = exaEventClaimKey(dedupKey)
   const { error } = await supabase
     .from('settings')
-    .upsert({ key: EXA_PROCESSED_EVENTS_KEY, value: next }, { onConflict: 'key' })
-  if (error) {
-    console.warn('[Exa Webhook] Konnte processed events nicht speichern:', error.message)
-  }
+    .insert({ key, value: { eventId: dedupKey, claimedAt: new Date().toISOString() } })
+  if (!error) return 'claimed'
+  if (error.code === '23505') return 'duplicate'
+  console.error('[Exa Webhook] Atomarer Event-Claim fehlgeschlagen:', error.message)
+  return 'error'
+}
+
+async function releaseExaEventClaim(supabase: AdminClient, dedupKey: string): Promise<void> {
+  const key = exaEventClaimKey(dedupKey)
+  await supabase.from('settings').delete().eq('key', key)
 }
 
 export async function POST(request: NextRequest) {
@@ -116,17 +118,19 @@ export async function POST(request: NextRequest) {
 
   const supabase = createAdminClient()
   const dedupKey = buildExaEventDedupKey(event)
-  const processedIds = dedupKey ? await loadProcessedEventIds(supabase) : []
 
-  if (dedupKey && processedIds.includes(dedupKey)) {
-    return NextResponse.json({ ok: true, duplicate: true, eventId: dedupKey })
+  if (dedupKey) {
+    const claim = await claimExaEvent(supabase, dedupKey)
+    if (claim === 'duplicate') {
+      return NextResponse.json({ ok: true, duplicate: true, eventId: dedupKey })
+    }
+    if (claim === 'error') {
+      return NextResponse.json({ error: 'Webhook deduplication unavailable' }, { status: 500 })
+    }
   }
 
   const pages = extractExaMonitorPages(event)
   if (pages.length === 0) {
-    if (dedupKey) {
-      await saveProcessedEventId(supabase, processedIds, dedupKey)
-    }
     return NextResponse.json({ ok: true, eventId: dedupKey, monitorId, found: 0, saved: 0, queued: 0 })
   }
 
@@ -154,10 +158,6 @@ export async function POST(request: NextRequest) {
     )
     const ingest = await ingestTriagedArticles(supabase, triaged, { runEmbeddings: true })
 
-    if (dedupKey) {
-      await saveProcessedEventId(supabase, processedIds, dedupKey)
-    }
-
     await saveExaRadarConfig(supabase, {
       ...config,
       lastRunAt: new Date().toISOString(),
@@ -172,6 +172,9 @@ export async function POST(request: NextRequest) {
       ...ingest,
     })
   } catch (err) {
+    if (dedupKey) {
+      await releaseExaEventClaim(supabase, dedupKey).catch(() => {})
+    }
     console.error('[Exa Webhook] Verarbeitung fehlgeschlagen:', err instanceof Error ? err.message : String(err))
     return NextResponse.json({ error: 'Webhook processing failed' }, { status: 500 })
   }

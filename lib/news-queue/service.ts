@@ -14,6 +14,7 @@ import type {
 } from '@/lib/supabase/types'
 import { recordQueueEvents, readStatusSnapshot } from '@/lib/news-queue/events'
 import type { QueueEvent, QueueEventActor } from '@/lib/news-queue/events'
+import { extractEmailAddress } from '@/lib/security/ingestion-allowlist'
 
 const SOURCE_LIMIT_PERCENTAGE = 1.0 // No source limit — all items pass through
 
@@ -183,9 +184,8 @@ const AGGREGATOR_EMAILS = new Set([
  */
 function isAggregatorEmail(email: string | null): boolean {
   if (!email) return false
-  const match = email.match(/<([^>]+)>/)
-  const addr = match ? match[1].toLowerCase() : email.toLowerCase().trim()
-  return AGGREGATOR_EMAILS.has(addr)
+  const addr = extractEmailAddress(email)
+  return Boolean(addr && AGGREGATOR_EMAILS.has(addr))
 }
 
 /**
@@ -248,10 +248,10 @@ export function normalizeSourceIdentifier(email: string | null, url: string | nu
   }
 
   if (email) {
-    // Extract email address from format like "Name <email@domain.com>"
-    const match = email.match(/<([^>]+)>/)
-    if (match) return match[1].toLowerCase()
-    // If it contains @, treat as email
+    // Use quote-safe From-header parsing to resist display-name spoofing
+    const parsedAddr = extractEmailAddress(email)
+    if (parsedAddr) return parsedAddr
+    // If it contains @ without valid single address, fall back safely without angle-bracket spoofing
     if (email.includes('@')) return email.toLowerCase().trim()
     // Plain text source name (e.g. "Hacker News", "Dev.to Machine Learning" from webcrawl)
     const trimmed = email.trim()

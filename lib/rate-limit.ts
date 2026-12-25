@@ -350,4 +350,16 @@ export const rateLimiters = {
       prefix: 'synthszr:stock-synthszr-global',
     })
   },
+
+  // Global unauthenticated premarket proxy cap to protect STOCKS_PREMARKET_API_KEY quota
+  premarketGlobal: () => {
+    const creds = getUpstashCreds()
+    if (!creds) return null
+
+    return new Ratelimit({
+      redis: new Redis(creds),
+      limiter: Ratelimit.slidingWindow(120, '1 m'),
+      prefix: 'synthszr:premarket-global',
+    })
+  },
 }

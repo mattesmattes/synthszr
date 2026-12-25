@@ -47,4 +47,12 @@ describe('validateLeitartikelMarkdown — reduzierte Ziel-Textmenge (~15 % kürz
     expect(result.ok).toBe(false)
     expect(result.errors.some((e) => e.includes('Text ist zu kurz'))).toBe(true)
   })
+
+  it('lehnt zusätzliche fremde oder unsichere URLs außerhalb der Original-Allowlist ab', () => {
+    const md = `${buildArticle(70, 770)} [Evil](https://evil.example/phish) [Bad](javascript:alert(1))`
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.ok).toBe(false)
+    expect(result.errors.some((e) => e.includes('Unerlaubte oder nicht im Original enthaltene URL'))).toBe(true)
+  })
 })

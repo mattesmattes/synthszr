@@ -142,13 +142,16 @@ async function loadProductDetail(slug: string, locale: string): Promise<ProductD
     // OHNE daily_repo.content: der Newsletter-Volltext war im Schnitt 41 von
     // 65 KB je Render (Egress-Befund 2026-09-19), gebraucht nur im Quellen-
     // Dialog — der lädt ihn jetzt auf Klick (getMentionSourceText).
-    .select('id, excerpt, mention_date, sentiment, daily_repo:daily_repo_id(title, source_email, source_url)')
+    .select('id, excerpt, mention_date, sentiment, daily_repo:daily_repo_id!inner(title, source_email, source_url, source_type)')
     .eq('product_id', product.id)
+    .in('daily_repo.source_type', Array.from(PUBLIC_MENTION_SOURCE_TYPES))
     .order('mention_date', { ascending: false })
     .limit(60)
   if (mErr) throw new Error(`product detail mentions: ${mErr.message}`)
 
-  const rows = mentions ?? []
+  const rows = (mentions ?? []).filter((m) =>
+    PUBLIC_MENTION_SOURCE_TYPES.has(joinedField(m.daily_repo, 'source_type') ?? ''),
+  )
 
   // ALLE Mention-Daten für Momentum + 90-Tage-Verlauf laden — die Belege oben sind
   // auf 60 limitiert; den Verlauf daraus zu bauen verzerrt ihn (nur die jüngsten 60
@@ -252,7 +255,7 @@ async function loadProductDetail(slug: string, locale: string): Promise<ProductD
 export async function getMentionSourceText(mentionId: string): Promise<string | null | undefined> {
   const { data, error } = await createAdminClient()
     .from('product_mentions')
-    .select('daily_repo:daily_repo_id(content, source_type), products!inner(visibility_status)')
+    .select('daily_repo:daily_repo_id!inner(content, source_type), products!inner(visibility_status)')
     .eq('id', mentionId)
     .eq('products.visibility_status', 'visible')
     .in('daily_repo.source_type', Array.from(PUBLIC_MENTION_SOURCE_TYPES))

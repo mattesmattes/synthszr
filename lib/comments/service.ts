@@ -261,6 +261,7 @@ export async function submitUnverifiedComment(
   const atomicCooldown = await checkRateLimit(
     `comment-verify-email:${sub.id}`,
     commentVerifyEmailLimiter,
+    { failClosedOnError: true },
   )
   if (!atomicCooldown.success) {
     return { verifyMail: null }

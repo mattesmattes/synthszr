@@ -3,6 +3,7 @@ import { isAdminRequest } from '@/lib/auth/session'
 import { verifyCronAuth } from '@/lib/security/cron-auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
+import { assertPublicUrl, SsrfBlockedError } from '@/lib/security/ssrf'
 import {
   loadExaRadarConfig,
   loadLastWebcrawlRun,
@@ -69,6 +70,14 @@ export async function POST(request: NextRequest) {
 
   const feedUrl = typeof body.feedUrl === 'string' && body.feedUrl.trim() ? sanitizeUrl(body.feedUrl.trim()) : null
   const sitemapUrl = typeof body.sitemapUrl === 'string' && body.sitemapUrl.trim() ? sanitizeUrl(body.sitemapUrl.trim()) : null
+  try {
+    await assertPublicUrl(url)
+    if (feedUrl) await assertPublicUrl(feedUrl)
+    if (sitemapUrl) await assertPublicUrl(sitemapUrl)
+  } catch (err) {
+    const msg = err instanceof SsrfBlockedError ? 'Blockierte URL (nur öffentliche http(s)-Ziele erlaubt)' : 'Ungültige URL'
+    return NextResponse.json({ error: msg }, { status: 400 })
+  }
   const tier: WebcrawlTier = VALID_TIERS.includes(body.tier as WebcrawlTier) ? (body.tier as WebcrawlTier) : 'auto'
   const category: WebcrawlCategory = VALID_CATEGORIES.includes(body.category as WebcrawlCategory)
     ? (body.category as WebcrawlCategory)
@@ -129,22 +138,34 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Ungültige URL' }, { status: 400 })
   }
 
+  const nextFeedUrl =
+    body.feedUrl === null || body.feedUrl === ''
+      ? null
+      : typeof body.feedUrl === 'string'
+        ? sanitizeUrl(body.feedUrl.trim())
+        : current.feedUrl
+  const nextSitemapUrl =
+    body.sitemapUrl === null || body.sitemapUrl === ''
+      ? null
+      : typeof body.sitemapUrl === 'string'
+        ? sanitizeUrl(body.sitemapUrl.trim())
+        : current.sitemapUrl
+
+  try {
+    if (typeof body.url === 'string') await assertPublicUrl(nextUrl)
+    if (typeof body.feedUrl === 'string' && nextFeedUrl) await assertPublicUrl(nextFeedUrl)
+    if (typeof body.sitemapUrl === 'string' && nextSitemapUrl) await assertPublicUrl(nextSitemapUrl)
+  } catch (err) {
+    const msg = err instanceof SsrfBlockedError ? 'Blockierte URL (nur öffentliche http(s)-Ziele erlaubt)' : 'Ungültige URL'
+    return NextResponse.json({ error: msg }, { status: 400 })
+  }
+
   const updated: WebcrawlSource = {
     ...current,
     name: typeof body.name === 'string' && body.name.trim() ? body.name.trim() : current.name,
     url: nextUrl,
-    feedUrl:
-      body.feedUrl === null || body.feedUrl === ''
-        ? null
-        : typeof body.feedUrl === 'string'
-          ? sanitizeUrl(body.feedUrl.trim())
-          : current.feedUrl,
-    sitemapUrl:
-      body.sitemapUrl === null || body.sitemapUrl === ''
-        ? null
-        : typeof body.sitemapUrl === 'string'
-          ? sanitizeUrl(body.sitemapUrl.trim())
-          : current.sitemapUrl,
+    feedUrl: nextFeedUrl,
+    sitemapUrl: nextSitemapUrl,
     category: VALID_CATEGORIES.includes(body.category as WebcrawlCategory)
       ? (body.category as WebcrawlCategory)
       : current.category,

@@ -34,4 +34,35 @@ describe('parseResearchResponse — Tool-Call-Leak-Guard', () => {
     )
     expect(res.description).toBe('Text Quelle Ende.')
   })
+
+  it('verlangt exakte URL-Gleichheit statt Origin-Match und verwirft ungrounded description ohne Suchtreffer', () => {
+    const res = parseResearchResponse(
+      {
+        description: 'Unbelegte Beschreibung',
+        description_en: 'Ungrounded description',
+        release_date: '2026-12-01',
+        features: [
+          { dimension: 'Preis', value: '10 $/Monat', source_url: 'https://example.com/other-path' },
+          { dimension: 'Lizenz', value: 'MIT', source_url: 'https://example.com/exact' },
+        ],
+      },
+      new Set(['Preis', 'Lizenz']),
+      new Set(['https://example.com/exact']),
+    )
+    expect(res.features).toEqual([{ dimension: 'Lizenz', value: 'MIT', valueEn: undefined }])
+
+    const emptyGrounded = parseResearchResponse(
+      {
+        description: 'Ohne Quelle',
+        description_en: 'No source',
+        release_date: '2026-12-01',
+        features: [],
+      },
+      new Set(),
+      new Set(),
+    )
+    expect(emptyGrounded.description).toBeNull()
+    expect(emptyGrounded.descriptionEn).toBeNull()
+    expect(emptyGrounded.releaseDate).toBeNull()
+  })
 })

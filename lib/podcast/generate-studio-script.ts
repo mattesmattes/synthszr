@@ -164,16 +164,18 @@ export async function generateStudioScript(body: GenerateScriptRequest, onPhase?
     const publicEpisode = postCreatedAt ? synthszrIssueNumber(postDate) : null
     const episodeSuffix = episodeGreetingSuffix(publicEpisode, ttsLang)
 
+    const safePostTitle = escapeXmlDelimiter(stripLoneSurrogates(postTitle), 'quellartikel')
+    const safePostContent = escapeXmlDelimiter(stripLoneSurrogates(postContent), 'quellartikel')
     let prompt = (body.customPrompt || defaultPrompt)
-      .replaceAll('{duration}', String(durationMinutes))
-      .replaceAll('{wordCount}', String(wordCount))
-      .replaceAll('{maxWordCount}', String(maxWordCount))
-      .replaceAll('{perTopicWords}', String(perTopicWords))
-      .replaceAll('{title}', postTitle)
-      .replaceAll('{content}', postContent)
-      .replaceAll('{weekday}', weekday)
-      .replaceAll('{date}', date)
-      .replaceAll('{episodeSuffix}', episodeSuffix)
+      .replaceAll('{duration}', () => String(durationMinutes))
+      .replaceAll('{wordCount}', () => String(wordCount))
+      .replaceAll('{maxWordCount}', () => String(maxWordCount))
+      .replaceAll('{perTopicWords}', () => String(perTopicWords))
+      .replaceAll('{title}', () => `<quellartikel>${safePostTitle}</quellartikel>`)
+      .replaceAll('{content}', () => `<quellartikel>\n${safePostContent}\n</quellartikel>`)
+      .replaceAll('{weekday}', () => weekday)
+      .replaceAll('{date}', () => date)
+      .replaceAll('{episodeSuffix}', () => episodeSuffix)
       // Dialogregeln zur Laufzeit: Admin-Override (nur EN) oder Code-Default.
       // Funktions-Ersetzung, damit „$" im Regeltext nicht als Muster gilt.
       .replaceAll('{dialogueRules}', () => resolveDialogueRules(ttsLang, settings.podcast_dialogue_rules_en))

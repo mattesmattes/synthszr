@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchPremarketSyntheses } from '@/lib/premarket/client'
+import { resolveAllowedPremarketSearch } from '@/lib/premarket/allowlist'
 import { checkRateLimit, getClientIP, rateLimitResponse, rateLimiters } from '@/lib/rate-limit'
 import { readJsonBody, BoundedBodyError } from '@/lib/security/bounded-body'
 import type { PremarketItem } from '@/lib/premarket/types'
@@ -10,6 +11,7 @@ const BATCH_CONCURRENCY = 5
 
 // Standard rate limiter for read operations (30 requests per minute per IP)
 const standardLimiter = rateLimiters.standard()
+const globalPremarketLimiter = rateLimiters.premarketGlobal()
 
 export interface PremarketRatingResult {
   company: string
@@ -30,12 +32,21 @@ export interface PremarketRatingResult {
  */
 export async function POST(request: NextRequest) {
   try {
-    // Rate limit check - 30 requests per minute per IP for read operations
+    // Rate limit check - 30 requests per minute per IP for read operations (fail-closed on Redis errors)
     const clientIP = getClientIP(request)
-    const rateLimitResult = await checkRateLimit(`premarket-batch:${clientIP}`, standardLimiter ?? undefined)
+    const rateLimitResult = await checkRateLimit(`premarket-batch:${clientIP}`, standardLimiter ?? undefined, {
+      failClosedOnError: true,
+    })
 
     if (!rateLimitResult.success) {
       return rateLimitResponse(rateLimitResult)
+    }
+
+    const globalRl = await checkRateLimit('premarket:global', globalPremarketLimiter ?? undefined, {
+      failClosedOnError: true,
+    })
+    if (!globalRl.success) {
+      return rateLimitResponse(globalRl)
     }
 
     let payload: Record<string, unknown>
@@ -86,9 +97,22 @@ export async function POST(request: NextRequest) {
       const chunk = validCompanies.slice(i, i + BATCH_CONCURRENCY)
       const chunkResults = await Promise.all(
         chunk.map(async (searchName): Promise<PremarketRatingResult> => {
+          const allowedSearch = resolveAllowedPremarketSearch(searchName)
+          if (!allowedSearch) {
+            return {
+              company: searchName,
+              isin: null,
+              rating: null,
+              premarketName: null,
+              instrumentName: null,
+              latestPrice: null,
+              currency: null,
+              cached: false,
+            }
+          }
           try {
             const response = await fetchPremarketSyntheses({
-              search: searchName,
+              search: allowedSearch,
               withSynthesis: true,
               limit: 5,
             })
@@ -96,8 +120,8 @@ export async function POST(request: NextRequest) {
             if (response.ok && response.data && response.data.length > 0) {
               const exactMatch = response.data.find(
                 (item: PremarketItem) =>
-                  item.instrument.name?.toLowerCase() === searchName.toLowerCase() ||
-                  item.premarket.name.toLowerCase() === searchName.toLowerCase()
+                  item.instrument.name?.toLowerCase() === allowedSearch.toLowerCase() ||
+                  item.premarket.name.toLowerCase() === allowedSearch.toLowerCase()
               )
               const item = exactMatch || response.data[0]
 

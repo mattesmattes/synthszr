@@ -5,7 +5,7 @@
 
 import * as cheerio from 'cheerio'
 import { parseFeedItems, normalizeArticleUrl } from '@/lib/techmeme/feed'
-import { safeFetch } from '@/lib/security/ssrf'
+import { assertPublicUrl, safeFetch, SsrfBlockedError } from '@/lib/security/ssrf'
 import { readResponseBuffer } from '@/lib/security/bounded-body'
 import { sanitizeUrl } from '@/lib/utils/url-sanitizer'
 import type { DiscoveredCandidate, DiscoveryMethod, WebcrawlSource } from '@/lib/webcrawl/types'
@@ -257,7 +257,8 @@ export async function discoverFromSitemap(
       }
 
       if (allUrls.length > 0) break
-    } catch {
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) throw err
       // Try next sitemap URL
     }
   }
@@ -310,6 +311,7 @@ export async function discoverFromFirecrawlMap(
   siteUrl: string,
   limit: number,
 ): Promise<DiscoveredCandidate[]> {
+  await assertPublicUrl(siteUrl)
   const apiKey = process.env.FIRECRAWL_API_KEY
   if (!apiKey) return []
 
@@ -355,6 +357,7 @@ export async function discoverFromFirecrawlMap(
     }
     return out
   } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     console.warn('[WebCrawl v2] Firecrawl /map fehlgeschlagen:', siteUrl, err instanceof Error ? err.message : err)
     return []
   }
@@ -364,9 +367,15 @@ async function discoverFromJinaMarkdownLinks(
   siteUrl: string,
   limit: number,
 ): Promise<DiscoveredCandidate[]> {
+  if (/[\s\x00-\x1f\x7f]/.test(siteUrl)) {
+    throw new SsrfBlockedError('URL contains disallowed whitespace or control characters')
+  }
+  const canonicalUrl = new URL(siteUrl).toString()
+  await assertPublicUrl(canonicalUrl)
+
   let baseHost: string
   try {
-    baseHost = cleanHost(new URL(siteUrl).hostname)
+    baseHost = cleanHost(new URL(canonicalUrl).hostname)
   } catch {
     return []
   }
@@ -378,7 +387,7 @@ async function discoverFromJinaMarkdownLinks(
   }
 
   try {
-    const res = await safeFetch(`https://r.jina.ai/${siteUrl}`, {
+    const res = await safeFetch(`https://r.jina.ai/${canonicalUrl}`, {
       headers,
       timeoutMs: 18_000,
     })
@@ -399,7 +408,8 @@ async function discoverFromJinaMarkdownLinks(
       if (out.length >= limit) break
     }
     return out
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     return []
   }
 }
@@ -426,7 +436,8 @@ export async function discoverFromHtmlLinks(
       const links = extractLinksFromHtml(html, siteUrl, allowCrossDomain).slice(0, limit)
       if (links.length >= 3) return links
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SsrfBlockedError) throw err
     // Fall through to Jina markdown link discovery
   }
 
@@ -468,7 +479,8 @@ export async function discoverCandidatesForSource(
     try {
       const rss = dedupe(await discoverFromRss(source.feedUrl, cutoffMs, limit))
       if (rss.length > 0) return { candidates: rss, discoveredVia: 'rss' }
-    } catch {
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) throw err
       // Fall through to sitemap / HTML
     }
   }
