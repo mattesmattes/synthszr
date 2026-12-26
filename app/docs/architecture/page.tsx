@@ -91,7 +91,7 @@ export default async function ArchitecturePage() {
             <li><strong>Vercel</strong> hosts the entire app — single project, production on <Code>synthszr.com</Code>, preview URLs per PR.</li>
             <li><strong>Vercel Blob</strong> stores ad-promo images, article thumbnails, and podcast mp3s (public bucket).</li>
             <li><strong>Vercel Cron</strong> schedules every route under <Code>/api/cron/*</Code>; auth exclusively via <Code>Authorization: Bearer $CRON_SECRET</Code>. The <Code>x-vercel-cron</Code> header is an untrusted, spoofable request header and is not accepted.</li>
-            <li><strong>Vercel Analytics</strong> (<Code>@vercel/analytics</Code>) for base web-vitals alongside our own <Code>analytics_events</Code> table.</li>
+            <li><strong>Umami Analytics</strong> (first-party proxied via <Code>/u/script.js</Code> and <Code>/u/api/send</Code>) alongside our own <Code>analytics_events</Code> table.</li>
           </ul>
         </Subsection>
 

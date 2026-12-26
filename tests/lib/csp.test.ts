@@ -24,11 +24,11 @@ describe('production CSP', () => {
     expect(directive(prod, 'script-src')).not.toContain("'unsafe-eval'")
   })
 
-  it('restricts script-src to self plus the two known vercel origins', () => {
+  it('restricts script-src to self plus the preview-only vercel.live origin', () => {
     const scriptSrc = directive(prod, 'script-src')
     expect(scriptSrc).toContain("'self'")
-    expect(scriptSrc).toContain('https://va.vercel-scripts.com')
     expect(scriptSrc).toContain('https://vercel.live')
+    expect(scriptSrc).not.toContain('https://va.vercel-scripts.com')
     // No wildcards, no https: catch-all.
     expect(scriptSrc).not.toMatch(/\*|https:(?!\/\/)/)
   })
@@ -60,6 +60,8 @@ describe('production CSP', () => {
     // Browser den PUT, die Library wiederholt den Netzwerkfehler 10x mit
     // Backoff und der Upload-Spinner hängt minutenlang (Bug 2026-10-11).
     expect(directive(prod, 'connect-src')).toContain('https://vercel.com/api/blob/')
+    expect(directive(prod, 'connect-src')).not.toContain('va.vercel-scripts.com')
+    expect(directive(prod, 'connect-src')).not.toContain('vitals.vercel-insights.com')
     expect(directive(prod, 'media-src')).toContain('https://*.public.blob.vercel-storage.com')
     expect(directive(prod, 'frame-src')).toContain('https://vercel.live')
     expect(directive(prod, 'img-src')).toContain('data:')

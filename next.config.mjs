@@ -1,5 +1,8 @@
 import { buildContentSecurityPolicy } from './lib/security/csp.mjs'
 
+const rawUmamiHost = (process.env.UMAMI_HOST || 'https://cloud.umami.is').trim().replace(/\/+$/, '')
+const umamiHost = /^https:\/\//.test(rawUmamiHost) ? rawUmamiHost : 'https://cloud.umami.is'
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // X-Powered-By: Next.js nicht verraten (Info-Disclosure)
@@ -64,6 +67,9 @@ const nextConfig = {
       { source: '/.well-known/agent.json', destination: '/api/agents/card' },
       // Jahresrückblick: eigenständige statische Seite aus public/wrapped
       { source: '/wrapped', destination: '/wrapped/index.html' },
+      // First-party proxy for Umami Analytics (keeps CSP on 'self' & reduces adblocker false positives)
+      { source: '/u/script.js', destination: `${umamiHost}/script.js` },
+      { source: '/u/api/send', destination: `${umamiHost}/api/send` },
     ]
   },
 

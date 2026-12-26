@@ -132,7 +132,7 @@ export function ConsentBanner() {
                     Analytics
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Anonymous usage statistics (Vercel Analytics)
+                    Anonymous usage statistics (Umami Analytics)
                   </p>
                 </div>
                 <button
