@@ -2,7 +2,6 @@ import type React from "react"
 import type { Metadata } from "next"
 import { IBM_Plex_Serif, Space_Mono } from "next/font/google"
 import { Analytics } from "@/components/analytics"
-import { ConsentBanner } from "@/components/consent-banner"
 import { NewsletterPopup } from "@/components/newsletter-popup"
 import { PageTracker } from "@/components/analytics/page-tracker"
 import { SearchOverlay } from "@/components/search-overlay"
@@ -147,7 +146,6 @@ export default function RootLayout({
         <SearchOverlay />
         <PageTracker />
         <Analytics />
-        <ConsentBanner />
         <NewsletterPopup />
       </body>
     </html>

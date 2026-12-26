@@ -1,3 +1,5 @@
+import { isAnalyticsAllowed } from '@/lib/consent'
+
 declare global {
   interface Window {
     umami?: {
@@ -11,6 +13,7 @@ export function trackEvent(
   options?: { company?: string; locale?: string }
 ) {
   if (typeof window === 'undefined') return
+  if (!isAnalyticsAllowed()) return
   const payload = JSON.stringify({ eventType, path: window.location.pathname, ...options })
   try {
     if (navigator.sendBeacon) {

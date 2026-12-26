@@ -87,7 +87,15 @@ export default async function ImpressumPage({ params }: PageProps) {
           </div>
 
           <div className="mt-8 pt-6 border-t text-xs text-muted-foreground">
-            <p>Stand: Januar 2026</p>
+            <p>
+              {locale === 'de' || locale === 'nds'
+                ? 'Stand: Dezember 2026'
+                : locale === 'fr'
+                  ? 'Dernière mise à jour : décembre 2026'
+                  : locale === 'cs'
+                    ? 'Poslední aktualizace: prosinec 2026'
+                    : 'Last updated: December 2026'}
+            </p>
           </div>
         </article>
       </main>

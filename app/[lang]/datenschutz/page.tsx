@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { createAnonClient } from '@/lib/supabase/admin'
 import { PostContentView } from '@/components/post-content-view'
-import { ConsentSettingsButton } from '@/components/consent-banner'
+import { AnalyticsOptOutToggle } from '@/components/analytics-optout-toggle'
 import { SiteFooter } from '@/components/site-footer'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
@@ -137,21 +137,43 @@ export default async function DatenschutzPage({ params }: PageProps) {
             )}
           </section>
 
-          {/* Consent Settings Button - not part of translated content */}
-          <section className="mt-8 pt-6 border-t border-border">
+          {/* Analytics Opt-out (Art. 21 DSGVO) */}
+          <section id="analytics-optout" className="mt-8 pt-6 border-t border-border">
             <h2 className="text-lg font-semibold mb-2">
-              {locale === 'de' ? 'Einstellungen ändern' : 'Change Settings'}
+              {locale === 'de'
+                ? 'Widerspruch gegen die Reichweitenmessung (Opt-out)'
+                : locale === 'fr'
+                  ? "Opposition à la mesure d'audience (Opt-out)"
+                  : locale === 'cs'
+                    ? 'Námitka proti měření návštěvnosti (Opt-out)'
+                    : locale === 'nds'
+                      ? 'Wedderspröök gegen de Besökerstatistik (Opt-out)'
+                      : 'Opt out of anonymous analytics'}
             </h2>
             <p className="text-xs text-muted-foreground mb-3">
               {locale === 'de'
-                ? 'Sie können Ihre Datenschutz-Einstellungen jederzeit ändern:'
-                : 'You can change your privacy settings at any time:'}
+                ? 'Gemäß Art. 21 DSGVO können Sie der anonymen Reichweitenmessung (Umami & interne Zählung) jederzeit für diesen Browser widersprechen:'
+                : locale === 'fr'
+                  ? "Conformément à l'art. 21 du RGPD, vous pouvez vous opposer à tout moment à la mesure d'audience anonyme (Umami & compteur interne) pour ce navigateur :"
+                  : locale === 'cs'
+                    ? 'Podle čl. 21 GDPR můžete kdykoli vznést námitku proti anonymnímu měření návštěvnosti (Umami a interní měření) pro tento prohlížeč:'
+                    : locale === 'nds'
+                      ? 'Na Art. 21 DSGVO kannst du de anonyme Besökerstatistik (Umami & interne Tellen) för dissen Browser jümmer wedderspreken:'
+                      : 'Under Art. 21 GDPR, you can opt out of anonymous usage analytics (Umami & first-party counter) for this browser at any time:'}
             </p>
-            <ConsentSettingsButton />
+            <AnalyticsOptOutToggle locale={locale} />
           </section>
 
           <div className="mt-8 pt-6 border-t text-xs text-muted-foreground">
-            <p>{locale === 'de' ? 'Stand: November 2026' : 'Last updated: November 2026'}</p>
+            <p>
+              {locale === 'de' || locale === 'nds'
+                ? 'Stand: Dezember 2026'
+                : locale === 'fr'
+                  ? 'Dernière mise à jour : décembre 2026'
+                  : locale === 'cs'
+                    ? 'Poslední aktualizace: prosinec 2026'
+                    : 'Last updated: December 2026'}
+            </p>
           </div>
         </article>
       </main>
