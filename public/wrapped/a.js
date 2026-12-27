@@ -204,11 +204,11 @@ draw('stimmen', ['takes'], (el, all) => {
 
 // Balance: all votes as a field of dots
 draw('bilanz', ['kennzahlen'], (el, k) => {
-  const yes = k[0].agree, all = k[0].votes, w = el.clientWidth, c = w < 460 ? 9 : 12, n = Math.floor(w / c), h = Math.ceil(all / n) * c;
+  const yes = k[0].agree, all = k[0].votes, w = el.clientWidth, c = Math.round(Math.sqrt(w * 240 / all)), n = Math.floor(w / c), h = Math.ceil(all / n) * c;
   const {svg, bind, paint} = stage(el, w, h, `${all} votes as dots, ${yes} of them agree`);
   W.legend(el, [['Agree', C.g], ['Disagree', C.p]]);
   const dots = svg.selectAll('circle').data(d3.range(all)).join('circle').attr('cx', (i) => (i % n + 0.5) * c).attr('cy', (i) => (Math.floor(i / n) + 0.5) * c).attr('r', c * 0.4).attr('fill', (i) => paint(i < yes ? C.g : C.p, 'slant', [0, 0, w, h]));
-  W.from(el, dots, {r: W.seed('r', 0.35)}, {d: 300, delay: (i) => i * 1.8});
+  W.from(el, dots, {r: W.seed('r', 0.35)}, {d: 300, delay: (i) => i * 1850 / all});
   W.solid(el, svg, {layers: [{marks: dots, t: (i) => (i % n + Math.floor(i / n)) / (n + all / n), fall: 260, shine: 0.45}], spread: 1100});
   bind(dots, (i) => (i < yes ? ['Agree', `${num(yes)} of ${num(all)} votes`] : ['Disagree', `${num(all - yes)} of ${num(all)} votes`]));
 });
