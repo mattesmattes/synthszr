@@ -1,85 +1,96 @@
-import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { resampleChannel } from '@/lib/audio/codec'
+import { pcm16ToWav } from '@/lib/audio/wav'
+
+const TRANSCRIPTION_URL = 'https://api.openai.com/v1/audio/transcriptions'
+const TRANSCRIPTION_TIMEOUT_MS = 25_000
+const PRIMARY_MODEL = 'gpt-4o-mini-transcribe'
+const FALLBACK_MODEL = 'whisper-1'
+
+function float32ToPcm16Buffer(pcm: Float32Array): Buffer {
+  const data = new Int16Array(pcm.length)
+  for (let i = 0; i < pcm.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, pcm[i]))
+    data[i] = Math.round(clamped * 32767)
+  }
+  return Buffer.from(data.buffer)
+}
+
+async function requestTranscription(
+  apiKey: string,
+  wav: Buffer,
+  model: string,
+  lang: string,
+  vocabulary?: string,
+): Promise<{ ok: boolean; status: number; text: string; errorBody: string }> {
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'take.wav')
+  form.append('model', model)
+  form.append('language', lang === 'de' ? 'de' : 'en')
+  form.append('response_format', 'json')
+  if (vocabulary?.trim()) {
+    form.append('prompt', vocabulary.trim().slice(0, 400))
+  }
+
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), TRANSCRIPTION_TIMEOUT_MS)
+  try {
+    const response = await fetch(TRANSCRIPTION_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        text: '',
+        errorBody: await response.text().catch(() => ''),
+      }
+    }
+    const payload = (await response.json()) as { text?: string }
+    return {
+      ok: true,
+      status: response.status,
+      text: (payload.text ?? '').trim(),
+      errorBody: '',
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(`OpenAI Transcription API timeout after ${TRANSCRIPTION_TIMEOUT_MS}ms`)
+    }
+    throw err
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
+/** No-op retained for callers that previously released the local ONNX Whisper session. */
+export async function releaseRecognizer(): Promise<void> {}
 
 /**
- * Resolves a private, non-symlink ASR cache directory scoped to the current UID
- * when `PODCAST_ASR_CACHE` is unset.
+ * Transcribes a single suspect take via OpenAI Audio Transcriptions REST API
+ * (`gpt-4o-mini-transcribe` with automatic `whisper-1` fallback on 400/404).
+ * Runs in parallel with zero worker RAM / ONNX overhead.
  */
-export function resolveSafeAsrCacheDir(): string {
-  const uid = typeof process.getuid === 'function' ? process.getuid() : null
-  const dir = process.env.PODCAST_ASR_CACHE || join(tmpdir(), `synthszr-asr-${uid ?? 'user'}`)
-  mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const stat = lstatSync(dir)
-  if (stat.isSymbolicLink() || !stat.isDirectory()) {
-    throw new Error(`Unsafe ASR cache directory (symlink or non-directory): ${dir}`)
-  }
-  if (uid !== null && stat.uid !== uid) {
-    throw new Error(`Unsafe ASR cache directory owner mismatch: ${dir}`)
-  }
-  try {
-    chmodSync(dir, 0o700)
-  } catch {
-    // Non-fatal on filesystems without POSIX chmod semantics
-  }
-  return dir
-}
+export async function transcribeLocal(
+  pcm: Float32Array,
+  rate: number,
+  lang: string,
+  vocabulary?: string,
+): Promise<string> {
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) throw new Error('OPENAI_API_KEY not set')
 
-async function loadRecognizer() {
-  // Only model files are fetched on a cold start. No audio, text or prompt
-  // is sent to a transcription service. Offline workers use a prewarmed cache.
-  const { pipeline } = await import('@huggingface/transformers')
-  const revision = process.env.PODCAST_ASR_MODEL_REVISION?.trim() || undefined
-  return pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
-    cache_dir: resolveSafeAsrCacheDir(),
-    local_files_only: process.env.PODCAST_ASR_OFFLINE === '1',
-    ...(revision ? { revision } : {}),
-    dtype: 'q8',
-    device: 'cpu',
-    session_options: { intraOpNumThreads: 2, interOpNumThreads: 1 },
-  })
-}
+  const wav = pcm16ToWav(float32ToPcm16Buffer(pcm), rate)
+  let result = await requestTranscription(apiKey, wav, PRIMARY_MODEL, lang, vocabulary)
 
-let model: ReturnType<typeof loadRecognizer> | undefined
-let queue = Promise.resolve()
-
-/** Releases the cached ONNX Whisper session so mixing has full worker RAM. */
-export async function releaseRecognizer(): Promise<void> {
-  const current = model
-  model = undefined
-  if (!current) return
-  try {
-    const asr = await current
-    await (asr as { dispose?: () => Promise<void> }).dispose?.()
-  } catch {
-    // Ignore disposal errors; dropping the reference still allows GC.
+  if (!result.ok && (result.status === 400 || result.status === 404)) {
+    result = await requestTranscription(apiKey, wav, FALLBACK_MODEL, lang, vocabulary)
   }
-}
 
-/** Serialize CPU inference within a worker. TTS network requests still run in parallel. */
-export function transcribeLocal(pcm: Float32Array, rate: number, lang: string, vocabulary?: string): Promise<string> {
-  const task = queue.then(async () => {
-    model ??= loadRecognizer().catch(error => { model = undefined; throw error })
-    const asr = await model
-    const data = resampleChannel(pcm, rate, 16000)
-    const padded = new Float32Array(data.length + 9600)
-    padded.set(data, 3200)
-    // A second reading may favor the vocabulary of the show. No ordering,
-    // forced tokens or script prompt. The first reading is always blind.
-    const words = vocabulary?.match(/[\p{L}\p{N}'’]+/gu) ?? []
-    const ids = new Set(words.flatMap(word => asr.tokenizer.encode(' ' + word, { add_special_tokens: false })))
-    const bias = (_input: bigint[][], logits: { data: Float32Array }) => {
-      for (const id of ids) logits.data[id] += 2.5
-      return logits
-    }
-    const result = await asr(padded, {
-      ...(ids.size ? { logits_processor: [bias] } : {}),
-      language: lang === 'de' ? 'german' : 'english', task: 'transcribe',
-      chunk_length_s: 28, stride_length_s: 4, max_new_tokens: 200, no_repeat_ngram_size: 8,
-    })
-    return (Array.isArray(result) ? result[0] : result)?.text?.trim() ?? ''
-  })
-  queue = task.then(() => {}, () => {})
-  return task
+  if (!result.ok) {
+    throw new Error(`OpenAI Transcription API error: ${result.status} - ${result.errorBody.slice(0, 300)}`)
+  }
+
+  return result.text
 }

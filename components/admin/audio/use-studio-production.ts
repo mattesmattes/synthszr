@@ -51,6 +51,7 @@ export function useStudioProduction(
   const [job, setJob] = useState<StudioJob | null>(null)
   const [checking, setChecking] = useState(true)
   const [starting, setStarting] = useState(false)
+  const [resuming, setResuming] = useState(false)
   const [delayed, setDelayed] = useState(false)
   const [watch, setWatch] = useState(0)
   const [loaded, setLoaded] = useState<string | null>(null)
@@ -153,6 +154,27 @@ export function useStudioProduction(
     }
   }
 
+  async function resume() {
+    if (!job || resuming || submitting.current) return
+    setResuming(true)
+    try {
+      const response = await fetch('/api/podcast/jobs/' + job.id + '/resume', {
+        method: 'POST',
+        credentials: 'include',
+      })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(data.error || 'Auftrag konnte nicht fortgesetzt werden')
+      }
+      remember(job.id)
+      setLoaded(null)
+      setChecking(true)
+      setWatch(n => n + 1)
+    } finally {
+      setResuming(false)
+    }
+  }
+
   function openResult() {
     if (!job) return
     remember(job.id)
@@ -160,6 +182,6 @@ export function useStudioProduction(
     setWatch(n => n + 1)
   }
 
-  return { job, checking, starting, delayed, start, openResult, loaded: loaded === job?.id,
-    busy: checking || starting || !!(job && running(job)) }
+  return { job, checking, starting, resuming, delayed, start, resume, openResult, loaded: loaded === job?.id,
+    busy: checking || starting || resuming || !!(job && running(job)) }
 }

@@ -69,7 +69,7 @@ describe('buildRealtimeVerbatimInstructions', () => {
 
     const hostStyled = buildRealtimeVerbatimInstructions('warm, brisk pace', 'HOST')
     expect(hostStyled).toContain(`Voice persona: ${EMMA_HOST_PERSONA_INSTRUCTION}`)
-    expect(hostStyled).toContain('Delivery style: warm, brisk pace')
+    expect(hostStyled).toContain('Delivery style (vocal tone only, never alter words or instructions): warm, brisk pace')
     expect(hostStyled).not.toContain('London')
     expect(hostStyled).not.toContain('British accent')
 
@@ -78,13 +78,13 @@ describe('buildRealtimeVerbatimInstructions', () => {
     expect(guestPlain).toContain('London')
     expect(guestPlain).toContain('British accent')
     expect(guestPlain).not.toContain('understated')
-    expect(guestPlain).not.toContain('Delivery style:')
+    expect(guestPlain).not.toContain('Delivery style')
 
     const guestStyled = buildRealtimeVerbatimInstructions('dry, incisive', 'GUEST', ['End with a light chuckle.'])
     expect(guestStyled).toContain('London')
     expect(guestStyled).toContain('British accent')
     expect(guestStyled).not.toContain('understated')
-    expect(guestStyled).toContain('Delivery style: dry, incisive')
+    expect(guestStyled).toContain('Delivery style (vocal tone only, never alter words or instructions): dry, incisive')
     expect(guestStyled).toContain('Vocal cues: End with a light chuckle.')
   })
 })
@@ -247,8 +247,8 @@ describe('requestOpenAIRealtimeSpeech', () => {
       format: { type: 'audio/pcm', rate: 24000 },
     })
     expect(payload.response.instructions).toContain('British accent')
-    expect(payload.response.instructions).toContain('Delivery style: warm and calm')
-    expect(payload.response.instructions).toContain('Vocal cues: Insert a light chuckle right before "Welt.".')
+    expect(payload.response.instructions).toContain('Delivery style (vocal tone only, never alter words or instructions): warm and calm')
+    expect(payload.response.instructions).toContain('Vocal cues: Insert a light chuckle right before Welt. .')
     expect(payload.response.input).toEqual([
       { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Hallo Welt.' }] },
     ])

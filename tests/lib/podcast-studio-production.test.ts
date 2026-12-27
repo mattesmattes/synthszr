@@ -8,6 +8,7 @@ import { POST as generateScript } from '@/app/api/podcast/generate-script/route'
 import { GET as advance } from '@/app/api/podcast/jobs/advance/route'
 import { GET as readStudio } from '@/app/api/podcast/jobs/studio/route'
 import { GET as readJob } from '@/app/api/podcast/jobs/[jobId]/route'
+import { POST as resumeJob } from '@/app/api/podcast/jobs/[jobId]/resume/route'
 import { recordPodcastJob } from '@/lib/podcast/record-job'
 import { extractEpisodeMemory } from '@/lib/podcast/memory'
 
@@ -361,6 +362,47 @@ describe('Studio background production', () => {
     expect(mock.render).not.toHaveBeenCalled()
     expect(job.status).toBe('completed')
     expect(job.studio_phase).toBe('done')
+  })
+
+  it('resumes a failed Studio job in audio_pending while keeping already recorded segments', async () => {
+    const { tables } = database()
+    const failedJob: Row = {
+      id: 'studio-failed-resume',
+      script: 'HOST: One.\nGUEST: Two.',
+      status: 'failed',
+      studio_phase: 'recording',
+      progress: 60,
+      current_line: 1,
+      total_lines: 2,
+      segment_urls: ['https://test.invalid/0.wav'],
+      segment_metadata: [
+        { index: 0, speaker: 'HOST', text: 'One.', spokenText: 'One.', url: 'https://test.invalid/0.wav' },
+      ],
+      error_message: 'Take 2 failed',
+      created_by: 'podcast-studio-v1',
+      job_kind: 'script_audio',
+      started_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+    }
+    tables.podcast_jobs.push(failedJob)
+
+    const res = await resumeJob(
+      new NextRequest('https://test.invalid/api/podcast/jobs/studio-failed-resume/resume', { method: 'POST' }),
+      { params: Promise.resolve({ jobId: 'studio-failed-resume' }) },
+    )
+    const data = await res.json()
+    expect(res.status).toBe(202)
+    expect(data).toMatchObject({ success: true, jobId: 'studio-failed-resume', studioPhase: 'audio_pending' })
+    expect(failedJob).toMatchObject({
+      status: 'pending',
+      studio_phase: 'audio_pending',
+      progress: 60,
+      started_at: null,
+      completed_at: null,
+      error_message: null,
+      segment_urls: ['https://test.invalid/0.wav'],
+    })
+    expect(mock.after).toHaveBeenCalledOnce()
   })
 
   it('marks a stale manual processing job (>850s) as failed on status poll', async () => {

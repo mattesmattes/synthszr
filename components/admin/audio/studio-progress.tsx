@@ -57,6 +57,15 @@ export function StudioProgress({ studio, title, disabled }: {
           </p>
         </div>
         {active && <span className="font-medium tabular-nums">{job.progress} %</span>}
+        {failed && (
+          <Button
+            size="sm"
+            disabled={checking || disabled || studio.resuming}
+            onClick={() => { void studio.resume() }}
+          >
+            {studio.resuming ? <><Loader2 className="mr-1.5 size-3.5 animate-spin" />Setze fort …</> : 'Ab hier fortsetzen'}
+          </Button>
+        )}
         {!active && !loaded && <Button variant="outline" size="sm" disabled={checking || disabled} onClick={openResult}>{failed ? 'Auftrag laden' : 'Ergebnis laden'}</Button>}
       </div>
       {active && <>

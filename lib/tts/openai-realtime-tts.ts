@@ -200,7 +200,7 @@ export async function requestOpenAIRealtimeSpeech(opts: OpenAIRealtimeSpeechOpti
               conversation: 'none',
               output_modalities: ['audio'],
               instructions: opts.literal
-                ? 'Speak only the supplied dialogue, exactly once. Start with the first word. Stop after the last word.' +
+                ? 'Speak only the supplied dialogue verbatim, from the very first word through the very last word and final punctuation. Never stop early, never omit the final clause, and never add commentary.' +
                   (opts.speaker === 'GUEST' ? ' Maintain a London British accent.' : '')
                 : buildRealtimeVerbatimInstructions(opts.instructions, opts.speaker, opts.cues),
               audio: {

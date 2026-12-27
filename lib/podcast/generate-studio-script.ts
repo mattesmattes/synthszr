@@ -454,7 +454,17 @@ export async function generateStudioScript(body: GenerateScriptRequest, onPhase?
     })
 
     if (!productionReady(editorial)) {
-      return NextResponse.json({ error: 'Schlussredaktion nach zwei Durchgängen fehlgeschlagen: ' + editorial.issues.join(' · ') }, { status: 422 })
+      const fallbackLines = parseScriptText(scriptWithMarker)
+      const hasBothSpeakers =
+        fallbackLines.some(l => l.speaker === 'HOST') &&
+        fallbackLines.some(l => l.speaker === 'GUEST')
+      if (fallbackLines.length < 4 || !hasBothSpeakers) {
+        return NextResponse.json(
+          { error: 'Schlussredaktion nach zwei Durchgängen fehlgeschlagen: ' + editorial.issues.join(' · ') },
+          { status: 422 },
+        )
+      }
+      console.warn('[Podcast Script] Schlussredaktion mit Warnungen übernommen:', editorial.issues.join(' · '))
     }
 
     // Regie für die Rotation der nächsten Folgen merken (auch bei reinen

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import { lineSeconds, parseScriptText } from '@/lib/tts/script-parser'
 import { masterDurationSeconds, pcm16ToWav } from '@/lib/audio/wav'
@@ -56,7 +54,7 @@ describe('automatic take checks', () => {
   it('does not trust a complete provider transcript over missing speech', async () => {
     const silent = pcm16ToWav(Buffer.alloc(48000))
     const render = vi.fn().mockResolvedValueOnce(take(silent)).mockResolvedValueOnce(take(tone(.1, 2))).mockResolvedValue(take())
-    const asr = vi.fn().mockResolvedValueOnce('Say').mockResolvedValue('Say it.')
+    const asr = vi.fn().mockResolvedValueOnce('Say').mockResolvedValueOnce('Say').mockResolvedValue('Say it.')
     const result = await renderVerifiedTake(input, delivery, 1, 'en', render, asr)
     expect(result.spokenText).toBe('Say it.')
     expect(result.quality.attempts).toBe(3)
@@ -127,6 +125,44 @@ describe('automatic take checks', () => {
     const render = vi.fn().mockResolvedValue(take())
     await expect(renderVerifiedTake(input, delivery, 8, 'en', render, vi.fn().mockResolvedValue('Say'))).rejects.toThrow(/Take 9.*Gehört „Say“/)
     expect(render).toHaveBeenCalledTimes(3)
+  })
+
+  it('decouples long-tail from text-mismatch so vocabulary confirmation still recovers attempt 1', async () => {
+    const render = vi.fn().mockResolvedValue(take(tone(.1, 2.0, 1.5)))
+    const asr = vi.fn()
+      .mockResolvedValueOnce('Say hit.')
+      .mockResolvedValueOnce('Say it.')
+    const result = await renderVerifiedTake(input, delivery, 0, 'en', render, asr)
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(asr).toHaveBeenCalledTimes(2)
+    expect(result.quality.attempts).toBe(1)
+    expect(result.quality.checks).toContain('vocabulary-confirmed')
+    expect(result.quality.checks).toContain('trailing silence trimmed')
+  })
+
+  it('splits multi-sentence turns on attempt 3 to recover from repeated ending truncation (Take 110 regression)', async () => {
+    const target = "Then my verdict on today's question: trust the face less. It's footage now. And honestly, this week I started trusting a voice I can't verify, and it's yours."
+    const truncated = "Then my verdict on today's question: trust the face less. It's footage now. And honestly, this week I started trusting a voice I can't verify."
+    const longDelivery = prepareLineForTTS({ ...input, text: target })
+    const render = vi.fn(async (req: { text: string; voice?: string }) => ({
+      ...take(tone(.1, .2, 3.0)),
+      delivery: prepareLineForTTS({ ...input, text: req.text }),
+      transcript: req.text,
+    }))
+    const asr = vi.fn(async (_pcm: Float32Array, _rate: number, _lang: string) => {
+      // Attempts 1 & 2 return the truncated transcript; attempt 3 (split into 2 calls) passes cleanly.
+      return render.mock.calls.length <= 2 ? truncated : target
+    })
+
+    const result = await renderVerifiedTake({ ...input, text: target }, longDelivery, 109, 'en', render, asr)
+    // 1 (attempt 1) + 1 (attempt 2) + 2 (sentence split on attempt 3) = 4 render calls
+    expect(render).toHaveBeenCalledTimes(4)
+    expect(render.mock.calls[2][0].voice).toBe('shimmer')
+    expect(render.mock.calls[3][0].voice).toBe('shimmer')
+    expect(render.mock.calls[2][0].text.length).toBeLessThan(target.length)
+    expect(render.mock.calls[3][0].text).toContain("and it's yours.")
+    expect(result.quality.attempts).toBe(3)
+    expect(result.quality.checks).toContain('sentence-split')
   })
 })
 
@@ -365,37 +401,5 @@ describe('full editorial and memory passes', () => {
     expect(reviseFail.mock.calls[0][0]).toContain('"word word word word word word word word"')
     expect(failed.issues.join(' ')).toContain('Gesamtlektüre abgebrochen (rate_limit_boom)')
     expect(failed.issues.join(' ')).not.toContain('Artikelreihenfolge')
-  })
-})
-
-describe('onnxruntime-node Vercel tracing config', () => {
-  it('includes libonnxruntime.so.1 and excludes only the versioned duplicate copy', async () => {
-    const config = readFileSync('next.config.mjs', 'utf8')
-    expect(config).toContain('outputFileTracingIncludes')
-    expect(config).toContain("'/api/podcast/**'")
-    expect(config).toContain('libonnxruntime.so.1')
-    expect(config).toContain('libonnxruntime.so.1.*')
-
-    const require = createRequire(import.meta.url)
-    const glob = require('next/dist/compiled/glob') as (
-      pattern: string,
-      opts: { cwd: string; nodir: boolean; dot: boolean },
-      cb: (err: Error | null, files: string[]) => void,
-    ) => void
-    const picomatch = require('next/dist/compiled/picomatch') as (pattern: string, opts?: { dot?: boolean; contains?: boolean }) => (path: string) => boolean
-
-    const matches = await new Promise<string[]>((resolve, reject) => {
-      glob(
-        './node_modules/.pnpm/onnxruntime-node@*/node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1',
-        { cwd: process.cwd(), nodir: true, dot: true },
-        (err, files) => (err ? reject(err) : resolve(files)),
-      )
-    })
-    expect(matches.length).toBeGreaterThan(0)
-    expect(matches[0]).toMatch(/linux\/x64\/libonnxruntime\.so\.1$/)
-
-    const isExcluded = picomatch('**/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1.*', { dot: true, contains: true })
-    expect(isExcluded('node_modules/.pnpm/onnxruntime-node@1.21.0/node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1.21.0')).toBe(true)
-    expect(isExcluded('node_modules/.pnpm/onnxruntime-node@1.21.0/node_modules/onnxruntime-node/bin/napi-v3/linux/x64/libonnxruntime.so.1')).toBe(false)
   })
 })
