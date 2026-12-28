@@ -1145,6 +1145,59 @@ a.synthszr-chart-pill:hover {
   color: var(--neon-cyan-fg);
 }
 
+/* ===== Footer: Markenleiste wie auf codecrash.ai =====
+ * Anordnung der vier Marken, Wert für Wert aus dem Stylesheet von codecrash.ai:
+ * ab 560 px eine Reihe, bis 559 px ein 2×2-Raster mit 88 px hohen Zellen und
+ * einem Linienkreuz, das zu den Enden hin ausläuft. Das Raster rechnet mit
+ * genau vier Kindern (components/footer-brands.tsx); Seitenrand und Abstände
+ * des Bandes an derselben Grenze stehen in components/site-footer.tsx.
+ * Ohne @layer, damit die Regeln über den Utilities liegen.
+ */
+.footer-brands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 28px;
+}
+
+@media (max-width: 559px) {
+  .footer-brands {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0;
+    width: 100%;
+    position: relative;
+  }
+
+  .footer-brands > * {
+    place-self: center;
+  }
+
+  /* Die Links geben der Zeile ihre Höhe, der Code-Crash-Schalter sitzt mittig darin. */
+  .footer-brands > a {
+    height: 88px;
+  }
+
+  .footer-brands::before,
+  .footer-brands::after {
+    content: "";
+    position: absolute;
+  }
+
+  .footer-brands::before {
+    inset: 50% 0 auto;
+    height: 1px;
+    background: linear-gradient(90deg, #0000, #2f2f34 24%, #6e6e73 50%, #2f2f34 76%, #0000);
+  }
+
+  .footer-brands::after {
+    inset: 0 auto 0 50%;
+    width: 1px;
+    background: linear-gradient(#0000, #2f2f34 24%, #6e6e73 50%, #2f2f34 76%, #0000);
+  }
+}
+
 /* ───────────────────────────────────────────────────────────────────────────
  * ADMIN THEME — Scoped Design System ("Editorial Workbench")
  * Strictly scoped to .admin-theme so the public synthszr.com frontend
