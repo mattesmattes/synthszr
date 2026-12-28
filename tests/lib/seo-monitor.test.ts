@@ -105,6 +105,32 @@ describe('Paired glossary experiments', () => {
     expect(JSON.parse(mock.mock.calls[0][1].body)).toMatchObject({ siteUrl: PROPERTY, inspectionUrl: PROPERTY.slice(0, -1) + control })
   })
 
+  it('preserves successful inspections when a single URL fails and retries only that URL', async () => {
+    const ok = () => Response.json({ inspectionResult: { indexStatusResult: status } })
+    const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(ok()).mockResolvedValueOnce(ok())
+    vi.stubGlobal('fetch', mock)
+    const pending = [control, legacy]
+    const result = {}
+    await expect(inspectTitles('test', result, pending, Date.now() + 1000)).rejects.toThrow('Google 500')
+    expect(result).toEqual({ [legacy]: '2026-12-28' })
+    expect(pending).toEqual([control])
+    await inspectTitles('test', result, pending, Date.now() + 1000)
+    expect(pending).toHaveLength(0)
+    expect(mock).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops the current run when Google reports a quota error', async () => {
+    const pending = [...testPaths].slice(0, 6)
+    const initial = [...pending]
+    const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockImplementation(() => Promise.resolve(Response.json({ inspectionResult: { indexStatusResult: status } })))
+    vi.stubGlobal('fetch', mock)
+    await expect(inspectTitles('test', {}, pending, Date.now() + 2000)).rejects.toThrow('Google 429')
+    expect(pending).toEqual([initial[4], initial[5], initial[0]])
+    expect(mock).toHaveBeenCalledTimes(4)
+  })
+
   it.each([['de', 71], ['en', 92]] as const)('compares matched %s pairs over complete periods', (lang, count) => {
     expect(evaluateExperiment(lang, days, crawls)).toMatchObject({
       total: count, checked: count, matched: count, effect: 1, rankEffect: 0, reason: null,

@@ -4,7 +4,9 @@ const endpoint = 'https://www.googleapis.com/webmasters/v3/sites/' + encodeURICo
 const inspection = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect'
 export const READ_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly'
 
-export class SearchError extends Error {}
+export class SearchError extends Error {
+  constructor(message: string, readonly status?: number) { super(message) }
+}
 
 async function request(url: string, token: string, body?: object) {
   const response = await fetch(url, {
@@ -13,7 +15,7 @@ async function request(url: string, token: string, body?: object) {
     body: body && JSON.stringify(body),
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20000),
   })
-  if (!response.ok) throw new SearchError('Google ' + response.status)
+  if (!response.ok) throw new SearchError('Google ' + response.status, response.status)
   return response.json()
 }
 
@@ -67,17 +69,34 @@ export async function loadDay(token: string, day: string, property: SearchRow[])
 // Inspect only the fixed title cohorts and retain the first confirmed post-deployment crawl.
 // Limit the request rate and checkpoint progress even if Google interrupts a batch.
 export async function inspectTitles(token: string, crawls: Crawls, pending: string[], deadline: number) {
-  while (pending.length && Date.now() < deadline) {
-    const batch = pending.slice(0, 4)
+  let remaining = pending.length
+  let failure: unknown
+  while (remaining && Date.now() < deadline) {
+    const batch = pending.slice(0, Math.min(4, remaining))
     if (batch.some(path => !testPaths.has(path))) throw new SearchError('Unbekannte Testseite')
-    const results = await Promise.all(batch.map(async path => {
+    const results = await Promise.allSettled(batch.map(async path => {
       const data = await request(inspection, token, {
         siteUrl: PROPERTY, inspectionUrl: PROPERTY.slice(0, -1) + path, languageCode: 'de-DE',
       })
       return confirmedCrawl(path, data.inspectionResult?.indexStatusResult)
     }))
-    results.forEach((day, i) => { if (day) crawls[batch[i]] = day })
+    // Retain successful checks even when one URL fails. Rotate failures behind
+    // unchecked URLs, but do not keep hitting Google on quota or access errors.
     pending.splice(0, batch.length)
-    if (pending.length) await new Promise(resolve => setTimeout(resolve, 500))
+    remaining -= batch.length
+    let stop = true
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'fulfilled') {
+        stop = false
+        if (result.value) crawls[batch[i]] = result.value
+      } else {
+        pending.push(batch[i])
+        failure = result.reason
+      }
+    }
+    if (stop || results.some(r => r.status === 'rejected' && r.reason instanceof SearchError &&
+      [401, 403, 429].includes(r.reason.status ?? 0))) break
+    if (remaining) await new Promise(resolve => setTimeout(resolve, 500))
   }
+  if (failure) throw failure
 }
