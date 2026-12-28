@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const mocks = vi.hoisted(() => ({
@@ -146,19 +146,27 @@ describe('listRecentComments content projection', () => {
 })
 
 describe('GET /api/gmail/status?quick=1', () => {
-  it('returns updatedAt without invoking GmailClient.getProfile', async () => {
+  // Leer → Default-Postfach synthszrinbox@gmail.com, unabhängig von .env.local.
+  beforeEach(() => { vi.stubEnv('GMAIL_NEWSLETTER_ACCOUNT', '') })
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  function storedToken(email: string) {
     mocks.from.mockImplementation(() => ({
       select: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       maybeSingle: vi.fn().mockResolvedValue({
         data: {
-          email: 'news@synthszr.com',
+          email,
           updated_at: '2026-12-06T08:00:00.000Z',
           refresh_token: 'refresh-tok',
         },
         error: null,
       }),
     }))
+  }
+
+  it('returns updatedAt without invoking GmailClient.getProfile', async () => {
+    storedToken('synthszrinbox@gmail.com')
 
     const { GET } = await import('@/app/api/gmail/status/route')
     const res = await GET(new NextRequest('https://www.synthszr.com/api/gmail/status?quick=1'))
@@ -167,11 +175,28 @@ describe('GET /api/gmail/status?quick=1', () => {
     expect(res.status).toBe(200)
     expect(body).toEqual({
       connected: true,
-      email: 'news@synthszr.com',
+      email: 'synthszrinbox@gmail.com',
+      expectedEmail: 'synthszrinbox@gmail.com',
       updatedAt: '2026-12-06T08:00:00.000Z',
     })
     expect(mocks.gmailConstructor).not.toHaveBeenCalled()
     expect(mocks.gmailGetProfile).not.toHaveBeenCalled()
+  })
+
+  it('meldet ein fremdes Konto auch im Schnellpfad als nicht verbunden', async () => {
+    storedToken('news@synthszr.com')
+
+    const { GET } = await import('@/app/api/gmail/status/route')
+    const res = await GET(new NextRequest('https://www.synthszr.com/api/gmail/status?quick=1'))
+    const body = await res.json()
+
+    expect(body).toMatchObject({
+      connected: false,
+      email: 'news@synthszr.com',
+      expectedEmail: 'synthszrinbox@gmail.com',
+    })
+    expect(body.error).toContain('Falsches Konto verbunden')
+    expect(mocks.gmailConstructor).not.toHaveBeenCalled()
   })
 })
 

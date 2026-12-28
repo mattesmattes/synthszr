@@ -9,16 +9,16 @@
  *   und misst ihre Dauer aus dem Kopf; ein Testlauf ohne Post ändert
  *   Persönlichkeit und Episoden-Gedächtnis nicht mehr (Befund: 20
  *   Gedächtniszeilen ohne Post aus alten Tests).
- * - Der Mischer dekodiert Segmente über decodeAudio (WAV oder MP3).
+ * - Der Mischer nimmt WAV- und MP3-Segmente nebeneinander an.
  */
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderLine } from '@/lib/tts/render-line'
 import { pcm16ToWav } from '@/lib/audio/wav'
+import { mixPodcast } from '@/lib/audio/podcast-mix'
 
 const PROCESS_ROUTE = readFileSync('lib/podcast/record-job.ts', 'utf-8')
 const JOBS_ROUTE = readFileSync('app/api/podcast/jobs/route.ts', 'utf-8')
-const MIXER = readFileSync('lib/audio/podcast-mix.ts', 'utf-8')
 const ADMIN_PAGE = readFileSync('app/admin/audio/page.tsx', 'utf-8')
 const SETTINGS_API = readFileSync('app/api/admin/tts-settings/route.ts', 'utf-8')
 
@@ -89,10 +89,19 @@ describe('Audio-Job und Mischer', () => {
     }
   })
 
-  it('dekodiert Segmente als WAV oder MP3', () => {
-    expect(MIXER).not.toMatch(/decodeMP3\((segments\[0\]|segments\[i\]|seg)\.buffer\)/)
-    expect(MIXER).toContain('await decodeAudio(s.buffer)')
-    expect(MIXER).toContain('speechBounds(pcm, rate)')
+  it('dekodiert Segmente als WAV oder MP3', async () => {
+    // 0,5 s Stille, 1 s Ton, 0,5 s Stille: gewertet wird nur der hörbare Teil.
+    const pcm = new Int16Array(48000)
+    for (let i = 12000; i < 36000; i++) pcm[i] = Math.round(6000 * Math.sin(i * 0.13))
+    const wav = { buffer: pcm16ToWav(Buffer.from(pcm.buffer)), speaker: 'HOST' as const, text: 'Erste Zeile.' }
+    const mp3 = { buffer: await mixPodcast([wav], {}), speaker: 'GUEST' as const, text: 'Zweite Zeile.' }
+    expect(wav.buffer.toString('latin1', 0, 4)).toBe('RIFF')
+    expect(mp3.buffer.toString('latin1', 0, 4)).not.toBe('RIFF')
+
+    const durations: number[] = []
+    await mixPodcast([wav, mp3], { onTiming: (i, _start, duration) => { durations[i] = duration } })
+    expect(durations).toHaveLength(2)
+    for (const duration of durations) expect(Math.abs(duration - 1)).toBeLessThan(0.1)
   })
 
   it('prüft Gemini-Modell und -Stimmen beim Anlegen des Jobs', () => {

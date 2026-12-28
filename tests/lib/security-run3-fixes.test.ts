@@ -252,11 +252,13 @@ describe('Run-3 Security Audit Fixes', () => {
         description: 'Kurzbeschreibung.',
         description_en: 'Short description.',
         features: [
-          { dimension: 'Pricing', value: '$20/mo', source_url: 'https://official.example.com/docs' },
+          { dimension: 'Pricing', value: '$20/mo', source_url: 'https://official.example.com/pricing' },
+          // Gleiche Domain reicht seit Run 4 nicht mehr: Die Seite muss selbst Suchtreffer sein.
+          { dimension: 'License', value: 'MIT', source_url: 'https://official.example.com/docs' },
           { dimension: 'Context', value: '128k', source_url: 'https://ungrounded.evil.example/fake' },
         ],
       },
-      new Set(['Pricing', 'Context']),
+      new Set(['Pricing', 'License', 'Context']),
       allowed,
     )
     expect(parsed.features).toEqual([{ dimension: 'Pricing', value: '$20/mo', valueEn: undefined }])

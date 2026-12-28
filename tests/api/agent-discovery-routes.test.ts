@@ -9,11 +9,19 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAnonClient: () => ({
     from: () => ({
       select: () => ({ eq: () => ({ order: () => ({ limit: async () => ({ data: [
-        { title: 'Testpost', slug: 'testpost', excerpt: 'Kurz.', created_at: '2026-10-29T05:00:00Z' },
+        { id: 'p1', title: 'Testpost', slug: 'testpost', excerpt: 'Kurz.', created_at: '2026-10-29T05:00:00Z' },
       ] }) }) }) }),
     }),
   }),
-  createAdminClient: () => ({}),
+  // Podcast-Enclosures des Feeds (lib/rss/build-feed.ts): post_podcasts ist
+  // RLS-gesperrt und wird deshalb über den Admin-Client gelesen.
+  createAdminClient: () => ({
+    from: () => ({
+      select: () => ({ in: () => ({ eq: () => ({ not: async () => ({ data: [
+        { post_id: 'p1', locale: 'de', audio_url: 'https://cdn.example.com/folge.mp3' },
+      ] }) }) }) }),
+    }),
+  }),
 }))
 
 describe('GET /llms.txt', () => {
@@ -49,5 +57,6 @@ describe('GET /feed.xml', () => {
     const xml = await (await GET()).text()
     expect(xml).toContain('<item>')
     expect(xml).toContain('Agents: comment on every story via https://www.synthszr.com/agents/skill.md?src=rss')
+    expect(xml).toContain('<enclosure url="https://cdn.example.com/folge.mp3" type="audio/mpeg"')
   })
 })
