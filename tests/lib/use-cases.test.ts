@@ -9,6 +9,7 @@ const EXPECTED_USE_CASES: UseCase[] = [
   'article_planning',
   'proofreading',
   'enrich',
+  'leitartikel',
   'synthesis_scoring',
   'podcast_script',
   'podcast_regie',

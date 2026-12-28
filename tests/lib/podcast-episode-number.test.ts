@@ -54,7 +54,8 @@ describe('Begrüßung und Prompt-Abschnitt', () => {
 
   it('die Route setzt Nummer und Jubiläum in den Prompt ein', () => {
     const route = readFileSync('lib/podcast/generate-studio-script.ts', 'utf-8')
-    expect(route).toContain(".replaceAll('{episodeSuffix}', episodeSuffix)")
+    // Funktions-Ersetzung wie bei allen Platzhaltern: „$“ gilt nicht als Muster.
+    expect(route).toContain(".replaceAll('{episodeSuffix}', () => episodeSuffix)")
     expect(route).toContain('milestonePromptSection(publicEpisode, ttsLang)')
     expect(route).toContain('synthszrIssueNumber(postDate)')
   })

@@ -93,7 +93,18 @@ describe('/api/mcp (Remote MCP endpoint)', () => {
     expect(initRes.result.serverInfo.name).toBe('synthszr')
 
     const listRes = await (await POST(rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).json()
-    expect(listRes.result.tools).toHaveLength(4)
+    // Namentlich statt nur gezählt: Der Endpunkt ist öffentlich, ein neues
+    // Werkzeug soll hier bewusst eingetragen werden.
+    expect(listRes.result.tools.map((t: { name: string }) => t.name)).toEqual([
+      'synthszr_list_stories',
+      'synthszr_register_agent',
+      'synthszr_post_take',
+      'synthszr_agent_status',
+      'synthszr_get_stock_rating',
+      'synthszr_get_company_profile',
+      'synthszr_get_ai_rankings',
+      'synthszr_lookup_glossary',
+    ])
   })
 
   it('synthszr_list_stories reads public feed without an API key', async () => {
