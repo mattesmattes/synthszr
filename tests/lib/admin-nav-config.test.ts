@@ -27,18 +27,20 @@ const EXPECTED_HREFS = [
   '/admin/premarket',
   '/admin/daily-repo',
   '/admin/newsletters',
+  '/admin/webcrawl',
   '/admin/subscriptions',
   '/admin/credentials',
   '/admin/subscribers',
   '/admin/newsletter-send',
   '/admin/statistics',
+  '/admin/seo',
   '/admin/settings',
   '/docs/architecture',
   '/admin/llm-costs',
 ]
 
 describe('ADMIN_NAV_GROUPS', () => {
-  it('preserves all 33 navigation routes without duplicates', () => {
+  it('preserves all navigation routes without duplicates', () => {
     const items = ADMIN_NAV_GROUPS.flatMap((g) => g.items)
     const hrefs = items.map((i) => i.href)
 

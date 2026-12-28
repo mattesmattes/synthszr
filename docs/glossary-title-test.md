@@ -15,7 +15,19 @@ Grundlage sind in der Sitemap geführte Lexikonseiten mit mindestens 50 Impressi
 
 Die Seiten wurden je Sprache innerhalb von Themengebieten nach Impressionen, Klickrate, Klicks und Position gepaart. Überzählige Seiten ohne Partner blieben außen vor. Die Zuordnung wurde vor dem Start je Paar zufällig vertauscht und unter mehreren Zuteilungen auf ähnliche Ausgangswerte der Gruppen abgestimmt. Die Datei bleibt während des Tests unverändert. Sie enthält nur öffentliche Slugs.
 
-## Auswertung
+## Automatische Auswertung
+
+Unter [Admin → SEO](https://synthszr.vercel.app/admin/seo) stehen beide Sprachen getrennt. Der Cronjob `/api/cron/seo-monitor` prüft alle fünf Minuten den Produktionsstand. Einmal täglich ab 08 Uhr UTC lädt er die abgeschlossenen Websuche-Tage der Property `https://www.synthszr.com/`. Er holt fehlende Tage innerhalb der letzten 95 Tage nach. Nach einem abgebrochenen Abruf bleibt der letzte vollständige Tag erhalten. Ein weiterer Versuch folgt nach einer Stunde. Bereits gespeicherte Testdaten bleiben auch nach Ablauf des Nachladefensters erhalten.
+
+Die Gesamtwerte und Gerätewerte kommen aus der Property-Abfrage. Seitentypen und URL-Sprachen werden aus den von Google gelieferten Seitenzeilen ermittelt. Mehrere Treffer derselben Website können dort einzeln zählen. Google liefert bei sehr großen Datenmengen nur die wichtigsten Zeilen. Eine Abfrage am Tageslimit von 50.000 Zeilen wird als Fehler angezeigt. Alle Tagesgrenzen liegen in der Zeitzone der Search Console. Orange Linien markieren die bekannten SEO-Releases. Bei älteren Builds ohne Freigabezeit wird der Build-Start verwendet. Künftige Markierungen basieren auf der ersten Beobachtung in Produktion. Kurzlebige Deployments zwischen zwei Abrufen können fehlen.
+
+Der Test startete am 28.12.2026 um 08:19:17 UTC. Die URL-Prüfung merkt sich den ersten beobachteten erfolgreichen Crawl der kanonischen URL ab diesem Zeitpunkt. Der Crawl ist ein Anhaltspunkt für die Umstellung des Suchergebnisses. Die Basis ist der 14.–20.12.2026. Für die letzten 28 vollständigen Google-Tage zählen nur Paare mit beidseitigem Crawl vor dem ersten Tag und Impressionen beider URLs in beiden Zeiträumen. CSV-Exporte mit aggregierten Daten fließen nur in den Traffic-Verlauf ein.
+
+Als Orientierung zeigt das Dashboard eine Tendenz ab 60 % auswertbaren Paaren und mindestens 50 Klicks pro Gruppe und Zeitraum, sofern der Unterschied der Positionsänderungen höchstens zwei Plätze beträgt. Diese Schwellen sind redaktionelle Richtwerte. Für eine Entscheidung ist die unten beschriebene Plausibilitätsprüfung weiterhin sinnvoll.
+
+Die Google-Verbindung nutzt eine eigene OAuth-Freigabe mit Lesezugriff. Die Tabellen `seo_monitor_days`, `seo_monitor_state` und `seo_monitor_deployments` liegen hinter RLS. Das Refresh-Token wird verschlüsselt gespeichert. Bei abgelaufener Freigabe unter Admin → SEO „Neu verbinden“ wählen. Im Testmodus begrenzt Google das Refresh-Token auf sieben Tage.
+
+## Manueller Gegencheck
 
 1. In der [deutschen](https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fwww.synthszr.com%2F&page=*%2Fde%2Fglossary%2F) beziehungsweise [englischen](https://search.google.com/search-console/performance/search-analytics?resource_id=https%3A%2F%2Fwww.synthszr.com%2F&page=*%2Fen%2Fglossary%2F) Search Console je Sprache beide Gruppen zusammen exportieren. Anhand von URL-Prüfungen in beiden Gruppen den erneuten Google-Crawl kontrollieren. Die Startphase nach dem Deployment separat behandeln.
 2. Mindestens vier volle Wochen nach erneutem Crawl betrachten. In Google einen Zeitvergleich mit dem späteren Zeitraum als erster Auswahl und dem früheren als Vergleich einrichten. Für die Basis möglichst denselben Wochentagsmix unter der seit 13.12. aktiven Vorlage verwenden. Den Einfluss der Feiertage und möglicher Updates ausweisen. Mit Klicks, Impressionen, CTR und Position als CSV exportieren.

@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { getAdminTokensFromCode, getGoogleUserInfo, isAllowedAdmin, ADMIN_OAUTH_STATE_COOKIE } from '@/lib/auth/google'
 import { createSession, setSessionCookie } from '@/lib/auth/session'
+import { finishSearch } from '@/lib/seo/monitor/callback'
+
+export const maxDuration = 300
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams
@@ -10,6 +13,7 @@ export async function GET(request: NextRequest) {
   const state = searchParams.get('state')
 
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+  if (state?.startsWith('seo_')) return finishSearch(request, baseUrl, state)
 
   // CSRF-Schutz: state aus der Query gegen das beim Initiieren gesetzte
   // Cookie prüfen. Bei Fehlen/Mismatch keine Token-Verarbeitung.

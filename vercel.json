@@ -4,6 +4,10 @@
   ],
   "crons": [
     {
+      "path": "/api/cron/seo-monitor",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/scheduled-tasks",
       "schedule": "*/15 * * * *"
     },

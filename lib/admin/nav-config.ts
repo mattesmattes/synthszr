@@ -25,6 +25,8 @@ import {
   Megaphone,
   MessageSquare,
   PenTool,
+  ScanSearch,
+  SearchCheck,
   Send,
   Settings,
   SlidersHorizontal,
@@ -208,6 +210,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ['statistik', 'zugriffe', 'analytics'],
       },
       {
+        label: 'SEO',
+        href: '/admin/seo',
+        icon: SearchCheck,
+        keywords: ['google', 'search console', 'titeltests', 'klicks', 'rankings'],
+      },
+      {
         label: 'Top Sources',
         href: '/admin/top-sources',
         icon: Trophy,
@@ -292,7 +300,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         label: 'WebCrawl',
         href: '/admin/webcrawl',
-        icon: Globe,
+        icon: ScanSearch,
         keywords: ['webcrawl', 'crawler', 'firecrawl', 'playwright', 'sources', 'quellen', 'exa'],
       },
       {
