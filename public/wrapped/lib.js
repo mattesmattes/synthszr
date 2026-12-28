@@ -227,7 +227,7 @@ dash.calc('momentum', {title: 'Strongest weekly jump', description: 'The week wh
     const max = [...wochen].sort((a, b) => b.visitors - a.visitors)[0];
     return [{...best, factor: Math.round(best.factor * 10) / 10, record_week: max.week, record: max.visitors}];
   }});
-dash.calc('rekordwoche', {title: 'Strongest week since the launch phase', description: 'Best week by visits since March, against the median of the other full weeks since March and the launch week of January 19; podcast downloads as a share of the year', inputs: ['tage', 'ausgaben'],
+dash.calc('rekordwoche', {title: 'Strongest week since the launch phase', description: 'Best week by visits since March, against the median of the other fully counted weeks since March and the launch week of January 19; podcast downloads as a share of the year', inputs: ['tage', 'ausgaben'],
   fn: (tage, ausgaben) => {
     const monday = (s) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7); return d.toISOString().slice(0, 10); };
     const readers = {};
@@ -235,7 +235,7 @@ dash.calc('rekordwoche', {title: 'Strongest week since the launch phase', descri
     const weeks = {};
     for (const t of tage) (weeks[monday(t.date)] = weeks[monday(t.date)] || []).push({date: t.date, visits: t.visitors, signups: t.signups, podcast: t.podcast_percent, readers: readers[t.date] || 0});
     const sum = (days, k) => days.reduce((s, d) => s + d[k], 0);
-    const since = Object.keys(weeks).filter((w) => w >= '2026-03-02' && weeks[w].length === 7);
+    const since = Object.keys(weeks).filter((w) => w >= '2026-03-02' && weeks[w].length === 7 && weeks[w].every((d) => d.visits !== null));
     const best = since.reduce((a, b) => (sum(weeks[b], 'visits') > sum(weeks[a], 'visits') ? b : a));
     return ['visits', 'signups', 'podcast', 'readers'].map((k) => {
       const rest = since.filter((w) => w !== best).map((w) => sum(weeks[w], k)).sort((a, b) => a - b), n = rest.length;

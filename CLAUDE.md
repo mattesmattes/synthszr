@@ -732,8 +732,13 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   `NON_LOCALIZED_PREFIXES` in `middleware.ts` (Test
   `tests/lib/wrapped-route.test.ts`). Asset-Pfade sind absolut
   (`/wrapped/…`), weil Next den Schrägstrich am Ende entfernt.
-- Zahlen sind ein fester Stand vom 2026-12-22 in `data.js`, nur aggregiert und
-  nur Felder, die eine Grafik zeigt. Die Kennzahlen im Fließtext stehen
+- Zahlen sind ein fester Stand vom 2026-12-28 in `data.js` (29.12.2025 bis
+  28.12.2026, 365 Tage), nur aggregiert und nur Felder, die eine Grafik zeigt.
+  Besuche und Leser reichen bis 2026-12-25: Am 26.12. löste Umami Vercel
+  Analytics ab, die Zählweisen sind nicht vergleichbar. Die drei Tage danach
+  stehen auf `null` („not counted“), nicht auf 0; Grafiken zeichnen sie mit
+  `?? 0`. Die Lese-Uhrzeit beginnt am 1. Juli (`analytics_events` löscht nach
+  180 Tagen). Die Kennzahlen im Fließtext stehen
   zusätzlich fest in `index.html`; wer `data.js` ändert, muss beide anpassen.
 - Podcast-Downloads erscheinen nie absolut, immer in Prozent (Betreiber
   2026-12-23), auch nicht in `data.js` (öffentlich): Tage als Anteil am Jahr

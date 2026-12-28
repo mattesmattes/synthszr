@@ -14,8 +14,8 @@ draw('platte', ['tage'], (el, rows) => {
     g.append('circle').attr('r', r0 * R).attr('fill', 'none').attr('stroke', C.ink).attr('stroke-width', 0.75);
     const l = g.append('g').attr('stroke', paint(col, 'ring', [r0 * R, r1 * R])).selectAll('line').data(rows).join('line').attr('stroke-width', bw((r0 + r1) / 2 * R))
       .attr('x1', (d, i) => Math.cos(a(i)) * r0 * R).attr('y1', (d, i) => Math.sin(a(i)) * r0 * R);
-    l.attr('x2', (d, i) => Math.cos(a(i)) * (r0 * R + y(d[k]))).attr('y2', (d, i) => Math.sin(a(i)) * (r0 * R + y(d[k])));
-    grooves.push({marks: l, thick: bw((r0 + r1) / 2 * R), h: (d) => 12 + y(d[k]) * 0.55, t: (d, i) => i / rows.length});
+    l.attr('x2', (d, i) => Math.cos(a(i)) * (r0 * R + y(d[k] ?? 0))).attr('y2', (d, i) => Math.sin(a(i)) * (r0 * R + y(d[k] ?? 0)));
+    grooves.push({marks: l, thick: bw((r0 + r1) / 2 * R), h: (d) => 12 + y(d[k] ?? 0) * 0.55, t: (d, i) => i / rows.length});
     W.from(el, l, {x2: (d, i) => Math.cos(a(i)) * r0 * R, y2: (d, i) => Math.sin(a(i)) * r0 * R}, {d: 600, delay: (d, i) => i * 5});
   }
   rows.forEach((d, i) => {
@@ -28,7 +28,7 @@ draw('platte', ['tage'], (el, rows) => {
   const big = Math.max(11, R * 0.039), lab = g.append('g').attr('text-anchor', 'middle').attr('fill', C.ink).attr('class', 'sw-t');
   const hand = g.append('line').attr('stroke', C.ink).attr('stroke-width', 1.5).attr('visibility', 'hidden');
   const say = (d) => {
-    const lines = d ? [date(d.date), `${num(d.visitors)} visits`, `${num(d.podcast_percent)}% of downloads`, `${num(d.signups)} new subscribers`] : [`${rows.length} days`, 'Synthszr'];
+    const lines = d ? [date(d.date), d.visitors === null ? 'Visits not counted' : `${num(d.visitors)} visits`, `${num(d.podcast_percent)}% of downloads`, `${num(d.signups)} new subscribers`] : [`${rows.length} days`, 'Synthszr'];
     lab.selectAll('text').data(lines).join('text').attr('font-size', big).attr('y', (l, i) => (i - (lines.length - 1) / 2) * big * 1.3).attr('dy', '0.35em').text((l) => l);
   };
   say(null);
@@ -52,7 +52,7 @@ draw('schwarm', ['ausgaben'], (el, rows) => {
   // Shrinks the bubbles until the swarm fits the height
   for (let big = sm ? 34 : 76; big > 12; big *= 0.93) {
     const r = d3.scaleSqrt([0, d3.max(rows, (d) => d.readers)], [0, big]);
-    nodes = rows.map((d) => ({d, r: Math.max(1.4, r(d.readers)), x: x(day(d.date)), y: mid}));
+    nodes = rows.map((d) => ({d, r: Math.max(1.4, r(d.readers ?? 0)), x: x(day(d.date)), y: mid}));
     const sim = d3.forceSimulation(nodes).force('x', d3.forceX((n) => x(day(n.d.date))).strength(sm ? 0.3 : 0.55)).force('y', d3.forceY(mid).strength(sm ? 0.08 : 0.12))
       .force('c', d3.forceCollide((n) => n.r + 0.8).iterations(sm ? 4 : 2)).stop();
     for (let i = 0; i < (sm ? 180 : 130); i += 1) { sim.tick(); for (const n of nodes) n.x = Math.max(n.r + 1, Math.min(w - n.r - 1, n.x)); }
@@ -66,7 +66,7 @@ draw('schwarm', ['ausgaben'], (el, rows) => {
   const top = [...nodes].sort((a, b) => b.r - a.r).slice(0, 5);
   const dots = svg.append('g').selectAll('circle').data(nodes).join('circle').attr('cx', (n) => n.x).attr('cy', (n) => n.y).attr('r', (n) => n.r)
     .attr('fill', (n) => paint(n === top[0] ? C.p : C.g, 'orb')).attr('stroke', (n) => (top.includes(n) ? C.ink : C.bg)).attr('stroke-width', (n) => (top.includes(n) ? 1.25 : 0.5));
-  bind(dots, (n) => [n.d.title, W.dateFull(n.d.date), `${num(n.d.readers)} readers`, `${num(n.d.homepage)} on the homepage, ${num(n.d.article_page)} on the article page`]);
+  bind(dots, (n) => [n.d.title, W.dateFull(n.d.date), ...(n.d.readers === null ? ['Readers not counted'] : [`${num(n.d.readers)} readers`, `${num(n.d.homepage)} on the homepage, ${num(n.d.article_page)} on the article page`])]);
   const tags = svg.append('g').attr('pointer-events', 'none').selectAll('text').data(top.filter((n) => n.r > 11)).join('text').attr('class', 'sw-t').attr('text-anchor', 'middle').attr('dy', '0.35em')
     .attr('x', (n) => n.x).attr('y', (n) => n.y).attr('font-size', (n) => Math.max(11, Math.min(36, n.r * 0.49))).attr('fill', C.bg).text((n) => num(n.d.readers));
   W.from(el, dots, {r: W.seed('r')}, {d: 700, delay: (n) => n.x / w * 1200, ease: d3.easeBackOut});
