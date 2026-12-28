@@ -60,6 +60,7 @@ describe('SEO monitor cron', () => {
     const data = { clicks: 2, impressions: 3, position: 4 }
     db.state.set('inspection', { date: now.slice(0, 10), pending: [path], crawls: {} })
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ rows: [{ keys: ['2026-12-26', 'MOBILE'], ...data }] }))
+      .mockResolvedValueOnce(Response.json({ rows: [{ keys: [PROPERTY.slice(0, -1) + path], ...data }] }))
       .mockResolvedValueOnce(Response.json({ rows: [{ keys: [PROPERTY.slice(0, -1) + path, 'MOBILE'], ...data }] }))
       .mockResolvedValueOnce(Response.json({ inspectionResult: { indexStatusResult: {
         lastCrawlTime: '2026-12-28T12:00:00Z', pageFetchState: 'SUCCESSFUL', verdict: 'PASS',
@@ -70,7 +71,7 @@ describe('SEO monitor cron', () => {
     expect(await runMonitor()).toBe('idle')
     vi.setSystemTime(new Date('2026-12-30T07:55:00Z'))
     expect(await runMonitor()).toBe('idle')
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(4)
   })
   it('prioritizes recent gaps and the fixed baseline without duplicating already imported dates', () => {
     const recent = Array.from({ length: 15 }, (_, i) => '2027-01-' + (i + 10))

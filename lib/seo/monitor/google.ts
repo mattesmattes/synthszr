@@ -24,11 +24,10 @@ export async function verifyProperty(token: string) {
   }
 }
 
-async function query(token: string, startDate: string, endDate: string, byPage: boolean, startRow = 0) {
+async function query(token: string, startDate: string, endDate: string, dimensions: string[], startRow = 0) {
   const { rows = [] } = await request(endpoint + '/searchAnalytics/query', token, {
     type: 'web', dataState: 'final', startDate, endDate, startRow, rowLimit: 25000,
-    dimensions: [byPage ? 'page' : 'date', 'device'],
-    aggregationType: byPage ? 'byPage' : 'byProperty',
+    dimensions, aggregationType: dimensions.includes('page') ? 'byPage' : 'byProperty',
   })
   if (!Array.isArray(rows) || rows.some(row => !Array.isArray(row.keys) ||
     ![row.clicks, row.impressions, row.position].every(Number.isFinite))) {
@@ -39,7 +38,7 @@ async function query(token: string, startDate: string, endDate: string, byPage: 
 
 export async function getPropertyDays(token: string, from: string, until: string) {
   const result = new Map<string, SearchRow[]>()
-  const rows = await query(token, from, until, false)
+  const rows = await query(token, from, until, ['date', 'device'])
   for (const row of rows) {
     const day = row.keys[0]
     result.set(day, [...(result.get(day) ?? []), row])
@@ -48,15 +47,21 @@ export async function getPropertyDays(token: string, from: string, until: string
   return result
 }
 
-export async function loadDay(token: string, day: string, property: SearchRow[]) {
+async function loadPages(token: string, day: string, dimensions: string[]) {
   const pages: SearchRow[] = []
   for (;;) {
-    const batch = await query(token, day, day, true, pages.length)
+    const batch = await query(token, day, day, dimensions, pages.length)
     pages.push(...batch)
     if (batch.length < 25000) break
     if (pages.length >= 50000) throw new SearchError('Seitenlimit von Google erreicht')
   }
-  return snapshot(day, property, pages)
+  return pages
+}
+
+export async function loadDay(token: string, day: string, property: SearchRow[]) {
+  const pages = await loadPages(token, day, ['page'])
+  const byDevice = await loadPages(token, day, ['page', 'device'])
+  return snapshot(day, property, pages, byDevice)
 }
 
 // Inspect only the fixed title cohorts and retain the first confirmed post-deployment crawl.

@@ -138,8 +138,10 @@ export function Traffic({ days, deployments }: { days: Omit<Day, 'tests'>[]; dep
             </ResponsiveContainer>
           </div> : <p className="py-10 text-center text-sm text-muted-foreground">Für diese Auswahl liegen keine Messwerte vor.</p>}
           <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
-            <p>Google Websuche · Pacific Time · {lang === '*' && kind === '*' ? 'Property-Werte' : 'Nach URL gruppiert. Mehrere Treffer pro Suche können mitzählen.'}
+            <p>Google Websuche · Pacific Time · {lang === '*' && kind === '*' ? 'Property-Werte.' : 'Nach URL gruppiert. Mehrere Treffer pro Suche können mitzählen.'}
               {current.some(p => p.source === 'export') && ' Enthält CSV-Exporte mit eingeschränkter Filterauswahl.'}</p>
+            {device !== '*' && (lang !== '*' || kind !== '*') &&
+              <p>Bei kombinierten URL- und Gerätefiltern liefert Google weniger Daten. Die Gerätewerte können in Summe unter „Alle Geräte“ liegen.</p>}
             {showDeploys && <p>Gestrichelte Linien markieren Deployment-Tage, Orange die bekannten SEO-Änderungen.</p>}
             {later.length > 0 && <p>{later.length} Deployments nach dem letzten Google-Tag · {later.slice(0, 3).map(title).join(', ')}</p>}
           </div>

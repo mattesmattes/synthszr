@@ -73,28 +73,31 @@ export function summarize(rows: (Metric | undefined)[]) {
 
 // Property-level rows count a search result once even if several of our pages appeared.
 // Only use the by-page query for dimensions that require URL information.
-export function snapshot(day: string, property: SearchRow[], pages: SearchRow[]): Day {
+export function snapshot(day: string, property: SearchRow[], pages: SearchRow[], byDevice: SearchRow[]): Day {
   const segments: Day['segments'] = {}
   const tests: Day['tests'] = {}
-  if (!property.length || !pages.length) throw new Error('Missing Search Console data')
+  if (!property.length || !pages.length || !byDevice.length) throw new Error('Missing Search Console data')
   for (const row of property) {
     const [date, device] = row.keys
     if (date !== day || !device) throw new Error('Unexpected day')
     for (const id of [key(), key('*', '*', device)]) segments[id] = combine(segments[id], row)
   }
-  for (const row of pages) {
-    const [url, device] = row.keys
-    if (!url.startsWith(PROPERTY) || !device) throw new Error('Unexpected page')
+  // Google can omit rows when device is added, even below the row limit.
+  // Never derive unfiltered page metrics or title samples by summing device rows.
+  function addPage(row: SearchRow, split: boolean) {
+    const [url, device = '*'] = row.keys
+    if (!url.startsWith(PROPERTY) || split !== (device !== '*')) throw new Error('Unexpected page')
     const path = new URL(url).pathname.replace(/\/$/, '') || '/'
     const { locale, kind } = classify(path)
     for (const id of [
-      key(locale), key('*', kind), key(locale, kind),
       key(locale, '*', device), key('*', kind, device), key(locale, kind, device),
     ]) segments[id] = combine(segments[id], row)
-    if (testPaths.has(path) && url === PROPERTY.slice(0, -1) + path) {
+    if (!split && testPaths.has(path) && url === PROPERTY.slice(0, -1) + path) {
       tests[path] = combine(tests[path], row)
     }
   }
+  for (const row of pages) addPage(row, false)
+  for (const row of byDevice) addPage(row, true)
   return { day, source: 'api', segments, tests }
 }
 

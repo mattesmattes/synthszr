@@ -44,6 +44,11 @@ export default async function SeoPage({ searchParams }: { searchParams: Promise<
           </a>
         </div>
       </header>
+      {connected && <p className="text-xs text-muted-foreground">
+        Täglicher Abruf ab 08 Uhr UTC. Im Google-Testmodus läuft diese Freigabe nach sieben Tagen ab
+        {' '}(voraussichtlich am {date(new Date(Date.parse(connected) + 7 * 86400000).toISOString())}).
+        Über „Neu verbinden“ lässt sich der Zugriff erneuern.
+      </p>}
       {google && Object.hasOwn(errors, google) && <p role="alert" className="text-sm text-red-600">{errors[google]}</p>}
       {(!connected || sync?.error || sync?.inspectionError) && <div className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
         {!connected && <p>Für den täglichen Import bitte den lesenden Zugriff auf Google bestätigen.</p>}
