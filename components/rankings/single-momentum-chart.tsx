@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useTranslation } from '@/lib/i18n/context'
+import { RangePills } from '@/components/range-pills'
 
 const RANGES = [90, 30, 7]
 
@@ -31,17 +32,11 @@ export function SingleMomentumChart({ points, height = 110 }: { points: Array<{ 
     <div>
       <div className="flex justify-between items-center mb-1">
         <span className="text-xs uppercase tracking-wide text-muted-foreground">{t('rankings.momentum_history')}</span>
-        <div className="flex gap-1">
-          {RANGES.map((d) => (
-            <button
-              key={d}
-              onClick={() => setDays(d)}
-              className={`px-2 py-0.5 rounded-full text-[11px] border transition-colors ${days === d ? 'bg-foreground text-background border-foreground' : 'border-border text-foreground/80 hover:border-foreground'}`}
-            >
-              {d} {t('rankings.days')}
-            </button>
-          ))}
-        </div>
+        <RangePills
+          options={RANGES.map((d) => ({ value: d, label: `${d} ${t('rankings.days')}` }))}
+          value={days}
+          onChange={setDays}
+        />
       </div>
       {/* stroke="currentColor" statt "#000": die Verlaufslinie war eine schwarze
           Linie auf schwarzem Grund und im Dunkelmodus schlicht weg. CSS-Variablen

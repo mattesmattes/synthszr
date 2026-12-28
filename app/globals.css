@@ -142,6 +142,15 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+/* Kurven für Bedien-Animationen, als Klassen ease-snap und ease-glide.
+   Eigene Namen statt Überschreiben von ease-out: das hätte alle vorhandenen
+   Übergänge mitverändert. snap = etwas erscheint oder antwortet,
+   glide = etwas wandert über den Schirm. */
+@theme {
+  --ease-snap: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-glide: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -1275,4 +1284,36 @@ a.synthszr-chart-pill:hover {
 .admin-theme [data-slot="select-content"] {
   border-color: color-mix(in oklch, var(--border) 90%, transparent);
   box-shadow: 0 16px 40px -12px rgba(0, 0, 0, 0.16), 0 4px 12px -4px rgba(0, 0, 0, 0.06);
+}
+
+/* ===== Bewegung reduzieren (Systemeinstellung) =====
+ * Bewegung fällt weg, Einblenden und Lade-Kreise bleiben: sie zeigen einen
+ * Zustand und wandern nicht über den Schirm. Neue Bauteile regeln das selbst
+ * über motion-reduce:, hier stehen die Animationen von davor.
+ */
+@media (prefers-reduced-motion: reduce) {
+  /* tw-animate-css (Dialoge, Menüs, Overlays): nur noch blenden. Teiltreffer,
+     weil Radix-Bauteile die Klasse als data-[state=open]:animate-in tragen. */
+  [class*="animate-in"],
+  [class*="animate-out"] {
+    --tw-enter-scale: 1;
+    --tw-enter-translate-x: 0;
+    --tw-enter-translate-y: 0;
+    --tw-exit-scale: 1;
+    --tw-exit-translate-x: 0;
+    --tw-exit-translate-y: 0;
+  }
+
+  .animate-popup-emerge,
+  .flying-player-enter {
+    animation: shimmer-fade 0.2s ease-out forwards;
+  }
+
+  .animate-shimmer,
+  .animate-shimmer-slide,
+  .animate-pulse,
+  .bg-neon-pulse,
+  .ai-glow-active {
+    animation: none;
+  }
 }

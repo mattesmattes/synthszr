@@ -2,14 +2,13 @@
 
 import type React from "react"
 import { useState, useEffect, useRef } from "react"
-import { Loader2, CheckCircle2, AlertCircle } from "lucide-react"
+import { AlertCircle } from "lucide-react"
+import { SubscribeButton, type SubscribeStatus } from "@/components/subscribe-button"
 import type { LanguageCode } from "@/lib/types"
 import {
   getSignupLanguageOptions,
   getStoredRefCode,
 } from "@/lib/newsletter/signup-language"
-
-type SubscribeStatus = 'idle' | 'loading' | 'success' | 'error'
 
 interface NewsletterProps {
   locale?: LanguageCode
@@ -49,7 +48,6 @@ export function Newsletter({ locale = 'de' }: NewsletterProps) {
       if (res.ok) {
         setStatus('success')
         setMessage(data.message || 'Confirmation email sent!')
-        setEmail("")
       } else {
         setStatus('error')
         setMessage(data.error || 'An error occurred')
@@ -73,14 +71,16 @@ export function Newsletter({ locale = 'de' }: NewsletterProps) {
           High-signal news across AI, business, UX, and tech. Every morning.
         </p>
 
-        {status === 'success' ? (
-          <div className="mt-6 flex items-center gap-3 rounded-sm bg-white/80 px-4 py-3">
-            <CheckCircle2 className="h-5 w-5 text-green-600 shrink-0" />
-            <p className="text-sm text-green-800">{message}</p>
-          </div>
-        ) : (
-          <div className="mt-6 space-y-3">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Newsletter language">
+        <div className="mt-6 space-y-3">
+          {/* Nach der Anmeldung tritt die Meldung an die Stelle der Sprachwahl,
+              Adresse und Knopf bleiben stehen: das Formular springt nicht mehr
+              weg, und man sieht noch, wohin die Mail geht. */}
+          <div className="grid items-center">
+            <div
+              className={`[grid-area:1/1] flex flex-wrap items-center gap-1.5 transition-[opacity,visibility] duration-200 ${status === 'success' ? 'invisible opacity-0' : ''}`}
+              role="group"
+              aria-label="Newsletter language"
+            >
               {languageOptions.map((opt) => {
                 const isSelected = selectedLanguage === opt.code
                 return (
@@ -103,33 +103,29 @@ export function Newsletter({ locale = 'de' }: NewsletterProps) {
                 )
               })}
             </div>
-            <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="your@email.com"
-                required
-                disabled={status === 'loading'}
-                className="flex-1 rounded-sm border border-border bg-background px-4 py-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
-              />
-              <button
-                type="submit"
-                disabled={status === 'loading'}
-                className="rounded-sm bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {status === 'loading' ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Sending...
-                  </>
-                ) : (
-                  'Subscribe'
-                )}
-              </button>
-            </form>
+            <p
+              role="status"
+              className={`[grid-area:1/1] self-center -my-2 text-sm leading-snug transition-opacity duration-200 ${status === 'success' ? '' : 'opacity-0 pointer-events-none'}`}
+            >
+              {status === 'success' && message}
+            </p>
           </div>
-        )}
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row">
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="your@email.com"
+              required
+              disabled={status === 'loading' || status === 'success'}
+              className="flex-1 rounded-sm border border-border bg-background px-4 py-3 text-sm focus:border-ring focus:outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
+            />
+            <SubscribeButton
+              status={status}
+              className="rounded-sm bg-primary px-6 py-3 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            />
+          </form>
+        </div>
 
         {status === 'error' && message && (
           <div className="mt-3 flex items-center gap-2 text-sm text-red-600 dark:text-red-400">

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useCallback } from 'react'
+import { prefersReducedMotion } from '@/lib/ui/reduced-motion'
 import { prepareWithSegments, layoutWithLines } from '@chenglou/pretext'
 import type { CoverAnimationShape, CalligramConfig } from '@/lib/types/cover-animation'
 
@@ -359,6 +360,17 @@ export function CalligramCanvas({
       loopPhaseRef.current = 'assemble'
       phaseTimerRef.current = 0
 
+      // Bewegung reduziert: fertiges Wort, ein einziges Bild, keine Schleife.
+      const still = prefersReducedMotion()
+      if (still) {
+        for (const ch of animCharsRef.current) {
+          ch.currentX = ch.targetX
+          ch.currentY = ch.targetY
+          ch.currentAlpha = ch.targetAlpha
+          ch.delay = 0
+        }
+      }
+
       function resetForScatter() {
         for (const ch of animCharsRef.current) {
           ch.velX = (Math.random() - 0.5) * 8
@@ -462,7 +474,7 @@ export function CalligramCanvas({
           resetForAssemble()
         }
 
-        rafRef.current = requestAnimationFrame(renderFrame)
+        if (!still) rafRef.current = requestAnimationFrame(renderFrame)
       }
 
       rafRef.current = requestAnimationFrame(renderFrame)

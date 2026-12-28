@@ -8,6 +8,7 @@ import Link from 'next/link'
 import type { LanguageCode } from '@/lib/types'
 import type { ActiveLanguage } from '@/lib/i18n/active-languages'
 import { addLocaleToPathname } from '@/lib/i18n/config'
+import { scrollBehavior } from '@/lib/ui/reduced-motion'
 
 interface BloomLanguageSwitcherClientProps {
   currentLocale: LanguageCode
@@ -18,6 +19,14 @@ interface BloomLanguageSwitcherClientProps {
 
 const HEADER_TAGLINE = 'High-signal news across AI, business, UX, and tech. Every morning.'
 
+/** Öffnet das globale Such-Overlay und gibt mit, wo „Search" steht: daraus
+ *  wächst die Suche heraus (s. search-overlay.tsx). */
+function openSearch(event: React.MouseEvent<HTMLButtonElement>) {
+  window.dispatchEvent(new CustomEvent('synthszr-search-open', {
+    detail: event.currentTarget.getBoundingClientRect(),
+  }))
+}
+
 export function BloomLanguageSwitcherClient({
   currentLocale,
   languages,
@@ -26,6 +35,7 @@ export function BloomLanguageSwitcherClient({
   const searchParams = useSearchParams()
   const [isOpen, setIsOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   // Auto-open + scroll into view when arriving from newsletter "Sprache ändern" link.
@@ -43,7 +53,7 @@ export function BloomLanguageSwitcherClient({
     // Layout des smooth-scroll.
     const t = setTimeout(() => {
       setIsOpen(true)
-      containerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      containerRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
     }, 50)
     return () => clearTimeout(t)
   }, [searchParams, languages.length])
@@ -58,6 +68,18 @@ export function BloomLanguageSwitcherClient({
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  // Escape schließt und gibt den Fokus an „Language" zurück.
+  useEffect(() => {
+    if (!isOpen) return
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setIsOpen(false)
+      triggerRef.current?.focus()
+    }
+    document.addEventListener('keydown', handleEscape)
+    return () => document.removeEventListener('keydown', handleEscape)
+  }, [isOpen])
 
   const handleLanguageSelect = async (langCode: string) => {
     setIsOpen(false)
@@ -99,7 +121,7 @@ export function BloomLanguageSwitcherClient({
             <Image src="/synthszr-logo.svg" alt="" width={120} height={24} className="hidden h-5 w-auto dark:block" aria-hidden />
           </Link>
           <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
-          <button onClick={() => window.dispatchEvent(new Event('synthszr-search-open'))} className={`${linkStyle} cursor-pointer`}>
+          <button onClick={openSearch} className={`${linkStyle} cursor-pointer`}>
             Search
           </button>
           <ThemeToggle mode="dark" />
@@ -122,34 +144,43 @@ export function BloomLanguageSwitcherClient({
       {/* Switch Language dropdown */}
       <div className="relative" ref={menuRef}>
         <button
+          ref={triggerRef}
           onClick={() => setIsOpen(!isOpen)}
+          aria-expanded={isOpen}
+          aria-controls="language-menu"
           className={`${linkStyle} cursor-pointer`}
         >
           Language
         </button>
-        {isOpen && (
-          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 py-2 bg-background border border-border rounded-2xl shadow-lg min-w-[180px] z-50">
-            {languages.map((lang) => (
-              <button
-                key={lang.code}
-                onClick={() => handleLanguageSelect(lang.code)}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm cursor-pointer transition-colors text-left ${
-                  lang.code === currentLocale
-                    ? 'font-semibold text-foreground bg-secondary'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
-                }`}
-              >
-                <span className="font-mono text-xs w-8 uppercase">
-                  {lang.code}
-                </span>
-                <span>{lang.native_name || lang.name}</span>
-                {lang.code === currentLocale && (
-                  <span className="ml-auto text-xs">✓</span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
+        {/* Immer im DOM, damit das Menü auch beim Schließen animieren und die
+            Bewegung mittendrin umkehren kann. `invisible` nimmt es geschlossen
+            aus Tab-Reihenfolge und Vorlesen. Es wächst aus „Language" heraus
+            (origin-top) und schließt schneller, als es öffnet. */}
+        <div
+          id="language-menu"
+          data-open={isOpen}
+          className="absolute top-full left-1/2 -translate-x-1/2 max-sm:left-0 max-sm:translate-x-0 max-sm:origin-top-left mt-2 py-2 bg-background border border-border rounded-2xl shadow-lg min-w-[180px] z-50 origin-top invisible scale-95 opacity-0 transition-[opacity,scale,visibility] duration-100 ease-snap data-[open=true]:visible data-[open=true]:scale-100 data-[open=true]:opacity-100 data-[open=true]:duration-[180ms] motion-reduce:scale-100"
+        >
+          {languages.map((lang) => (
+            <button
+              key={lang.code}
+              onClick={() => handleLanguageSelect(lang.code)}
+              className={`w-full flex items-center gap-3 px-4 py-2.5 text-sm cursor-pointer transition-colors text-left ${
+                lang.code === currentLocale
+                  ? 'font-semibold text-foreground bg-secondary'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-secondary/50'
+              }`}
+            >
+              <span className="font-mono text-xs w-8 uppercase">
+                {lang.code}
+              </span>
+              <span>{lang.native_name || lang.name}</span>
+              {lang.code === currentLocale && (
+                <span className="ml-auto text-xs">✓</span>
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* items-center am Container, NICHT items-baseline: bei baseline setzt der
@@ -199,7 +230,7 @@ export function BloomLanguageSwitcherClient({
       <span aria-hidden className="h-5 w-px shrink-0 bg-border" />
 
       {/* Search toggle */}
-      <button onClick={() => window.dispatchEvent(new Event('synthszr-search-open'))} className={`${linkStyle} cursor-pointer`}>
+      <button onClick={openSearch} className={`${linkStyle} cursor-pointer`}>
         Search
       </button>
       <ThemeToggle mode="dark" />

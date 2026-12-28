@@ -723,6 +723,27 @@ Not-Aus: `update curation_runs set cancel_requested = true where id = …` —
 `advanceRun` schließt den Run beim nächsten Tick als `cancelled` ab, bevor er
 weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 
+## Recent Changes (2026-12-28)
+
+### Leserseite: Mikro-Interaktionen
+- Alles CSS bzw. Web Animations API, keine Bibliothek. Kurven als
+  Tailwind-Tokens in `app/globals.css`: `ease-snap` (Erscheinen), `ease-glide`
+  (Wandern). Unter 300 ms; Tastatur-Aktionen (Escape) schalten ohne Animation.
+- **Suche** (`components/search-overlay.tsx`): `synthszr-search-open` trägt im
+  `detail` das Rechteck des Auslösers, `expandFrom` (`lib/ui/expand-from.ts`)
+  macht daraus den Startausschnitt. Kein `fill` am Ende: Ein stehender
+  `clip-path` würde das Aktien-Fenster beschneiden, das in der Box aufgeht.
+- **Zeitraum-Auswahl der Charts** (`components/range-pills.tsx`): zweite,
+  eingefärbte Lage, per `clip-path` auf die aktive Spalte beschnitten; gleich
+  breite Spalten ersparen das Messen im Browser.
+- **Synthszr-Fenster** (`components/synthesis-handoff.tsx`): Platzhalter in Form
+  der Analyse, der überblendet. Nicht `components/ui/skeleton.tsx` nehmen,
+  dessen `bg-accent` ist hier kräftig rot.
+- **Newsletter** (`components/subscribe-button.tsx`): Button und Formular
+  behalten in allen Zuständen ihre Größe; keine erfundenen Prozentwerte.
+- **Bewegung reduzieren:** CSS-Block am Ende von `globals.css`, für JS
+  `lib/ui/reduced-motion.ts` (auch für `scrollIntoView`).
+
 ## Recent Changes (2026-12-23)
 
 ### Synthszr Wrapped 2026 (`/wrapped`)

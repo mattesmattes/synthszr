@@ -39,6 +39,7 @@ import { ArticleThumbnailPortal } from "./article-thumbnail"
 // Types
 import type { TiptapRendererProps, PublicPortal, PremarketPortal } from "./types"
 import type { ArticleThumbnail, ThumbnailPortal } from "@/lib/tiptap/dom-processors/news-headings"
+import { scrollBehavior } from '@/lib/ui/reduced-motion'
 
 /**
  * Meldet „das gerenderte DOM steht" — mit setTimeout als Netz unter dem
@@ -340,7 +341,7 @@ export function TiptapRenderer({ content, postId, queueItemIds, originalContent,
           const targetId = decodeURIComponent(hash.slice(1))
           const element = targetId ? document.getElementById(targetId) : null
           if (element) {
-            element.scrollIntoView({ behavior: 'smooth' })
+            element.scrollIntoView({ behavior: scrollBehavior() })
           }
         } catch {
           // Ignore malformed URI components in hash

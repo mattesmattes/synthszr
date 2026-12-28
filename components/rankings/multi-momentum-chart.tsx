@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from '@/lib/i18n/context'
+import { RangePills } from '@/components/range-pills'
 import { VendorAvatar } from './vendor-avatar'
 
 interface Series {
@@ -51,17 +52,11 @@ export function MultiMomentumChart({ series, lang }: { series: Series[]; lang: s
     <div className="rounded-xl border border-border p-3">
       <div className="flex justify-between items-center mb-2">
         <span className="text-xs uppercase tracking-wide text-muted-foreground">{t('rankings.momentum_history')}</span>
-        <div className="flex gap-1">
-          {RANGES.map((d) => (
-            <button
-              key={d}
-              onClick={() => setDays(d)}
-              className={`px-2 py-0.5 rounded-full text-[11px] border transition-colors ${days === d ? 'bg-foreground text-background border-foreground' : 'border-border text-foreground/80 hover:border-foreground'}`}
-            >
-              {d} {t('rankings.days')}
-            </button>
-          ))}
-        </div>
+        <RangePills
+          options={RANGES.map((d) => ({ value: d, label: `${d} ${t('rankings.days')}` }))}
+          value={days}
+          onChange={setDays}
+        />
       </div>
 
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full text-foreground" style={{ height: H }} preserveAspectRatio="none">

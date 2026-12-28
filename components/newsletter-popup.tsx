@@ -3,7 +3,8 @@
 import type React from "react"
 import { useState, useEffect, useRef, useCallback } from "react"
 import { usePathname } from "next/navigation"
-import { X, Loader2, CheckCircle2 } from "lucide-react"
+import { X } from "lucide-react"
+import { SubscribeButton, type SubscribeStatus } from "@/components/subscribe-button"
 import {
   extractLocaleFromPathname,
   getSignupLanguageOptions,
@@ -22,8 +23,6 @@ type PopupTranslation = {
   heading: string
   subheading: string
   placeholder: string
-  submit: string
-  submitting: string
   success: string
 }
 
@@ -32,8 +31,6 @@ const defaultTranslation: PopupTranslation = {
   heading: 'Subscribe free. Unsubscribe the second it sucks.',
   subheading: 'High-signal news across AI, business, UX, and tech. Every morning.',
   placeholder: 'your@email.com',
-  submit: 'Subscribe',
-  submitting: 'Sending...',
   success: 'Almost there! Please confirm your email.',
 }
 
@@ -58,7 +55,7 @@ export function NewsletterPopup() {
   const [email, setEmail] = useState("")
   const [selectedLanguage, setSelectedLanguage] = useState<string>(pageLocale)
   const userPickedLangRef = useRef(false)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const [status, setStatus] = useState<SubscribeStatus>('idle')
   const [errorMessage, setErrorMessage] = useState("")
   const popupRef = useRef<HTMLDivElement>(null)
   const languageOptions = getSignupLanguageOptions(pageLocale)
@@ -193,7 +190,7 @@ export function NewsletterPopup() {
 
       <div
         ref={popupRef}
-        className="relative w-full max-w-md bg-[#f5f5f5] p-6 md:p-8 shadow-2xl animate-popup-emerge overflow-hidden"
+        className="relative w-full max-w-md bg-[#f5f5f5] dark:bg-secondary p-6 md:p-8 shadow-2xl animate-popup-emerge overflow-hidden"
         role="dialog"
         aria-modal="true"
         aria-labelledby="newsletter-popup-heading"
@@ -211,83 +208,76 @@ export function NewsletterPopup() {
           <X className="h-5 w-5" />
         </button>
 
-        {status === 'success' ? (
-          <div className="text-center py-6">
-            <CheckCircle2 className="h-10 w-10 text-green-600 mx-auto mb-3" />
-            <p className="text-base text-foreground/80">{t.success}</p>
+        {/* Heading */}
+        <h2
+          id="newsletter-popup-heading"
+          className="text-xl md:text-2xl font-bold text-foreground leading-tight mb-2 pr-8"
+        >
+          Subscribe free. Unsubscribe<br />the second it sucks.
+        </h2>
+
+        {/* Subheading */}
+        <p className="text-base md:text-lg text-muted-foreground/70 leading-relaxed mb-6">
+          {t.subheading}
+        </p>
+
+        {/* Sprachwahl; nach der Anmeldung steht hier die Meldung (s. newsletter.tsx) */}
+        <div className="mb-3 grid items-center">
+          <div
+            className={`[grid-area:1/1] flex flex-wrap items-center gap-1.5 transition-[opacity,visibility] duration-200 ${status === 'success' ? 'invisible opacity-0' : ''}`}
+            role="group"
+            aria-label="Newsletter language"
+          >
+            {languageOptions.map((opt) => {
+              const isSelected = selectedLanguage === opt.code
+              return (
+                <button
+                  key={opt.code}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => {
+                    userPickedLangRef.current = true
+                    setSelectedLanguage(opt.code)
+                  }}
+                  className={`px-2.5 py-1 text-xs font-medium border transition-colors ${
+                    isSelected
+                      ? 'bg-foreground text-background border-foreground'
+                      : 'bg-background/70 text-foreground/80 border-border hover:bg-background'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
           </div>
-        ) : (
-          <>
-            {/* Heading */}
-            <h2
-              id="newsletter-popup-heading"
-              className="text-xl md:text-2xl font-bold text-foreground leading-tight mb-2 pr-8"
-            >
-              Subscribe free. Unsubscribe<br />the second it sucks.
-            </h2>
+          <p
+            role="status"
+            className={`[grid-area:1/1] text-sm text-foreground/80 transition-opacity duration-200 ${status === 'success' ? '' : 'opacity-0 pointer-events-none'}`}
+          >
+            {status === 'success' && t.success}
+          </p>
+        </div>
 
-            {/* Subheading */}
-            <p className="text-base md:text-lg text-muted-foreground/70 leading-relaxed mb-6">
-              {t.subheading}
-            </p>
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="email"
+            value={email}
+            onChange={handleEmailChange}
+            placeholder={t.placeholder}
+            required
+            disabled={status === 'loading' || status === 'success'}
+            className="flex-1 px-3 py-2.5 text-sm border border-border bg-background focus:border-muted-foreground focus:outline-none disabled:opacity-50"
+          />
+          <SubscribeButton
+            status={status}
+            className="px-6 py-2.5 text-sm font-medium bg-foreground text-background hover:bg-foreground/90 whitespace-nowrap"
+          />
+        </form>
 
-            {/* Language selector */}
-            <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Newsletter language">
-              {languageOptions.map((opt) => {
-                const isSelected = selectedLanguage === opt.code
-                return (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    aria-pressed={isSelected}
-                    onClick={() => {
-                      userPickedLangRef.current = true
-                      setSelectedLanguage(opt.code)
-                    }}
-                    className={`px-2.5 py-1 text-xs font-medium border transition-colors ${
-                      isSelected
-                        ? 'bg-foreground text-background border-foreground'
-                        : 'bg-background/70 text-foreground/80 border-border hover:bg-background'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row gap-2">
-              <input
-                type="email"
-                value={email}
-                onChange={handleEmailChange}
-                placeholder={t.placeholder}
-                required
-                disabled={status === 'loading'}
-                className="flex-1 px-3 py-2.5 text-sm border border-border bg-background focus:border-muted-foreground focus:outline-none disabled:opacity-50"
-              />
-              <button
-                type="submit"
-                disabled={status === 'loading'}
-                className="px-6 py-2.5 text-sm font-medium bg-foreground text-background hover:bg-foreground/90 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 whitespace-nowrap"
-              >
-                {status === 'loading' ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    {t.submitting}
-                  </>
-                ) : (
-                  t.submit
-                )}
-              </button>
-            </form>
-
-            {/* Error message */}
-            {status === 'error' && errorMessage && (
-              <p className="mt-3 text-sm text-red-600">{errorMessage}</p>
-            )}
-          </>
+        {/* Error message */}
+        {status === 'error' && errorMessage && (
+          <p className="mt-3 text-sm text-red-600">{errorMessage}</p>
         )}
       </div>
     </div>

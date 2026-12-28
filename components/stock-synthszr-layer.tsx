@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { X, RefreshCcw, TrendingUp, TrendingDown, Minus, Calendar } from 'lucide-react'
 import type { StockSynthszrResult } from '@/lib/stock-synthszr/types'
 import { Button } from './ui/button'
+import { SynthesisHandoff } from './synthesis-handoff'
 import { cn } from '@/lib/utils'
 
 /**
@@ -181,8 +182,9 @@ export function StockSynthszrLayer({
               </div>
             )}
             {state.status === 'loading' && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <div role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <RefreshCcw className="h-4 w-4 animate-spin" />
+                AI generating Stock-Synthszr …
               </div>
             )}
           </div>
@@ -190,21 +192,17 @@ export function StockSynthszrLayer({
 
         {/* Content */}
         <div className="flex-1 overflow-y-auto bg-muted/30 p-4 md:p-6">
-          {state.status === 'loading' && (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              <RefreshCcw className="h-5 w-5 animate-spin mr-2" />
-              AI generating Stock-Synthszr …
-            </div>
-          )}
-          {state.status === 'error' && (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-destructive">
-              <p>{state.message}</p>
-              <Button variant="ghost" size="sm" onClick={onClose}>
-                Close
-              </Button>
-            </div>
-          )}
-          {state.status === 'success' && <SynthesisContent data={state.data} />}
+          <SynthesisHandoff loading={state.status === 'loading'} lead="summary">
+            {state.status === 'error' && (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-destructive">
+                <p>{state.message}</p>
+                <Button variant="ghost" size="sm" onClick={onClose}>
+                  Close
+                </Button>
+              </div>
+            )}
+            {state.status === 'success' && <SynthesisContent data={state.data} />}
+          </SynthesisHandoff>
         </div>
       </div>
     </div>

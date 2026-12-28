@@ -111,7 +111,11 @@ export function TakeBarometer({ postSource, postId, anchor, headline, initialCou
   const disagreeLabel = de ? 'Sehe ich anders' : 'Disagree'
 
   // KEIN Button-Kasten (Betreiber-Wunsch): nur Emoji + Zahl, transparent.
-  const btnBase = 'inline-flex items-center gap-1 py-1 leading-none transition-opacity hover:opacity-70'
+  // Die Tippfläche ist größer als das Emoji (rund 36 × 44 px statt 16 × 32):
+  // seitlich über das Padding, nach unten über ein unsichtbares ::after. Nach
+  // OBEN bewusst nicht, dort stehen in der Zeile darüber oft die Quellen-Links.
+  const btnBase =
+    "relative inline-flex items-center gap-1 px-2.5 py-1 leading-none transition-[opacity,scale] duration-150 ease-snap hover:opacity-70 active:scale-85 motion-reduce:active:scale-100 after:absolute after:inset-x-0 after:top-full after:h-3 after:content-['']"
 
   const thumbButton = (kind: 'up' | 'down', count: number | null) => {
     const isUp = kind === 'up'
@@ -137,7 +141,7 @@ export function TakeBarometer({ postSource, postId, anchor, headline, initialCou
     // statt div, damit es gültiges HTML im <p> bleibt. Kleiner Abstand links.
     // Emoji-Thumbs immer sichtbar; Zahlen erst bei Stimmen, bei 0 leicht gedimmt.
     <span
-      className={`ml-2 inline-flex flex-wrap items-center gap-2 align-middle text-xs font-sans ${total === 0 ? 'opacity-60' : ''}`}
+      className={`inline-flex flex-wrap items-center align-middle text-xs font-sans ${total === 0 ? 'opacity-60' : ''}`}
     >
       {thumbButton('up', total > 0 ? counts.agree : null)}
       {thumbButton('down', total > 0 ? counts.disagree : null)}

@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { scrollBehavior } from '@/lib/ui/reduced-motion'
 
 /**
  * Reads the `q` URL parameter and highlights every match inside the
@@ -75,7 +76,7 @@ export function PostSearchHighlight({ targetId }: { targetId: string }) {
       }
 
       if (firstMark && count > 0 && !root.dataset.scrolledTo) {
-        firstMark.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        firstMark.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
         root.dataset.scrolledTo = '1'
       }
       return count

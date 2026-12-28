@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import type { KursPunkt } from '@/lib/currency/history'
+import { RangePills } from '@/components/range-pills'
 
 interface Props {
   punkte: KursPunkt[]
@@ -49,12 +50,10 @@ export function CurrencyChart({ punkte, code, lang, labels }: Props) {
   const linie = sichtbar.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')
   const flaeche = `${pad},${H - pad} ${linie} ${W - pad},${H - pad}`
 
-  const pille = (aktiv: boolean) =>
-    `px-2 py-0.5 rounded-full text-[11px] border transition-colors ${
-      aktiv
-        ? 'bg-foreground text-background border-foreground'
-        : 'border-border text-foreground/80 hover:border-foreground'
-    }`
+  const bereichLabel = (m: number) => {
+    if (m === 12) return `1 ${labels.jahr}`
+    return m > 12 ? `${m / 12} ${labels.jahre}` : `${m} ${labels.monate}`
+  }
 
   return (
     <div className="not-prose mb-8">
@@ -62,17 +61,11 @@ export function CurrencyChart({ punkte, code, lang, labels }: Props) {
         <span className="text-xs uppercase tracking-wide text-muted-foreground">
           {labels.ueberschrift}
         </span>
-        <div className="flex gap-1">
-          {BEREICHE.map((m) => (
-            <button key={m} onClick={() => setMonate(m)} className={pille(monate === m)}>
-              {m === 12
-                ? `1 ${labels.jahr}`
-                : m > 12
-                  ? `${m / 12} ${labels.jahre}`
-                  : `${m} ${labels.monate}`}
-            </button>
-          ))}
-        </div>
+        <RangePills
+          options={BEREICHE.map((m) => ({ value: m, label: bereichLabel(m) }))}
+          value={monate}
+          onChange={setMonate}
+        />
       </div>
 
       {/* Gleiche Machart wie die Synthszr Charts: Neonfläche, Linie in der

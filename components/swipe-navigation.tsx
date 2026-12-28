@@ -20,7 +20,6 @@ export function SwipeNavigation({
   homeUrl = '/'
 }: SwipeNavigationProps) {
   const router = useRouter()
-  const debugRef = useRef<HTMLDivElement>(null)
 
   // Touch tracking refs (no re-renders)
   const touchStartX = useRef(0)
@@ -48,25 +47,11 @@ export function SwipeNavigation({
   useEffect(() => {
     // Only enable swipe navigation on mobile (viewport < 768px)
     const isMobile = window.matchMedia('(max-width: 767px)').matches
-    if (!isMobile) {
-      // Hide debug indicator on desktop
-      if (debugRef.current) {
-        debugRef.current.style.display = 'none'
-      }
-      return
-    }
+    if (!isMobile) return
 
     const minSwipeDistance = 50
     const maxVerticalRatio = 2
     const minVelocity = 0.3
-
-    const updateDebug = (text: string, highlight: boolean = false) => {
-      if (debugRef.current) {
-        debugRef.current.textContent = text
-        debugRef.current.style.background = highlight ? '#CCFF00' : 'rgba(0,0,0,0.5)'
-        debugRef.current.style.color = highlight ? 'black' : 'white'
-      }
-    }
 
     const handleTouchStart = (e: TouchEvent) => {
       touchStartX.current = e.touches[0].clientX
@@ -74,7 +59,6 @@ export function SwipeNavigation({
       touchStartTime.current = Date.now()
       currentDeltaX.current = 0
       isTracking.current = true
-      updateDebug('touch...', true)
     }
 
     const handleTouchMove = (e: TouchEvent) => {
@@ -87,15 +71,7 @@ export function SwipeNavigation({
       // Cancel if moving too vertically
       if (Math.abs(deltaY) > Math.abs(deltaX) * maxVerticalRatio && Math.abs(deltaY) > 20) {
         isTracking.current = false
-        updateDebug(`← ${olderPostSlug ? 'älter' : '–'} | ${newerPostSlug ? 'neuer' : 'home'} →`, false)
-        return
       }
-
-      const direction = deltaX > 0 ? '→' : '←'
-      const target = deltaX > 0
-        ? (newerPostSlug ? 'neuer' : 'home')
-        : (olderPostSlug ? 'älter' : '–')
-      updateDebug(`${direction} ${Math.abs(Math.round(deltaX))}px → ${target}`, true)
     }
 
     const handleTouchEnd = () => {
@@ -110,19 +86,7 @@ export function SwipeNavigation({
       const shouldNavigate = absDistance >= minSwipeDistance ||
         (velocity >= minVelocity && absDistance >= 25)
 
-      if (shouldNavigate) {
-        if (deltaX > 0) {
-          updateDebug('→ navigiere...', true)
-          navigate('right')
-        } else if (olderPostSlug) {
-          updateDebug('← navigiere...', true)
-          navigate('left')
-        } else {
-          updateDebug('← kein älterer', false)
-        }
-      } else {
-        updateDebug(`← ${olderPostSlug ? 'älter' : '–'} | ${newerPostSlug ? 'neuer' : 'home'} →`, false)
-      }
+      if (shouldNavigate) navigate(deltaX > 0 ? 'right' : 'left')
     }
 
     // Window-level events to catch all touches
@@ -137,29 +101,5 @@ export function SwipeNavigation({
     }
   }, [olderPostSlug, newerPostSlug, navigate])
 
-  return (
-    <div style={{ minHeight: '100vh' }}>
-      <div
-        ref={debugRef}
-        style={{
-          position: 'fixed',
-          bottom: 20,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          background: 'rgba(0,0,0,0.5)',
-          color: 'white',
-          padding: '8px 16px',
-          borderRadius: 8,
-          fontSize: 12,
-          fontFamily: 'monospace',
-          zIndex: 9999,
-          pointerEvents: 'none',
-          whiteSpace: 'nowrap',
-        }}
-      >
-        ← {olderPostSlug ? 'älter' : '–'} | {newerPostSlug ? 'neuer' : 'home'} →
-      </div>
-      {children}
-    </div>
-  )
+  return <div style={{ minHeight: '100vh' }}>{children}</div>
 }
