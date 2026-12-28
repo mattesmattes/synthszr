@@ -4,7 +4,7 @@ import { verifySession } from '@/lib/auth/session-store'
 import { createClient } from '@supabase/supabase-js'
 import { PUBLIC_LOCALES } from '@/lib/i18n/config'
 import { wantsMarkdown } from '@/lib/seo/markdown-negotiation'
-import { getStockRedirectPath, getCompanyToStockRedirectPath } from '@/lib/stock-synthszr/slug'
+import { getStockRedirectPath, getCompanyRedirectPath } from '@/lib/stock-synthszr/slug'
 
 const SESSION_COOKIE_NAME = 'synthszr_session'
 const LOCALE_COOKIE_NAME = 'synthszr_locale'
@@ -316,7 +316,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     if (!activeLanguages.has(urlLocale) && !isAgentGuide) {
       const inactiveTarget =
         canonicalStockPath ??
-        getCompanyToStockRedirectPath(pathWithoutLocale) ??
+        getCompanyRedirectPath(pathWithoutLocale) ??
         (pathWithoutLocale === '/' ? '' : pathWithoutLocale)
       const redirectUrl = new URL(`/${DEFAULT_LOCALE}${inactiveTarget}`, request.url)
       // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
@@ -328,7 +328,7 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
       return redirectRes
     }
 
-    const companyRedirectFull = getCompanyToStockRedirectPath(pathname)
+    const companyRedirectFull = getCompanyRedirectPath(pathname)
     if (companyRedirectFull) {
       const redirectUrl = new URL(companyRedirectFull, request.url)
       redirectUrl.search = request.nextUrl.search
@@ -417,17 +417,15 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
     DEFAULT_LOCALE
 
   // Redirect to localized URL (307 temporary — destination depends on cookie locale).
-  // Bei nicht-kanonischen Stock-URLs (/stocks/0700) oder börsennotierten
-  // Firmen-URLs (/companies/nvidia) ohne Locale direkt auf den kanonischen
-  // Aktien-Slug weiterleiten, damit kein zweiter Hop entsteht.
-  const canonicalStockWithoutLocale =
-    getStockRedirectPath(pathname) ?? getCompanyToStockRedirectPath(pathname)
-  const targetPath = canonicalStockWithoutLocale ?? (pathname === '/' ? '' : pathname)
-  const localizedUrl = new URL(`/${preferredLocale}${targetPath}`, request.url)
+  // Resolve old company and stock URLs before localizing to avoid a second hop.
+  const canonicalPath = getStockRedirectPath(pathname) ?? getCompanyRedirectPath(pathname)
+  const targetPath = canonicalPath ?? (pathname === '/' ? '' : pathname)
+  const locale = canonicalPath && preferredLocale !== 'de' ? 'en' : preferredLocale
+  const localizedUrl = new URL(`/${locale}${targetPath}`, request.url)
   // Preserve query parameters (e.g., ?stock=Nvidia from newsletter links)
   localizedUrl.search = request.nextUrl.search
   const response = NextResponse.redirect(localizedUrl, 307)
-  response.headers.set('x-locale', preferredLocale)
+  response.headers.set('x-locale', locale)
   return response
 }
 

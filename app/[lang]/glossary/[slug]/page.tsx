@@ -4,11 +4,12 @@ import Image from 'next/image'
 import { notFound, permanentRedirect } from 'next/navigation'
 import type { Metadata } from 'next'
 import { getGlossaryTerm } from '@/lib/glossary/detail'
+import { glossaryTitles } from '@/lib/glossary/title-experiment'
 import { resolveSlugRedirect } from '@/lib/seo/slug-redirects'
 import { renderStaticArticleHtml } from '@/lib/tiptap/render-static-html'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import { generateLocalizedMetadata } from '@/lib/i18n/metadata'
-import { SITE_URL, safeJsonLd } from '@/lib/seo/site'
+import { safeJsonLd } from '@/lib/seo/site'
 import { shortenForMeta } from '@/lib/seo/meta-description'
 import { buildGlossaryJsonLd } from '@/lib/glossary/structured-data'
 import { BloomLanguageSwitcher } from '@/components/bloom-language-switcher'
@@ -67,20 +68,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     }
   }
 
-  // "Lexikon" stand bis 2026-08-04 auch im englischen Titel. index_title traegt
-  // die Uebersetzung schon ("Synthszr Lexikon" / "Synthszr Glossary"), sie war
-  // hier nur nicht benutzt.
-  const deTitle =
-    term.canonicalName.length <= 32
-      ? `Was ist ${term.canonicalName}? Definition & Praxis | Synthszr`
-      : `${term.canonicalName}: Definition & einfach erklärt | Synthszr`
-  const enTitle =
-    term.canonicalName.length <= 32
-      ? `What is ${term.canonicalName}? Definition & Examples | Synthszr`
-      : `${term.canonicalName}: Definition & Guide | Synthszr`
-
-  return generateLocalizedMetadata({
-    title: locale === 'de' ? deTitle : enTitle,
+  const { title, socialTitle } = glossaryTitles(locale, slug, term.canonicalName)
+  const metadata = generateLocalizedMetadata({
+    title: socialTitle,
     // Gekuerzt statt volles summary: an Prod gemessen waren es 280 Zeichen,
     // Google zeigt rund 155 und schnitt selbst ab — mitten im Satz.
     description: shortenForMeta(term.summary),
@@ -94,6 +84,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     // Standard-Fallback aus generateLocalizedMetadata.
     ogImage: term.illustrationUrl ?? undefined,
   })
+  return { ...metadata, title }
 }
 
 export default async function GlossaryTermPage({ params }: PageProps) {

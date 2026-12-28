@@ -25,6 +25,7 @@ import { SITE_URL } from '@/lib/seo/site'
 import { getTranslations } from '@/lib/i18n/get-translations'
 import {
   getAllCanonicalStocks,
+  getCanonicalCompanySlug,
   getCanonicalStockByCompany,
   getCanonicalStockPath,
   getCompanyHref,
@@ -571,7 +572,7 @@ async function renderCompaniesIndex(locale: string, t: Record<string, string>): 
 }
 
 async function renderCompanyDetail(locale: string, rawSlug: string, t: Record<string, string>): Promise<NextResponse> {
-  const slug = decodeURIComponent(rawSlug)
+  const slug = getCanonicalCompanySlug(decodeURIComponent(rawSlug))
   const canonicalStock = getCanonicalStockByCompany(slug)
   if (canonicalStock) {
     return renderStockDetail(locale, canonicalStock.canonicalSlug, t)

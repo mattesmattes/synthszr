@@ -35,7 +35,11 @@ vi.mock('@/lib/rankings/leaderboard', () => ({
 }))
 
 vi.mock('@/lib/companies/mention-rows', () => ({
-  fetchAllCompanyMentions: vi.fn(async () => []),
+  fetchAllCompanyMentions: vi.fn(async () => [
+    { company_slug: 'PDD-Holdings' },
+    { company_slug: 'arize-ai' },
+    { company_slug: 'Arize AI' },
+  ]),
 }))
 
 vi.mock('@/lib/rankings/category-intros', () => ({
@@ -43,6 +47,17 @@ vi.mock('@/lib/rankings/category-intros', () => ({
 }))
 
 describe('sitemap — Stock-Analysen', () => {
+  it('lists only the canonical targets of old company links', async () => {
+    const { default: sitemap } = await import('@/app/sitemap')
+    const paths = (await sitemap()).map(e => new URL(e.url).pathname)
+    for (const lang of ['de', 'en']) {
+      expect(paths).not.toContain(`/${lang}/companies/pdd-holdings`)
+      expect(paths).not.toContain(`/${lang}/companies/arize-ai`)
+      expect(paths.filter(p => p === `/${lang}/companies/arize%20ai`)).toHaveLength(1)
+      expect(paths.filter(p => p === `/${lang}/stocks/pinduoduo-pdd`)).toHaveLength(1)
+    }
+  })
+
   it('enthält kanonische /stocks/{slug}-{ticker}-Einträge für de und en mit vollen Alternates', async () => {
     const { default: sitemap } = await import('@/app/sitemap')
     const entries = await sitemap()

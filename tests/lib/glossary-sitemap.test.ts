@@ -12,7 +12,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {}
-      for (const m of ['select', 'eq', 'order', 'in']) {
+      for (const m of ['select', 'eq', 'order', 'in', 'range', 'limit']) {
         chain[m] = vi.fn(() => chain)
       }
       chain.then = (resolve: (v: unknown) => void) => {

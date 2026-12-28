@@ -86,8 +86,32 @@ export function getCanonicalStockBySymbol(symbol: string): CanonicalStock | null
   return CANONICAL_BY_SYMBOL.get(symbol.trim().toUpperCase()) ?? null
 }
 
+// Verified historical company URLs. Only exact aliases can redirect. A vendor
+// namespace or a similar name alone is not evidence of an equivalent page.
+const COMPANY_ALIASES = new Map([
+  ['pdd-holdings', 'pinduoduo'],
+  ['pdd holdings', 'pinduoduo'],
+  ['aws', 'amazon'],
+  ['alibaba-cloud', 'alibaba'],
+  ['arize-ai', 'arize ai'],
+  ['augment-code', 'augment'],
+  ['fireworks', 'fireworks ai'],
+  ['higgsfield-ai', 'higgsfield'],
+  ['inflection', 'inflection ai'],
+  ['inflection-ai', 'inflection ai'],
+  ['loveable', 'lovable'],
+  ['safe-superintelligence-inc', 'safe superintelligence'],
+  ['shield-ai', 'shield ai'],
+  ['xaira-therapeutics', 'xaira therapeutics'],
+])
+
+export function getCanonicalCompanySlug(raw: string): string {
+  const key = raw.trim().toLowerCase()
+  return COMPANY_ALIASES.get(key) ?? key
+}
+
 export function getCanonicalStockByCompany(companyKey: string): CanonicalStock | null {
-  const key = companyKey.trim().toLowerCase()
+  const key = getCanonicalCompanySlug(companyKey)
   return (
     CANONICAL_BY_COMPANY.get(key) ??
     CANONICAL_BY_COMPANY.get(key.replace(/-/g, ' ')) ??
@@ -155,28 +179,21 @@ export function getCanonicalStockPath(stock: CanonicalStock): string {
   return `/stocks/${stock.canonicalSlug}`
 }
 
-/**
- * Gibt das kanonische Link-Ziel für eine Firma zurück:
- * - Börsennotierte Firmen (`COMPANY_TICKERS`) → `/${locale}/stocks/${canonicalSlug}`
- * - Premarket / nicht-börsennotierte Firmen → `/${locale}/companies/${slug}`
- */
-export function getCompanyHref(companySlug: string, locale: string): string {
+function companyPath(companySlug: string): string {
   const stock = getCanonicalStockByCompany(companySlug)
-  if (stock) {
-    return `/${locale}${getCanonicalStockPath(stock)}`
-  }
-  return `/${locale}/companies/${encodeURIComponent(companySlug.trim().toLowerCase())}`
+  if (stock) return getCanonicalStockPath(stock)
+  return `/companies/${encodeURIComponent(getCanonicalCompanySlug(companySlug))}`
+}
+
+export function getCompanyHref(companySlug: string, locale: string): string {
+  return `/${locale}${companyPath(companySlug)}`
 }
 
 /**
- * Prüft einen Pfad mit oder ohne Locale-Prefix (`/companies/[slug]` oder
- * `/[lang]/companies/[slug]`) und liefert bei börsennotierten Firmen den
- * kanonischen Aktienpfad für einen Edge-301-Redirect.
- * - Mit Locale-Prefix: non-DE/EN Locales (`/cs/companies/nvidia`) springen
- *   direkt nach `/en/stocks/nvidia-nvda` (single-hop), DE/EN bleiben in ihrer Locale.
- * - Ohne Locale-Prefix: gibt `/stocks/[slug-ticker]` zurück.
+ * Öffentlich gehandelte Firmen und bekannte Alt-URLs in einem Schritt auf
+ * das endgültige Ziel führen. Ohne Sprachpräfix wählt die Middleware die Sprache.
  */
-export function getCompanyToStockRedirectPath(pathnameOrPathWithoutLocale: string): string | null {
+export function getCompanyRedirectPath(pathnameOrPathWithoutLocale: string): string | null {
   const localeMatch = pathnameOrPathWithoutLocale.match(
     /^\/(de|en|fr|es|it|pt|nl|pl|cs|nds)(\/companies\/.+)$/,
   )
@@ -189,13 +206,18 @@ export function getCompanyToStockRedirectPath(pathnameOrPathWithoutLocale: strin
   } catch {
     // malformed encoding → unverändert prüfen
   }
-  const stock = getCanonicalStockByCompany(decoded)
-  if (!stock) return null
-  const canonicalStockPath = getCanonicalStockPath(stock)
-  if (!localeMatch) return canonicalStockPath
+  const key = decoded.trim().toLowerCase()
+  const target = companyPath(key)
+  if (target === `/companies/${encodeURIComponent(key)}`) return null
+  if (!localeMatch) return target
   const sourceLocale = localeMatch[1]
   const targetLocale = sourceLocale === 'de' || sourceLocale === 'en' ? sourceLocale : 'en'
-  return `/${targetLocale}${canonicalStockPath}`
+  return `/${targetLocale}${target}`
+}
+
+export function getCompanyToStockRedirectPath(path: string): string | null {
+  const target = getCompanyRedirectPath(path)
+  return target?.includes('/stocks/') ? target : null
 }
 
 /**

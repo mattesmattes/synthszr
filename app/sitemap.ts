@@ -8,7 +8,7 @@ import { fetchAllCompanyMentions } from '@/lib/companies/mention-rows'
 import { categorySlugsWithIntro } from '@/lib/rankings/category-intros'
 import { AUTHOR } from '@/lib/data/author'
 import { getPublishedTermListShared } from '@/lib/glossary/terms'
-import { getAllCanonicalStocks, getCanonicalStockByCompany, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
+import { getAllCanonicalStocks, getCanonicalCompanySlug, getCanonicalStockByCompany, getCanonicalStockPath } from '@/lib/stock-synthszr/slug'
 
 // ISR statt voll-dynamisch: der cookie-freie Anon-Client erlaubt Prerender +
 // stündliche Regenerierung. Wichtig für Googlebot: schlägt eine Regenerierung
@@ -237,7 +237,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const companyMentions = await fetchAllCompanyMentions(supabase)
     const companySlugs = [...new Set(
       companyMentions
-        .map((m) => m.company_slug.toLowerCase())
+        .map((m) => getCanonicalCompanySlug(m.company_slug))
         .filter((slug) => getCanonicalStockByCompany(slug) === null)
     )]
     for (const slug of companySlugs) {
