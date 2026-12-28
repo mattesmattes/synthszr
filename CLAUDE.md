@@ -806,7 +806,7 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 ### jsdom lädt wieder: Vorgabe für parse5 8 zurückgenommen
 - Befund: Nach der Factory-Einrichtung (#43) antworteten auf der Live-Seite
   `/api/cron/scheduled-tasks` und `/api/cron/techmeme` mit 500, von 16:26 bis
-  etwa 17:26 UTC (vier Takte des Zeitplans), dazu alles, was jsdom lädt: Crawl
+  17:28 UTC (vier Takte des Zeitplans), dazu alles, was jsdom lädt: Crawl
   und Newsletter-Abruf im Admin sofort, Artikel-Job, Leitartikel und
   `/api/enrich` beim Umwandeln nach TipTap. Ursache war die neue Vorgabe
   `parse5@>=7.0.0 <8.1.1` → `>=8.1.1`: parse5 8 ist nur ES-Modul, jsdom 24 lädt es
@@ -814,7 +814,10 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   im Protokoll). Next bündelt jsdom nicht, sondern lädt es zur Laufzeit; cheerio
   und sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel
   es nicht auf, weil Node dort `require()` von ES-Modulen annimmt. Der Betreiber
-  hat die Live-Seite auf den Stand davor zurückgestellt.
+  hat die Live-Seite auf den Stand davor zurückgestellt (`vercel rollback`).
+  Danach baut Vercel jeden neuen Stand von `main` weiter, gibt ihm die
+  Live-Adressen aber erst wieder, wenn einer ausdrücklich live gestellt wird
+  (`vercel promote`).
 - Korrektur in `package.json` (#51): Die Vorgabe ist entfernt, jsdom und
   cheerio laufen wieder auf parse5 7.3.0 (letzte 7er-Fassung, eine korrigierte
   gibt es nicht). Dafür steht GHSA-wp8c-jm64-5g84 in
