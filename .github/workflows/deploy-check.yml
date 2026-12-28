@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Only for autonomy A4 or a4_shadow (ADR-0011, ADR-0012, AU-3). After every successful deployment,
 # preview or production, it calls the app without a login: for ownership oh-so or deploy_access
 # team the deployment and every address in FACTORY_SMOKE_URL and FACTORY_ACCESS_URLS have to ask

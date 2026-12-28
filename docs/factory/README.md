@@ -1,4 +1,4 @@
-<!-- factory 0.2.1 -->
+<!-- factory 0.3.0 -->
 # Factory-Unterlagen
 
 Zu jeder Idee gibt es hier einen Ordner `docs/factory/<slug>/`. Die Dateien entstehen Station für Station und tragen den Inhalt; das Issue zeigt, wo eine Idee steht, der Änderungsvorschlag (Pull Request) den Stand des Codes.

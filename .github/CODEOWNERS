@@ -1,7 +1,7 @@
-# factory 0.2.1
+# factory 0.3.0
 # Wer Harness-Dateien ändern darf, steht unten. Regeln für den übrigen Code des Projekts kommen darüber.
 
-# factory 0.2.1: Harness-Dateien brauchen ein Review durch den Owner
+# factory 0.3.0: Harness-Dateien brauchen ein Review durch den Owner
 /factory.yaml @mattesmattes
 /AGENTS.md @mattesmattes
 /.claude/ @mattesmattes

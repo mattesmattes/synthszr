@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Code and security review by claude-code-action on every pull request, drafts included
 # (station 7, FL-7, SEC-5). Not installed for tier kunde-restriktiv; factory-gates rejects it
 # there (ADR-0006). Needs the secret ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN. Without one the

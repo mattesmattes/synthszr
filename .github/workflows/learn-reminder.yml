@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Learn (PO-8): after a merge the factory leaves <!-- factory:wirkung-faellig YYYY-MM-DD -->
 # in the issue. Once that date is reached this workflow asks the PO once whether it worked and
 # marks the issue with <!-- factory:wirkung-erinnert -->. Issues labelled factory:learned

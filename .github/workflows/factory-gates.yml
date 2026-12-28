@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Factory gates (ADR-0003, layer 3): artifacts per track, acceptance criteria named by tests,
 # decisions by humans, value signal changed only with the concept, PO texts without system
 # words and harness integrity. The job "factory-gates" is the required check. A gate can be

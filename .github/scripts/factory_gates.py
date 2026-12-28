@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 """Factory gates: the CI layer of the factory (ADR-0003, layer 3).
 
 `init` copies this file to `.github/scripts/factory_gates.py`; the workflows
@@ -53,6 +53,7 @@ FACTORY_FILE = "factory.yaml"
 PLAIN_WORDS = ".github/scripts/plain-words.txt"
 OSV_CONFIG = ".github/osv-scanner.toml"
 BRANCH_RE = re.compile(r"^(feat|quick)/([a-z0-9][a-z0-9-]{0,39})$")
+CHORE_BRANCH_RE = re.compile(r"^chore/([a-z0-9][a-z0-9-]{0,39})$")
 DEFAULT_CODE_PATHS = ["src", "app", "components", "lib", "tests"]
 
 # Learn writes learnings.md after the merge in a PR of its own, so the release
@@ -60,6 +61,7 @@ DEFAULT_CODE_PATHS = ["src", "app", "components", "lib", "tests"]
 ARTIFACTS = {
     "full": ("brief.md", "concept.md", "spec.md", "plan.md", "evidence.md", "review.md", "log.md"),
     "quick": ("brief.md", "evidence.md", "review.md", "log.md"),
+    "chore": ("brief.md", "evidence.md", "review.md", "log.md"),
 }
 # A4 works spike-first: brief.md replaces the concept, spec.md lists the slices (ADR-0011).
 A4_DROPPED = ("concept.md", "plan.md")
@@ -299,6 +301,24 @@ def feature_from_branch(branch: Optional[str]) -> Optional[Tuple[str, str]]:
     return match.group(2), ("quick" if match.group(1) == "quick" else "full")
 
 
+def chore_from_branch(branch: Optional[str]) -> Optional[str]:
+    """slug for chore/<slug>, else None. Never accepted for A4 auto-merge."""
+    match = CHORE_BRANCH_RE.match(branch or "")
+    return match.group(1) if match else None
+
+
+def _changed_code_files(ctx: Context) -> List[str]:
+    if not ctx.base:
+        return []
+    merge_base = git(ctx.root, "merge-base", ctx.base, "HEAD")
+    if not merge_base:
+        return []
+    diff = git(ctx.root, "diff", "--name-only", merge_base.strip(), "HEAD", "--") or ""
+    paths = code_paths(ctx.cfg)
+    return [f for f in diff.splitlines() if f and not f.startswith("docs/factory/")
+            and any(f == p or f.startswith(p + "/") for p in paths)]
+
+
 def unfilled(value: Any) -> bool:
     text = "" if value is None else str(value).strip()
     return not text or bool(TEMPLATE_PLACEHOLDER_RE.search(text))
@@ -395,10 +415,40 @@ def _no_feature(result: GateResult, branch: Optional[str]) -> GateResult:
                                  "(feat/<slug> oder quick/<slug>).")
 
 
+def _gate_chore_artifacts(ctx: Context, slug: str, result: GateResult) -> GateResult:
+    folder = ctx.root / "docs" / "factory" / slug
+    touched_code = _changed_code_files(ctx)
+    if not touched_code and not (folder / "brief.md").is_file():
+        return result.not_applicable(f"Reines Chore {slug} ohne Änderungen unter code_paths.")
+    for name in ARTIFACTS["chore"]:
+        if not (folder / name).is_file():
+            result.fail(f"docs/factory/{slug}/{name} fehlt (Chore-Track mit Code-Änderungen).")
+    brief = folder / "brief.md"
+    if brief.is_file():
+        fm = frontmatter(brief)
+        if cfg_str(fm, "track") != "chore":
+            result.fail(f"brief.md: track muss chore sein (steht: {cfg_str(fm, 'track') or 'leer'}).")
+        if unfilled(fm.get("reason")) and unfilled(fm.get("scope")):
+            result.fail("brief.md: Chore-Track braucht mindestens reason oder scope ohne Platzhalter.")
+    review = folder / "review.md"
+    if review.is_file():
+        count = parse_int(frontmatter(review).get("open_high_findings"))
+        if count is None:
+            result.fail("review.md: open_high_findings fehlt oder ist keine Zahl.")
+        elif count > 0:
+            result.fail(f"review.md meldet {count} offene Findings ab „hoch“; erst beheben, dann übernehmen.")
+    if result.status == PASS:
+        result.info(f"Chore-Track {slug}: Pflicht-Artefakte und Review vorhanden.")
+    return result
+
+
 def gate_artifacts(ctx: Context) -> GateResult:
     result = GateResult("artifacts", TITLES["artifacts"])
     feature = ctx.feature
     if feature is None:
+        chore_slug = chore_from_branch(ctx.branch)
+        if chore_slug is not None:
+            return _gate_chore_artifacts(ctx, chore_slug, result)
         return _no_feature(result, ctx.branch)
     slug, track = feature
     folder = ctx.root / "docs" / "factory" / slug
@@ -799,6 +849,9 @@ def gate_harness(ctx: Context) -> GateResult:
         if autonomy in ("A3", "A4"):
             result.fail(f"autonomy: {autonomy} passt nicht zu tier: kunde-restriktiv; dort gilt höchstens A2 "
                         "(ADR-0006).")
+        if is_true(cfg.get("cross_model_review")):
+            result.fail("cross_model_review: true passt nicht zu tier: kunde-restriktiv; dort verarbeitet kein "
+                        "externes KI-Modell den Code (ADR-0006).")
     if autonomy == "A4":
         problem = a4_placement_problem(cfg)
         if problem:
@@ -1267,15 +1320,26 @@ def remote_text(api: ApiFn, repo: str, path: str, ref: Optional[str]) -> Optiona
     return base64.b64decode(data["content"]).decode("utf-8", "replace")
 
 
+def _german_join(items: Sequence[str]) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    return f"{', '.join(items[:-1])} und {items[-1]}"
+
+
 def merge_checks(cfg: dict) -> List[Tuple[str, str]]:
     """(app, name) of every check a merge needs: our own and optional `merge_checks` from factory.yaml.
 
-    Each entry reads "<app>/<check name>". Malformed entries match no check, so nothing merges blindly."""
-    extra = cfg.get("merge_checks", [])
+    Each entry reads "<app>/<check name>". Malformed or multi-line entries match no check, so nothing merges blindly."""
     checks = [(ACTIONS_APP, name) for name in REQUIRED_CHECKS]
-    for entry in (extra if isinstance(extra, list) else ([extra] if extra else [])):
-        app, _, name = str(entry).partition("/")
-        checks.append((app.strip(), name.strip()))
+    if "merge_checks" not in cfg:
+        return checks
+    extra = cfg["merge_checks"]
+    entries = extra if isinstance(extra, list) else [extra]
+    for entry in entries:
+        app, sep, name = str(entry).partition("/")
+        checks.append((app.strip(), name.strip()) if sep else ("", ""))
     return checks
 
 
@@ -1285,6 +1349,9 @@ def required_check_problems(api: ApiFn, repo: str, sha: str,
     wanted = list(checks) if checks is not None else [(ACTIONS_APP, name) for name in REQUIRED_CHECKS]
     problems = []
     for app, name in wanted:
+        if not app or not name:
+            problems.append(f"{name or app or 'Eintrag in merge_checks'} fehlt")
+            continue
         data = api("GET", f"/repos/{repo}/commits/{sha}/check-runs?check_name={urllib.parse.quote(name)}"
                           "&filter=latest&per_page=100")
         runs = [run for run in (data or {}).get("check_runs") or []
@@ -1429,8 +1496,8 @@ def policy_check(api: ApiFn, repo: str, pr: dict, cfg: dict, mode: str, stop: Op
     if problems:
         blocked.append("Pflicht-Checks nicht grün: " + "; ".join(problems) + ".")
     else:
-        names = ", ".join(name for _, name in checks)
-        passed.append(f"Die Pflicht-Checks ({names}) sind grün.")
+        names = _german_join([name for _, name in checks])
+        passed.append(f"Die Pflicht-Checks {names} sind grün.")
 
     review_required = cfg_str(cfg, "tier") != "kunde-restriktiv"
     review_problems = review_gate_problems(api, repo, pr_number, head_sha, required=review_required)
