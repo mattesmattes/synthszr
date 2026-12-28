@@ -86,7 +86,7 @@
     "react-markdown": "^10.1.0",
     "recharts": "2.15.4",
     "resend": "^6.37.0",
-    "sanitize-html": "^2.18.1",
+    "sanitize-html": "^2.18.2",
     "sharp": "^0.35.5",
     "sonner": "^1.7.4",
     "svix": "^1.85.0",
