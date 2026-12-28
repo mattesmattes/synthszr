@@ -144,8 +144,6 @@
       "uuid@>=10.0.0 <11.1.1": "^11.1.1",
       "gaxios@>=7.0.0 <7.3.1": "^7.3.1",
       "cross-spawn@>=7.0.0 <7.1.0": ">=7.1.0",
-      "parse5@>=7.0.0 <8.1.1": ">=8.1.1",
-      "jsdom>parse5": "^7.3.0",
       "domutils@>=4.0.0 <=4.0.2": ">=4.1.0",
       "@types/sanitize-html>htmlparser2": "^12.0.0"
     },
@@ -159,7 +157,7 @@
     "auditExceptionNotes": {
       "GHSA-42h4-gpjh-8xhf": "Review by 2027-01-31: sanitize-html patched to domutils@4.1.2; remaining domutils@3.2.2 sits under cheerio@1.1.2 (cheerio-select@2.1.0/css-select@5.2.2) and @react-email/render (html-to-text@9.0.5) which have no domutils@4-compatible upstream release yet (forcing domutils@4 breaks css-select with adapter.isTag is not a function).",
       "GHSA-67qx-9g9r-35qr": "Review by 2027-01-31: sanitize-html patched to domutils@4.1.2; remaining domutils@3.2.2 sits under cheerio@1.1.2 and @react-email/render (neither calls domutils.getFeed() on untrusted feeds; no domutils@4-compatible cheerio-select release yet).",
-      "GHSA-wp8c-jm64-5g84": "Review by 2027-01-31: cheerio stays on patched parse5@8.1.1; only jsdom@24.1.0 is held on parse5@7.3.0 (override jsdom>parse5). parse5@8 is ESM-only and jsdom loads it with require(), which the live server rejects (ERR_REQUIRE_ESM): on 2026-12-28 every route that loads jsdom answered 500, including /api/cron/scheduled-tasks. No parse5@7 release carries the fix. Exposure: two consecutive low surrogates make the parser throw; lib/scraper/article-extractor.ts catches that, so a crafted page only fails its own extraction. Drop the override and this exception once jsdom is replaced or the server can require() ES modules; tests/lib/jsdom-commonjs.test.ts guards the load."
+      "GHSA-wp8c-jm64-5g84": "Review by 2027-01-31: parse5@8.x dropped its CJS require() export, causing ERR_REQUIRE_ESM under jsdom@24.1.0 on Vercel Serverless (/api/cron/scheduled-tasks); upgrade requires moving Vercel runtime + jsdom to ^31 together."
     }
   }
 }

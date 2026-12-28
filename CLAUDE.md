@@ -803,25 +803,30 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   mehr. Nachprüfen: Seite mit `?token=x&utm_source=y` öffnen und im Browser den
   Versand an `/u/api/send` ansehen.
 
-### jsdom lädt wieder: parse5 7 nur unter jsdom
-- Befund: Seit der Factory-Einrichtung (#43, live ab 16:26 UTC) antworteten
-  `/api/cron/scheduled-tasks` und `/api/cron/techmeme` mit 500, dazu alles, was
-  jsdom lädt: Crawl und Newsletter-Abruf im Admin sofort, Artikel-Job, Leitartikel
-  und `/api/enrich` beim Umwandeln nach TipTap. Ursache war die neue Vorgabe
+### jsdom lädt wieder: Vorgabe für parse5 8 zurückgenommen
+- Befund: Nach der Factory-Einrichtung (#43) antworteten auf der Live-Seite
+  `/api/cron/scheduled-tasks` und `/api/cron/techmeme` mit 500, von 16:26 bis
+  etwa 17:26 UTC (vier Takte des Zeitplans), dazu alles, was jsdom lädt: Crawl
+  und Newsletter-Abruf im Admin sofort, Artikel-Job, Leitartikel und
+  `/api/enrich` beim Umwandeln nach TipTap. Ursache war die neue Vorgabe
   `parse5@>=7.0.0 <8.1.1` → `>=8.1.1`: parse5 8 ist nur ES-Modul, jsdom 24 lädt es
-  mit `require()`, und der Live-Server lehnt das ab (`ERR_REQUIRE_ESM` im
-  Protokoll). Next bündelt jsdom nicht, sondern lädt es zur Laufzeit; cheerio und
-  sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel es
-  nicht auf, weil Node dort `require()` von ES-Modulen annimmt.
-- Korrektur in `package.json`: Vorgabe `jsdom>parse5: ^7.3.0` (geht der
-  allgemeinen vor), cheerio bleibt auf 8.1.1. Dafür steht GHSA-wp8c-jm64-5g84 in
+  mit `require()`, und der Live-Server (Node 24) lehnt das ab (`ERR_REQUIRE_ESM`
+  im Protokoll). Next bündelt jsdom nicht, sondern lädt es zur Laufzeit; cheerio
+  und sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel
+  es nicht auf, weil Node dort `require()` von ES-Modulen annimmt. Der Betreiber
+  hat die Live-Seite auf den Stand davor zurückgestellt.
+- Korrektur in `package.json`, Zeile für Zeile wie in #51: Die Vorgabe ist
+  entfernt, jsdom und cheerio laufen wieder auf parse5 7.3.0 (letzte 7er-Fassung,
+  eine korrigierte gibt es nicht). Dafür steht GHSA-wp8c-jm64-5g84 in
   `pnpm.auditConfig.ignoreGhsas`, Begründung und Prüftermin 2027-01-31 in
-  `auditExceptionNotes`; parse5 7.3.0 ist die letzte 7er-Fassung, eine
-  korrigierte gibt es nicht.
+  `auditExceptionNotes`. Enger ginge es mit `jsdom>parse5: ^7.3.0` neben der
+  allgemeinen Vorgabe (geht ihr vor, lokal geprüft): Dann bliebe cheerio auf
+  8.1.1 und die Ausnahme beträfe nur jsdom.
 - `tests/lib/jsdom-commonjs.test.ts` lädt jsdom so, wie der Server es tut (Node
-  mit abgeschaltetem `require()` für ES-Module). Er muss grün bleiben, wenn jsdom
-  oder etwas darunter angehoben wird, auch durch Dependabot: jsdom 31 verlangt
-  parse5 ^8.1.1; ob es auf dem Live-Server lädt, ist nicht geprüft.
+  mit abgeschaltetem `require()` für ES-Module): rot mit der Vorgabe, grün ohne.
+  Er muss grün bleiben, wenn jsdom oder etwas darunter angehoben wird, auch durch
+  Dependabot: jsdom 31 verlangt parse5 ^8.1.1; ob es auf dem Live-Server lädt,
+  ist nicht geprüft.
 - Nachstellen: `NODE_OPTIONS=--no-experimental-require-module pnpm exec next dev`,
   dann `/api/cron/scheduled-tasks` ohne Anmeldung: 401 ist gesund, 500 der
   Ausfall. (`next dev` hängt dabei einen eigenen Block an `AGENTS.md`.)

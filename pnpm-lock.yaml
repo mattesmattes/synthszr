@@ -32,8 +32,6 @@ overrides:
   uuid@>=10.0.0 <11.1.1: ^11.1.1
   gaxios@>=7.0.0 <7.3.1: ^7.3.1
   cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0'
-  parse5@>=7.0.0 <8.1.1: '>=8.1.1'
-  jsdom>parse5: ^7.3.0
   domutils@>=4.0.0 <=4.0.2: '>=4.1.0'
   '@types/sanitize-html>htmlparser2': ^12.0.0
 
@@ -4309,9 +4307,6 @@ packages:
   parse5@7.3.0:
     resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
 
-  parse5@8.1.1:
-    resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
-
   parseley@0.12.1:
     resolution: {integrity: sha512-e6qHKe3a9HWr0oMRVDTRhKce+bRO8VGQR3NyVwcjwrbhMmFCX9KszEV35+rn4AdilFAq9VPxP/Fe1wC9Qjd2lw==}
 
@@ -7103,7 +7098,7 @@ snapshots:
     dependencies:
       '@types/node': 22.19.3
       '@types/tough-cookie': 4.0.5
-      parse5: 8.1.1
+      parse5: 7.3.0
 
   '@types/json-schema@7.0.15': {}
 
@@ -7625,7 +7620,7 @@ snapshots:
       domutils: 3.2.2
       encoding-sniffer: 0.2.1
       htmlparser2: 10.0.0
-      parse5: 8.1.1
+      parse5: 7.3.0
       parse5-htmlparser2-tree-adapter: 7.1.0
       parse5-parser-stream: 7.1.2
       undici: 7.30.1
@@ -9386,19 +9381,15 @@ snapshots:
   parse5-htmlparser2-tree-adapter@7.1.0:
     dependencies:
       domhandler: 5.0.3
-      parse5: 8.1.1
+      parse5: 7.3.0
 
   parse5-parser-stream@7.1.2:
     dependencies:
-      parse5: 8.1.1
+      parse5: 7.3.0
 
   parse5@7.3.0:
     dependencies:
       entities: 6.0.1
-
-  parse5@8.1.1:
-    dependencies:
-      entities: 9.0.0
 
   parseley@0.12.1:
     dependencies:
