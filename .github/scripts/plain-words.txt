@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Begriffsliste für Texte an den Product Owner. Format: begriff = übersetzung, eine Zeile pro Begriff.
 # Geprüft werden Dateien mit audience: po und der oberste Abschnitt jeder Beschreibung eines Änderungsvorschlags bis zur ersten <details>-Zeile.
 # Groß- und Kleinschreibung zählen nicht, gesucht wird das ganze Wort. Zeilen mit # sind Kommentare.

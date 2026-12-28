@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Dependency updates (ADR-0005). Once a week Dependabot proposes one pull request with all minor and
 # patch updates and one per major update; a person takes them over. Security updates come at once:
 # github_setup.py switches them on in the repository settings. The pinned GitHub Actions in the

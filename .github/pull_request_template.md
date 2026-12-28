@@ -1,4 +1,4 @@
-<!-- factory 0.2.1 -->
+<!-- factory 0.3.0 -->
 ## Was sich ändert
 
 <!-- Zwei bis vier Sätze in Alltagssprache: was Nutzerinnen und Nutzer danach anders erleben. -->

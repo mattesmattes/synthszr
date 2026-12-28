@@ -1,4 +1,4 @@
-# factory 0.2.1
+# factory 0.3.0
 # Only for autonomy A4 or a4_shadow (ADR-0011, ADR-0012, AU-2, AU-4, AU-5). Merges a pull request
 # when FACTORY_STOP is not true, the required checks are green, review.md reports
 # open_high_findings: 0 and no harness file changes. For ownership oh-so or deploy_access team every
