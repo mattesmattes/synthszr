@@ -771,6 +771,38 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   Quellenseite ist nur noch über Sitemap und Adresse erreichbar.
 - Der Footer der Newsletter-Mail (eine Tabellenzeile) ist unverändert.
 
+### Umami: nur Pfad und utm_*, Proxy ohne Cookies
+- Befund, lokal gemessen (echter Tracker, Attrappe an Umamis Stelle): Der
+  Tracker schickte die volle Adresse, also auch `?token=`, `?ct=`, `?ref=`,
+  Klick-Kennungen (`gclid` …) und die Sprungmarke, nach einem Seitenwechsel
+  dasselbe noch einmal als Herkunft. Der First-Party-Proxy (`/u/…`) reichte
+  dazu die Cookies der Seite (`synthszr_session`, `synthszr_reader`) und den
+  Referer mit voller Adresse an Umami weiter: Für den Browser sind das Anfragen
+  an die eigene Seite.
+- **Filter** (`lib/analytics/umami-filter.ts`, Umamis `data-before-send`, auf
+  window als `synthszrUmamiBeforeSend`): `url` behält Pfad und `utm_*`
+  (Erlaubnisliste, Namen kleingeschrieben, bei doppelten der erste). `referrer`
+  eigener Seiten behält den Pfad; fremde Herkunft bleibt, außer sie trägt eine
+  Adresse dieser Seite in sich (Weiterleiter), dann bleibt ihr Anfang. Was sich
+  nicht lesen lässt, endet am ersten `?` oder `#`; was kein Datensatz ist, wird
+  nicht gesendet. `components/analytics.tsx` stellt den Filter auf, bevor das
+  Script erscheint: Der Tracker sucht ihn bei jedem Versand und schickt
+  ungefiltert, wenn er fehlt.
+- **Proxy** (`lib/analytics/umami-proxy.ts`, `middleware.ts`): `/u/script.js`
+  und `/u/api/send` laufen ohne `cookie` weiter, der Referer nur als Herkunft
+  (`NextResponse.next({ request: { headers } })`). Der Matcher nennt
+  `/u/:path*` und `/U/:path*` eigens: `.js` geht sonst an der Middleware
+  vorbei, und Rewrites unterscheiden Groß- und Kleinschreibung nicht, Matcher
+  schon (`/U/script.js` ging im Test mit Cookies durch). Ein weiterer
+  `/u/`-Rewrite gehört in `UMAMI_PROXY_PATHS` (Test).
+- Nicht gefiltert ist der Seitentitel; auf der Suchseite steht darin der
+  Suchbegriff. Aufrufe mit Sprungmarke zählen in Umami jetzt zur Seite selbst.
+- Grenzen: Gemessen ist der Next-Server lokal; was auf Vercel bei Umami
+  ankommt, lässt sich von hier nicht sehen. Der Tracker kommt live von Umami.
+  Ändert Umami, wie `data-before-send` aufgerufen wird, greift der Filter nicht
+  mehr. Nachprüfen: Seite mit `?token=x&utm_source=y` öffnen und im Browser den
+  Versand an `/u/api/send` ansehen.
+
 ## Recent Changes (2026-12-23)
 
 ### Synthszr Wrapped 2026 (`/wrapped`)
