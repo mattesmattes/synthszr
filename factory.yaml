@@ -1,4 +1,4 @@
-factory_version: 0.2.1
+factory_version: 0.3.0
 profile: web-next             # web-next | node-ts | python | generic (ADR-0007)
 modules: [supabase]           # optional, z. B. [supabase]
 tier: intern                  # intern | kunde | kunde-restriktiv (ADR-0006)

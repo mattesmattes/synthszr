@@ -1,5 +1,5 @@
 <!-- factory:begin -->
-<!-- factory 0.2.1 -->
+<!-- factory 0.3.0 -->
 ## Factory
 
 Dieses Repo läuft in der Agentic Software Factory von OH-SO. `/factory:init` verwaltet diesen Block; projekteigene Regeln stehen außerhalb davon und gelten zusätzlich. Profil, Module, Stufe und Prüfbefehle stehen in `factory.yaml`, Formate in `docs/factory/README.md`.
