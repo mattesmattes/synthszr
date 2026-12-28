@@ -33,6 +33,7 @@ overrides:
   gaxios@>=7.0.0 <7.3.1: ^7.3.1
   cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0'
   parse5@>=7.0.0 <8.1.1: '>=8.1.1'
+  jsdom>parse5: ^7.3.0
   domutils@>=4.0.0 <=4.0.2: '>=4.1.0'
   '@types/sanitize-html>htmlparser2': ^12.0.0
 
@@ -4304,6 +4305,9 @@ packages:
 
   parse5-parser-stream@7.1.2:
     resolution: {integrity: sha512-JyeQc9iwFLn5TbvvqACIF/VXG6abODeB3Fwmv/TGdLk2LfbWkaySGY72at4+Ty7EkPZj854u4CrICqNk2qIbow==}
+
+  parse5@7.3.0:
+    resolution: {integrity: sha512-IInvU7fabl34qmi9gY8XOVxhYyMyuH2xUNpb2q8/Y+7552KlejkRvqvD19nMoUW/uQGGbqNpA6Tufu5FL5BZgw==}
 
   parse5@8.1.1:
     resolution: {integrity: sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==}
@@ -8783,7 +8787,7 @@ snapshots:
       https-proxy-agent: 7.0.6
       is-potential-custom-element-name: 1.0.1
       nwsapi: 2.2.23
-      parse5: 8.1.1
+      parse5: 7.3.0
       rrweb-cssom: 0.7.1
       saxes: 6.0.0
       symbol-tree: 3.2.4
@@ -9387,6 +9391,10 @@ snapshots:
   parse5-parser-stream@7.1.2:
     dependencies:
       parse5: 8.1.1
+
+  parse5@7.3.0:
+    dependencies:
+      entities: 6.0.1
 
   parse5@8.1.1:
     dependencies:

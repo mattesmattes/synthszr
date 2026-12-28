@@ -803,6 +803,32 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   mehr. Nachprüfen: Seite mit `?token=x&utm_source=y` öffnen und im Browser den
   Versand an `/u/api/send` ansehen.
 
+### jsdom lädt wieder: parse5 7 nur unter jsdom
+- Befund: Seit der Factory-Einrichtung (#43, live ab 16:26 UTC) antworteten
+  `/api/cron/scheduled-tasks` und `/api/cron/techmeme` mit 500, dazu alles, was
+  jsdom lädt: Crawl und Newsletter-Abruf im Admin sofort, Artikel-Job, Leitartikel
+  und `/api/enrich` beim Umwandeln nach TipTap. Ursache war die neue Vorgabe
+  `parse5@>=7.0.0 <8.1.1` → `>=8.1.1`: parse5 8 ist nur ES-Modul, jsdom 24 lädt es
+  mit `require()`, und der Live-Server lehnt das ab (`ERR_REQUIRE_ESM` im
+  Protokoll). Next bündelt jsdom nicht, sondern lädt es zur Laufzeit; cheerio und
+  sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel es
+  nicht auf, weil Node dort `require()` von ES-Modulen annimmt.
+- Korrektur in `package.json`: Vorgabe `jsdom>parse5: ^7.3.0` (geht der
+  allgemeinen vor), cheerio bleibt auf 8.1.1. Dafür steht GHSA-wp8c-jm64-5g84 in
+  `pnpm.auditConfig.ignoreGhsas`, Begründung und Prüftermin 2027-01-31 in
+  `auditExceptionNotes`; parse5 7.3.0 ist die letzte 7er-Fassung, eine
+  korrigierte gibt es nicht.
+- `tests/lib/jsdom-commonjs.test.ts` lädt jsdom so, wie der Server es tut (Node
+  mit abgeschaltetem `require()` für ES-Module). Er muss grün bleiben, wenn jsdom
+  oder etwas darunter angehoben wird, auch durch Dependabot: jsdom 31 verlangt
+  parse5 ^8.1.1; ob es auf dem Live-Server lädt, ist nicht geprüft.
+- Nachstellen: `NODE_OPTIONS=--no-experimental-require-module pnpm exec next dev`,
+  dann `/api/cron/scheduled-tasks` ohne Anmeldung: 401 ist gesund, 500 der
+  Ausfall. (`next dev` hängt dabei einen eigenen Block an `AGENTS.md`.)
+- `tests/api/scheduled-tasks.test.ts` fragt ohne `TEST_API_URL` die Live-Seite ab.
+  Fällt sie aus, ist die Pflichtprüfung `ci` für jeden Änderungsvorschlag rot,
+  auch für den, der die Korrektur bringt.
+
 ## Recent Changes (2026-12-23)
 
 ### Synthszr Wrapped 2026 (`/wrapped`)
