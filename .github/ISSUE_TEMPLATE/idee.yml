@@ -1,0 +1,49 @@
+# factory 0.2.1
+name: Idee
+description: Beschreib eine Idee oder ein Problem in deinen Worten. Die Factory liest mit und meldet sich mit Fragen.
+title: "Idee: "
+labels: ["factory:full"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Schreib so, wie du es einer Kollegin erzählen würdest. Fachbegriffe brauchst du nicht. Was du nicht weißt, beantwortest du mit „Weiß ich nicht“; auch das hilft uns weiter.
+  - type: textarea
+    id: idee
+    attributes:
+      label: Deine Idee in deinen Worten
+      description: Was soll anders werden? Hast du schon eine Lösung im Kopf, schreib sie dazu.
+    validations:
+      required: true
+  - type: textarea
+    id: fuer-wen
+    attributes:
+      label: Für wen
+      description: Wer hat etwas davon? Je genauer, desto besser, zum Beispiel „Händler in Österreich, die Termine vergeben“.
+    validations:
+      required: true
+  - type: textarea
+    id: heute
+    attributes:
+      label: Was heute passiert und warum das stört
+      description: Was tun diese Leute heute, und was kostet es sie oder uns?
+    validations:
+      required: true
+  - type: textarea
+    id: wirkung
+    attributes:
+      label: Woran wir merken, dass es gewirkt hat
+      description: Was wäre danach anders, das man sehen oder zählen kann? „Weiß ich nicht“ ist eine gute Antwort.
+    validations:
+      required: false
+  - type: dropdown
+    id: prioritaet
+    attributes:
+      label: Priorität
+      description: Wie wichtig ist das im Vergleich zu dem, was gerade läuft?
+      options:
+        - Jetzt
+        - Als Nächstes
+        - Später
+    validations:
+      required: true

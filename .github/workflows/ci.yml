@@ -1,0 +1,200 @@
+# Project-owned CI for synthszr (based on factory 0.2.1; supplies placeholder API keys for mocked unit tests)
+# Verify for Node projects (station 6, FL-6): lint, typecheck, tests and build, then the user
+# journeys with Playwright and a video each. The job "ci" is the required check; it also runs
+# for draft pull requests, which the verify station opens early.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: ["main"]
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Prüfen
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      cache: ${{ steps.detect.outputs.cache }}
+      pnpm_version: ${{ steps.detect.outputs.pnpm_version }}
+      playwright: ${{ steps.detect.outputs.playwright }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Projekt erkennen
+        id: detect
+        run: |
+          if [ ! -f package.json ]; then
+            echo "::error::Kein package.json gefunden. Dieser Workflow prüft Node-Projekte."
+            exit 1
+          fi
+          if [ -f pnpm-lock.yaml ]; then
+            echo "cache=pnpm" >> "$GITHUB_OUTPUT"
+            # pnpm/action-setup reads packageManager from package.json; without it pnpm 10 is used.
+            grep -q '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@' package.json || echo "pnpm_version=10" >> "$GITHUB_OUTPUT"
+          elif [ -f yarn.lock ]; then
+            echo "cache=yarn" >> "$GITHUB_OUTPUT"
+          elif [ -f package-lock.json ] || [ -f npm-shrinkwrap.json ]; then
+            echo "cache=npm" >> "$GITHUB_OUTPUT"
+          fi
+          if ls playwright.config.* > /dev/null 2>&1; then
+            echo "playwright=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "playwright=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: pnpm einrichten
+        if: steps.detect.outputs.cache == 'pnpm'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ steps.detect.outputs.pnpm_version }}
+
+      - name: Node einrichten
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: ${{ steps.detect.outputs.cache }}
+
+      - name: Abhängigkeiten installieren
+        run: |
+          pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: |
+          pnpm run --if-present lint
+
+      - name: Typprüfung
+        run: |
+          pnpm run --if-present typecheck
+
+      - name: Tests
+        env:
+          NODE_ENV: test
+          ANTHROPIC_API_KEY: test-key-not-used
+          OPENAI_API_KEY: test-key-not-used
+          GOOGLE_GENERATIVE_AI_API_KEY: test-key-not-used
+        run: |
+          pnpm test
+
+      - name: Build
+        run: |
+          python3 -c '
+          import http.server, socketserver
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200); self.send_header("Content-Type","application/json"); self.send_header("Content-Range","0-0/0"); self.end_headers(); self.wfile.write(b"[]")
+              def do_HEAD(self):
+                  self.send_response(200); self.send_header("Content-Type","application/json"); self.send_header("Content-Range","0-0/0"); self.end_headers()
+              def do_POST(self):
+                  self.send_response(200); self.send_header("Content-Type","application/json"); self.end_headers(); self.wfile.write(b"[]")
+              def log_message(self, *a): pass
+          s = socketserver.TCPServer(("127.0.0.1", 0), H)
+          print(s.server_address[1], flush=True)
+          s.serve_forever()
+          ' > /tmp/supabase-stub-port.txt &
+          STUB_PID=$!
+          trap 'kill "$STUB_PID" 2>/dev/null || true; rm -f /tmp/supabase-stub-port.txt' EXIT
+          for _ in $(seq 1 20); do [ -s /tmp/supabase-stub-port.txt ] && break; sleep 0.2; done
+          PORT=$(cat /tmp/supabase-stub-port.txt)
+          NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:${PORT}" \
+          NEXT_PUBLIC_SUPABASE_ANON_KEY="test-anon-key-not-used" \
+          SUPABASE_SERVICE_ROLE_KEY="test-service-role-key-not-used" \
+          ANTHROPIC_API_KEY="test-key-not-used" \
+          OPENAI_API_KEY="test-key-not-used" \
+          GOOGLE_GENERATIVE_AI_API_KEY="test-key-not-used" \
+          pnpm run --if-present build
+
+  e2e:
+    name: Journey-Videos
+    needs: verify
+    if: needs.verify.outputs.playwright == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: pnpm einrichten
+        if: needs.verify.outputs.cache == 'pnpm'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ needs.verify.outputs.pnpm_version }}
+
+      - name: Node einrichten
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: ${{ needs.verify.outputs.cache }}
+
+      - name: Abhängigkeiten installieren
+        run: |
+          pnpm install --frozen-lockfile
+
+      - name: Browser installieren
+        run: ./node_modules/.bin/playwright install --with-deps
+
+      # Playwright has no CLI flag for video. The wrapper keeps the project's config and
+      # turns video on for the config and every project in it.
+      - name: Video für jede Journey einschalten
+        run: |
+          base=""
+          for candidate in playwright.config.ts playwright.config.js playwright.config.mts playwright.config.mjs playwright.config.cts playwright.config.cjs; do
+            if [ -f "$candidate" ]; then base="$candidate"; break; fi
+          done
+          cat > playwright.journey-video.config.ts <<EOF
+          import base from './${base}';
+
+          const withVideo = (use) => ({ ...(use || {}), video: 'on' });
+
+          export default {
+            ...base,
+            use: withVideo(base.use),
+            ...(Array.isArray(base.projects)
+              ? { projects: base.projects.map((project) => ({ ...project, use: withVideo(project.use) })) }
+              : {}),
+          };
+          EOF
+
+      - name: Journeys mit Video ausführen
+        run: ./node_modules/.bin/playwright test --config playwright.journey-video.config.ts --output journey-results
+
+      - name: Videos hochladen
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-videos
+          path: journey-results/**/*.webm
+          if-no-files-found: warn
+          retention-days: 30
+
+  ci:
+    name: ci
+    needs: [verify, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ergebnis zusammenfassen
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Ergebnisse: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::Ein Teil von ci ist nicht grün ($result)."; exit 1 ;;
+            esac
+          done

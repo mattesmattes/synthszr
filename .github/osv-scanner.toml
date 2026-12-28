@@ -1,0 +1,10 @@
+# factory 0.2.1
+# Befristete Ausnahmen für osv-scanner im Workflow security. Ab CVSS 7 sperrt die Prüfung;
+# eine Ausnahme gilt nur mit Ablaufdatum und Grund, sonst schlägt sie ebenfalls fehl.
+# Nach dem Datum greift die Prüfung wieder. osv-scanner ab 2.7 nennt das Datumsfeld
+# effectiveUntil und führt ignoreUntil als veraltet; factory_gates.py nimmt beide an.
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-01-31
+# reason = "Betrifft nur das Testwerkzeug, das nicht ausgeliefert wird; das Update folgt mit Version 3."

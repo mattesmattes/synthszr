@@ -1230,3 +1230,5 @@ Required:
 - `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY`
 - AI model API keys (OpenAI, Anthropic, Google)
 - `AI_GATEWAY_API_KEY` - nur Offline-Skripte (News-Taste)
+
+@AGENTS.md
