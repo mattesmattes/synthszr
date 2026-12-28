@@ -1,0 +1,144 @@
+# factory 0.2.1
+# Only for autonomy A4 or a4_shadow (ADR-0011, ADR-0012, AU-3). After every successful deployment,
+# preview or production, it calls the app without a login: for ownership oh-so or deploy_access
+# team the deployment and every address in FACTORY_SMOKE_URL and FACTORY_ACCESS_URLS have to ask
+# for one; otherwise the run turns red, and auto-merge falls back to A2 by the same check.
+# After a successful production deployment a smoke test checks the live version: expected status
+# FACTORY_SMOKE_STATUS (default 200) and optionally the text FACTORY_SMOKE_TEXT at FACTORY_SMOKE_URL
+# (default: URL of the deployment). On failure the Vercel CLI rolls back to the previous production
+# deployment, also while FACTORY_STOP is set. In shadow mode it only reports that it would roll back.
+# Secrets: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID; optional VERCEL_AUTOMATION_BYPASS_SECRET.
+name: deploy-check
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Production runs wait for each other. A preview gets a group of its own, because a newer run
+  # replaces a pending one of the same group and must never push out a production check.
+  group: deploy-check-${{ startsWith(github.event.deployment.environment, 'Production') && 'production' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-check:
+    name: deploy-check
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Betriebsart lesen
+        id: mode
+        run: echo "mode=$(python3 .github/scripts/factory_gates.py mode)" >> "$GITHUB_OUTPUT"
+
+      # Called like a stranger: without cookies and without the bypass secret of the smoke test.
+      - name: Zugangsschutz prüfen
+        id: access
+        if: steps.mode.outputs.mode != 'off'
+        continue-on-error: true
+        env:
+          DEPLOYMENT_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          FACTORY_SMOKE_URL: ${{ vars.FACTORY_SMOKE_URL }}
+          FACTORY_ACCESS_URLS: ${{ vars.FACTORY_ACCESS_URLS }}
+        run: python3 .github/scripts/factory_gates.py access-check --url "$DEPLOYMENT_URL"
+
+      - name: Smoke-Test
+        id: smoke
+        if: steps.mode.outputs.mode != 'off' && startsWith(github.event.deployment.environment, 'Production')
+        continue-on-error: true
+        env:
+          SMOKE_URL: ${{ vars.FACTORY_SMOKE_URL }}
+          DEPLOYMENT_URL: ${{ github.event.deployment_status.environment_url || github.event.deployment_status.target_url }}
+          EXPECTED_STATUS: ${{ vars.FACTORY_SMOKE_STATUS || '200' }}
+          EXPECTED_TEXT: ${{ vars.FACTORY_SMOKE_TEXT }}
+          BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          url="${SMOKE_URL:-$DEPLOYMENT_URL}"
+          if [ -z "$url" ]; then
+            echo "::error::Keine URL für den Smoke-Test; die Variable FACTORY_SMOKE_URL setzen."
+            exit 1
+          fi
+          headers=()
+          if [ -n "$BYPASS_SECRET" ]; then headers=(-H "x-vercel-protection-bypass: $BYPASS_SECRET"); fi
+          body="$RUNNER_TEMP/smoke-body"
+          status="000"
+          for attempt in 1 2 3 4 5; do
+            status=$(curl --silent --location --max-time 20 --output "$body" --write-out '%{http_code}' "${headers[@]}" "$url" || true)
+            if [ "$status" = "$EXPECTED_STATUS" ] && { [ -z "$EXPECTED_TEXT" ] || grep -qF -- "$EXPECTED_TEXT" "$body"; }; then
+              echo "Smoke-Test bestanden: $url antwortet mit $status."
+              exit 0
+            fi
+            echo "Versuch $attempt: $url antwortet mit $status."
+            if [ "$attempt" -lt 5 ]; then sleep 15; fi
+          done
+          echo "::error::Smoke-Test fehlgeschlagen: $url antwortet mit $status, erwartet $EXPECTED_STATUS${EXPECTED_TEXT:+ und den Text „$EXPECTED_TEXT“}."
+          exit 1
+
+      # Vercel CLI 62 needs the target of a rollback; it is the newest ready production
+      # deployment older than the broken one.
+      - name: Zurückrollen
+        id: rollback
+        if: steps.smoke.outcome == 'failure' && steps.mode.outputs.mode == 'active'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          BROKEN_SHA: ${{ github.event.deployment.sha }}
+        run: |
+          deployments="$RUNNER_TEMP/deployments.json"
+          npx --yes vercel@62.4.0 list --environment production --status READY --format json --limit 20 --token "$VERCEL_TOKEN" > "$deployments"
+          target=$(python3 .github/scripts/factory_gates.py rollback-target "$deployments" --sha "$BROKEN_SHA")
+          npx --yes vercel@62.4.0 rollback "$target" --yes --timeout 5m --token "$VERCEL_TOKEN"
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Ergebnis
+        if: always()
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          ENVIRONMENT: ${{ github.event.deployment.environment }}
+          ACCESS: ${{ steps.access.outcome }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+          TARGET: ${{ steps.rollback.outputs.target }}
+          STOP: ${{ vars.FACTORY_STOP }}
+        run: |
+          production=false
+          case "$ENVIRONMENT" in Production*) production=true ;; esac
+          {
+            echo "## Deploy-Check"
+            echo ""
+            if [ "$MODE" = "off" ] || [ -z "$MODE" ]; then
+              echo "Weder autonomy: A4 noch a4_shadow: true; nichts geprüft."
+            else
+              if [ "$ACCESS" = "failure" ]; then
+                echo "Zugangsschutz fehlt: Mindestens eine Adresse antwortet ohne Login. auto-merge übernimmt nichts, bis jede ein Login verlangt (ADR-0012)."
+                echo ""
+              fi
+              if [ "$production" != "true" ]; then
+                echo "Vorschau: Smoke-Test und Rollback laufen nur nach Production-Deployments."
+              elif [ "$SMOKE" = "success" ]; then
+                echo "Smoke-Test bestanden."
+              elif [ "$MODE" = "shadow" ]; then
+                echo "Smoke-Test fehlgeschlagen. Schattenbetrieb: würde jetzt zurückrollen."
+              elif [ "$ROLLBACK" = "success" ]; then
+                echo "Smoke-Test fehlgeschlagen, zurückgerollt auf $TARGET."
+              else
+                echo "Smoke-Test fehlgeschlagen und Rollback nicht gelungen: von Hand zurückrollen."
+              fi
+              if [ "$STOP" = "true" ] && [ "$MODE" = "active" ] && [ "$production" = "true" ]; then
+                echo ""
+                echo "FACTORY_STOP ist gesetzt; ein Rollback läuft trotzdem."
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" = "off" ] || [ -z "$MODE" ]; then exit 0; fi
+          if [ "$ACCESS" = "failure" ]; then exit 1; fi
+          if [ "$production" = "true" ] && [ "$SMOKE" != "success" ]; then exit 1; fi

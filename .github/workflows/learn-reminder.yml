@@ -1,0 +1,34 @@
+# factory 0.2.1
+# Learn (PO-8): after a merge the factory leaves <!-- factory:wirkung-faellig YYYY-MM-DD -->
+# in the issue. Once that date is reached this workflow asks the PO once whether it worked and
+# marks the issue with <!-- factory:wirkung-erinnert -->. Issues labelled factory:learned
+# are left alone. Reads issues and writes comments, nothing else.
+name: learn-reminder
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: learn-reminder
+  cancel-in-progress: false
+
+jobs:
+  learn-reminder:
+    name: learn-reminder
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: An fällige Wirkung erinnern
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/factory_gates.py learn-reminder

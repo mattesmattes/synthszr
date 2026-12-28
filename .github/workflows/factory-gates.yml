@@ -1,0 +1,38 @@
+# factory 0.2.1
+# Factory gates (ADR-0003, layer 3): artifacts per track, acceptance criteria named by tests,
+# decisions by humans, value signal changed only with the concept, PO texts without system
+# words and harness integrity. The job "factory-gates" is the required check. A gate can be
+# turned off with the variable FACTORY_GATES_SKIP, e.g. "decisions,po-language".
+name: factory-gates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: factory-gates-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  factory-gates:
+    name: factory-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Full history: the value-signal gate compares brief.md with the base of the pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Branch, base and description come from the event file, never through the shell.
+      - name: Factory-Gates prüfen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_GATES_SKIP: ${{ vars.FACTORY_GATES_SKIP }}
+        run: python3 .github/scripts/factory_gates.py check

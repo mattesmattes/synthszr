@@ -1,0 +1,19 @@
+# factory 0.2.1
+# Dependency updates (ADR-0005). Once a week Dependabot proposes one pull request with all minor and
+# patch updates and one per major update; a person takes them over. Security updates come at once:
+# github_setup.py switches them on in the repository settings. The pinned GitHub Actions in the
+# factory workflows come with the factory, because init would reset a change Dependabot made there.
+# Without the stamp above this file belongs to the project, and init leaves it alone.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      minor-und-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]

@@ -1,0 +1,16 @@
+factory_version: 0.2.1
+profile: web-next             # web-next | node-ts | python | generic (ADR-0007)
+modules: [supabase]           # optional, z. B. [supabase]
+tier: intern                  # intern | kunde | kunde-restriktiv (ADR-0006)
+track_default: full           # full | quick
+autonomy: A2                  # A1 | A2 | A3 | A4; A4 nur bei tier: intern mit ownership: privat (ADR-0011) oder oh-so (ADR-0012)
+a4_shadow: true              # true = Schattenbetrieb vor A4
+default_branch: main
+code_paths: [app, components, lib, tests]  # beim Onboarding bestätigen
+package_manager: pnpm         # npm | pnpm | uv
+test_command: pnpm test
+owner: "@mattesmattes"        # CODEOWNERS-Eintrag für Harness-Dateien
+ownership: privat             # oh-so | kunde:<name> | privat (ADR-0006)
+exposure: privat              # wer das Repo sehen darf
+deploy_access: alle           # team | alle: wer die laufende App erreicht; team heißt nur nach Login (ADR-0012)
+host: github:mattesmattes     # wo es liegt
