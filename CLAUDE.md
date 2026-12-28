@@ -748,6 +748,29 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 - **Bewegung reduzieren:** CSS-Block am Ende von `globals.css`, für JS
   `lib/ui/reduced-motion.ts` (auch für `scrollIntoView`).
 
+### Footer: Marken im 2×2-Raster, zwei Links weniger
+- Betreiber 2026-12-28: Anordnung der Logos „exakt“ wie auf codecrash.ai. Die
+  vier Marken (`components/footer-brands.tsx`) tragen nur die Klasse
+  `.footer-brands`; die Regeln dazu stehen in `app/globals.css`, Wert für Wert
+  aus dem Stylesheet der Vorlage: ab 560 px eine Reihe, bis 559 px ein
+  2×2-Raster mit 88 px hohen Zellen und Linienkreuz (`::before`/`::after`). Das
+  Raster rechnet mit genau vier Marken. Reines CSS ohne `@layer`, weil
+  Tailwinds `max-[559px]:` zu `width < 559px` wird und die Grenze um ein Pixel
+  verfehlt.
+- `components/site-footer.tsx` nimmt an derselben Grenze Seitenrand
+  (`clamp(20px,5vw,72px)`) und Abstände der Vorlage an (28 px oben, 20 px zu
+  den Links), über die Variante `[@media(max-width:559px)]:`. Ab 560 px bleibt
+  `px-6`: Die Marken stehen dort ohnehin mittig, der Seitenrand entscheidet nur
+  über den Umbruch der Linkzeile.
+- Unter 360 px ist eine Zelle schmaler als der Code-Crash-Schalter (147 px). Er
+  schrumpft über `--mark-scale` auf 131,2 px, seine Breite auf codecrash.ai.
+- Gemessen bei 320, 359, 360, 390, 430, 559 und 560 px: Raster und Lage der
+  Marken weichen höchstens 0,2 px von der Vorlage ab.
+- Betreiber 2026-12-28: „Sources“ und der Autorenlink stehen nicht mehr im
+  Footer. Die Autorenseite bleibt über die Byline jedes Posts verlinkt, die
+  Quellenseite ist nur noch über Sitemap und Adresse erreichbar.
+- Der Footer der Newsletter-Mail (eine Tabellenzeile) ist unverändert.
+
 ## Recent Changes (2026-12-23)
 
 ### Synthszr Wrapped 2026 (`/wrapped`)
