@@ -496,7 +496,7 @@ export function HomeSearch({ locale = 'de', autoFocus = false }: HomeSearchProps
 
   return (
     <>
-      <div className="mb-8">
+      <div>
         <form onSubmit={handleSubmit} className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <input
@@ -504,7 +504,7 @@ export function HomeSearch({ locale = 'de', autoFocus = false }: HomeSearchProps
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={strings.placeholder}
-            className="w-full rounded-full border border-border bg-background pl-11 pr-12 py-3 text-base focus:outline-none focus:ring-2 focus:ring-neon-cyan focus:border-neon-cyan transition-shadow"
+            className="w-full rounded-full border border-border bg-background dark:border-white/20 dark:bg-neutral-800 pl-11 pr-12 py-3 text-base focus:outline-none focus:ring-2 focus:ring-neon-cyan focus:border-neon-cyan transition-shadow"
             autoComplete="off"
             spellCheck={false}
             autoFocus={autoFocus}

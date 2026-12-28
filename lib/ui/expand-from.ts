@@ -19,5 +19,5 @@ export function expandFrom(trigger: Edges, panel: Edges): string {
   const right = clamp(panel.right - trigger.right, width)
   const bottom = clamp(panel.bottom - trigger.bottom, height)
   const left = clamp(trigger.left - panel.left, width)
-  return `inset(${top}px ${right}px ${bottom}px ${left}px round 16px)`
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round 999px)`
 }

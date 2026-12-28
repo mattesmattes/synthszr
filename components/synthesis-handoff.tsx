@@ -26,7 +26,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  *
  * Solange geladen wird, stehen graue Flächen im Aufbau der Analyse da; ist sie
  * fertig, blenden beide übereinander. Der Platzhalter liegt absolut, damit er die
- * Höhe des fertigen Inhalts nie mitbestimmt.
+ * Höhe des fertigen Inhalts nie mitbestimmt. `grid-cols-1` hält die Spalte auf
+ * Fensterbreite; ohne sie wächst sie mit der längsten Zeile über den Rand.
  *
  * `lead` ist der oberste Block: börsennotierte Firmen beginnen mit der
  * Zusammenfassung und enden mit dem Vote, Premarket beginnt mit dem Vote.
@@ -46,7 +47,7 @@ export function SynthesisHandoff({ loading, lead, children }: {
   )
 
   return (
-    <div className="relative grid min-h-full">
+    <div className="relative grid min-h-full grid-cols-1">
       <div
         aria-hidden
         className={`absolute inset-0 overflow-hidden transition-[opacity,visibility] duration-200 ${loading ? '' : 'invisible opacity-0'}`}

@@ -10,11 +10,14 @@ import { prefersReducedMotion } from '@/lib/ui/reduced-motion'
 const HomeSearch = dynamic(() => import('./home-search').then((m) => m.HomeSearch), {
   ssr: false,
   // Platzhalter in den Maßen des Suchfelds: beim ersten Öffnen lädt das Modul
-  // noch, ohne ihn spränge die Box mitten in der Animation auf.
-  loading: () => <div className="mb-8 h-[50px] rounded-full border border-border bg-background" />,
+  // noch, ohne ihn stünde während der Animation nichts da.
+  loading: () => <div className="h-[50px] rounded-full border border-border bg-background dark:border-white/20 dark:bg-neutral-800" />,
 })
 
 const KNOWN_LOCALES = ['de', 'en', 'cs', 'nds', 'fr']
+
+/** Dauer, in der das Suchfeld aus dem Wort „Search“ herauswächst. */
+const EXPAND_MS = 380
 
 /**
  * Globales Such-Overlay: hört seitenübergreifend auf das 'synthszr-search-open'-
@@ -22,14 +25,17 @@ const KNOWN_LOCALES = ['de', 'en', 'cs', 'nds', 'fr']
  * Modal-Layer ein. Vorher lauschte nur die Homepage (home-hero) → auf /rankings &
  * anderen Seiten öffnete die Suche nicht. Im Root-Layout gemountet = überall aktiv.
  *
- * `detail` des Events ist das Rechteck des Knopfs: die Box wächst daraus heraus.
+ * `detail` des Events ist das Rechteck des Knopfs: das Suchfeld wächst daraus
+ * heraus. Eine Fläche dahinter gibt es nicht, nur Feld und Trefferliste sind hell.
  */
 export function SearchOverlay() {
   const [open, setOpen] = useState(false)
   const pathname = usePathname()
   const triggerRef = useRef<DOMRect | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const coverRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const openFn = (e: Event) => {
@@ -53,17 +59,29 @@ export function SearchOverlay() {
 
   // Layout-Effekt, damit der erste gezeichnete Frame schon der Startzustand ist.
   // Kein fill: ein stehender clip-path würde das Aktien-Fenster abschneiden, das
-  // aus den Treffern INNERHALB dieser Box aufgeht. Das Ende liegt 64px außerhalb,
-  // damit der Schatten nicht erst nach der Animation aufspringt.
+  // aus den Treffern INNERHALB dieser Box aufgeht.
+  //
+  // Das Feld blendet nicht ein: Es ist ab dem ersten Frame deckend, sonst ist es
+  // aufgezogen, bevor man es sieht. Nur die Abdunklung dahinter blendet.
   useLayoutEffect(() => {
     if (!open) return
-    rootRef.current?.animate({ opacity: [0, 1] }, { duration: 150, easing: 'ease-out' })
     const panel = panelRef.current
-    if (!panel || !triggerRef.current) return
-    if (prefersReducedMotion()) return
+    const fadeIn = (el: HTMLElement | null, duration: number) =>
+      el?.animate({ opacity: [0, 1] }, { duration, easing: 'ease-out' })
+    if (!panel || !triggerRef.current || prefersReducedMotion()) {
+      fadeIn(rootRef.current, 150)
+      return
+    }
+    fadeIn(scrimRef.current, 200)
+    // Verdeckt anfangs den Text im Feld, von dem sonst nur ein Rest zu sehen wäre.
+    coverRef.current?.animate(
+      { opacity: [1, 1, 0], offset: [0, 0.35, 1] },
+      { duration: EXPAND_MS, easing: 'ease-out' },
+    )
+    // Das Ende liegt 4px außerhalb, dort zeichnet das Feld seinen Fokusring.
     panel.animate(
-      { clipPath: [expandFrom(triggerRef.current, panel.getBoundingClientRect()), 'inset(-64px round 16px)'] },
-      { duration: 280, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+      { clipPath: [expandFrom(triggerRef.current, panel.getBoundingClientRect()), 'inset(-4px round 999px)'] },
+      { duration: EXPAND_MS, easing: 'cubic-bezier(0.35, 0.1, 0.1, 1)' },
     )
   }, [open])
 
@@ -83,9 +101,10 @@ export function SearchOverlay() {
   return (
     <div
       ref={rootRef}
-      className="fixed inset-0 z-[200] bg-black/50 backdrop-blur-sm flex items-start justify-center px-4 pt-[8vh] overflow-y-auto"
+      className="fixed inset-0 z-[200] flex items-start justify-center px-4 pt-[8vh] pb-8 overflow-y-auto"
       onClick={(e) => { if (e.target === e.currentTarget) fadeOut() }}
     >
+      <div ref={scrimRef} aria-hidden className="fixed inset-0 pointer-events-none bg-black/50 backdrop-blur-sm" />
       <div className="relative w-full max-w-2xl" onClick={(e) => e.stopPropagation()}>
         <button
           type="button"
@@ -95,8 +114,9 @@ export function SearchOverlay() {
         >
           <X className="h-4 w-4" /> ESC
         </button>
-        <div ref={panelRef} className="rounded-2xl bg-background p-4 shadow-2xl">
+        <div ref={panelRef} className="relative">
           <HomeSearch locale={locale} autoFocus />
+          <div ref={coverRef} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[50px] rounded-full bg-background opacity-0 dark:bg-neutral-800" />
         </div>
       </div>
     </div>

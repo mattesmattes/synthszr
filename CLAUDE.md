@@ -728,11 +728,15 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 ### Leserseite: Mikro-Interaktionen
 - Alles CSS bzw. Web Animations API, keine Bibliothek. Kurven als
   Tailwind-Tokens in `app/globals.css`: `ease-snap` (Erscheinen), `ease-glide`
-  (Wandern). Unter 300 ms; Tastatur-Aktionen (Escape) schalten ohne Animation.
+  (Wandern). Unter 300 ms, nur die Suche braucht 380; Tastatur-Aktionen (Escape) schalten ohne Animation.
 - **Suche** (`components/search-overlay.tsx`): `synthszr-search-open` trägt im
   `detail` das Rechteck des Auslösers, `expandFrom` (`lib/ui/expand-from.ts`)
-  macht daraus den Startausschnitt. Kein `fill` am Ende: Ein stehender
-  `clip-path` würde das Aktien-Fenster beschneiden, das in der Box aufgeht.
+  macht daraus den Startausschnitt. Hell sind nur das ovale Feld und die
+  Trefferliste, keine Fläche dahinter (Betreiber 2026-12-28). Das Feld blendet
+  nicht ein, nur die Abdunklung: Mit beidem zugleich war es aufgezogen, bevor
+  man es sah (nach 67 ms 92 % Fläche bei 63 % Deckkraft). Kein `fill` am Ende:
+  Ein stehender `clip-path` würde das Aktien-Fenster beschneiden, das in der
+  Box aufgeht.
 - **Zeitraum-Auswahl der Charts** (`components/range-pills.tsx`): zweite,
   eingefärbte Lage, per `clip-path` auf die aktive Spalte beschnitten; gleich
   breite Spalten ersparen das Messen im Browser.

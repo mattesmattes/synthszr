@@ -19,14 +19,14 @@ describe('expandFrom', () => {
 
   it('beginnt genau über dem Auslöser, wenn er hinter dem Fenster liegt', () => {
     expect(expandFrom({ top: 100, right: 760, bottom: 116, left: 710 }, panel))
-      .toBe('inset(27px 240px 91px 380px round 16px)')
+      .toBe('inset(27px 240px 91px 380px round 999px)')
   })
 
   it('beginnt als Strich an der nächsten Kante, wenn der Auslöser außerhalb liegt', () => {
     expect(expandFrom({ top: 50, right: 760, bottom: 66, left: 710 }, panel))
-      .toBe('inset(0px 240px 134px 380px round 16px)')
+      .toBe('inset(0px 240px 134px 380px round 999px)')
     expect(expandFrom({ top: 300, right: 1100, bottom: 316, left: 1050 }, panel))
-      .toBe('inset(134px 0px 0px 670px round 16px)')
+      .toBe('inset(134px 0px 0px 670px round 999px)')
   })
 })
 
@@ -82,6 +82,10 @@ describe('SynthesisHandoff', () => {
     expect(render(true)).not.toContain('invisible')
     expect(render(false)).toContain('Analyse')
     expect(render(false)).toContain('invisible opacity-0')
+  })
+
+  it('hält den Inhalt auf Fensterbreite, auch bei sehr langen Quellenlinks', () => {
+    expect(render(false)).toMatch(/^<div class="[^"]*\bgrid-cols-1\b/)
   })
 })
 
