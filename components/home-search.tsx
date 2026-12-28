@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Search, Loader2, Building2, FileText, BarChart3, BookOpen } from 'lucide-react'
 import { StockSynthszrLayer } from './stock-synthszr-layer'
+import { PremarketSynthszrLayer } from './premarket-synthszr-layer'
 import { HighlightedText } from './highlighted-text'
 
 interface PostHit {
@@ -527,8 +528,17 @@ export function HomeSearch({ locale = 'de', autoFocus = false }: HomeSearchProps
         )}
       </div>
 
-      {openCompany && (
+      {openCompany?.type === 'public' && (
         <StockSynthszrLayer
+          company={openCompany.name}
+          onClose={() => setOpenCompany(null)}
+        />
+      )}
+
+      {/* Ohne isin: Die Premarket-API liefert Platzhalter (z. B. FORGEAIANTHRO),
+          die die Allowlist von /api/premarket/view mit 404 ablehnt. */}
+      {openCompany?.type === 'premarket' && (
+        <PremarketSynthszrLayer
           company={openCompany.name}
           onClose={() => setOpenCompany(null)}
         />
