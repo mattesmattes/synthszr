@@ -204,3 +204,26 @@ jobs:
           ANTHROPIC_API_KEY: test-key-not-used
           OPENAI_API_KEY: test-key-not-used
           GOOGLE_GENERATIVE_AI_API_KEY: test-key-not-used
+
+  # Factory-kompatibler Zusammenfassungs-Job für Branch Protection und auto-merge
+  security:
+    name: security
+    needs: [audit, secret-scan, codeql, semgrep]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ergebnis zusammenfassen
+        env:
+          AUDIT: ${{ needs.audit.result }}
+          SECRETS: ${{ needs.secret-scan.result }}
+          CODEQL: ${{ needs.codeql.result }}
+          SEMGREP: ${{ needs.semgrep.result }}
+        run: |
+          for result in "$AUDIT" "$SECRETS" "$CODEQL" "$SEMGREP"; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::Mindestens eine Sicherheitsprüfung ist fehlgeschlagen (audit=$AUDIT, secret-scan=$SECRETS, codeql=$CODEQL, semgrep=$SEMGREP)."
+              exit 1
+            fi
+          done
+          echo "Alle Sicherheitsprüfungen bestanden."

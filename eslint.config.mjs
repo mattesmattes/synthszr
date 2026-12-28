@@ -41,6 +41,7 @@ const eslintConfig = [
       'react-hooks/static-components': 'warn',
       'react-hooks/purity': 'warn',
       'react-hooks/use-memo': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
     },
   },
 ]

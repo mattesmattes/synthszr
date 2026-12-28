@@ -1,0 +1,4 @@
+#!/bin/sh
+# factory 0.2.1
+# Blocks commits that add secrets. Works for every tool and every person.
+exec python3 "$(git rev-parse --show-toplevel)/.githooks/secret_scan.py" --staged

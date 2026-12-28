@@ -1,0 +1,50 @@
+# factory 0.2.1
+# Only for autonomy A4 or a4_shadow (ADR-0011, ADR-0012, AU-2, AU-4, AU-5). Merges a pull request
+# when FACTORY_STOP is not true, the required checks are green, review.md reports
+# open_high_findings: 0 and no harness file changes. For ownership oh-so or deploy_access team every
+# address in FACTORY_SMOKE_URL and FACTORY_ACCESS_URLS must also ask for a login; otherwise A2 applies.
+# With a4_shadow: true it merges nothing and only comments what it would do. The policy is `factory_gates.py auto-merge`; merges use
+# GITHUB_TOKEN, so the merge itself starts no further workflow runs.
+name: auto-merge
+
+on:
+  workflow_run:
+    workflows: [ci, security, factory-gates, review]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Nummer des Änderungsvorschlags
+        required: true
+        type: number
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_sha || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: auto-merge
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Policy and factory.yaml come from the default branch, never from the pull request.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Übernahme prüfen
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FACTORY_STOP: ${{ vars.FACTORY_STOP }}
+          FACTORY_GATES_SKIP: ${{ vars.FACTORY_GATES_SKIP }}
+          FACTORY_SMOKE_URL: ${{ vars.FACTORY_SMOKE_URL }}
+          FACTORY_ACCESS_URLS: ${{ vars.FACTORY_ACCESS_URLS }}
+        run: python3 .github/scripts/factory_gates.py auto-merge
