@@ -815,9 +815,9 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   und sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel
   es nicht auf, weil Node dort `require()` von ES-Modulen annimmt. Der Betreiber
   hat die Live-Seite auf den Stand davor zurückgestellt.
-- Korrektur in `package.json`, Zeile für Zeile wie in #51: Die Vorgabe ist
-  entfernt, jsdom und cheerio laufen wieder auf parse5 7.3.0 (letzte 7er-Fassung,
-  eine korrigierte gibt es nicht). Dafür steht GHSA-wp8c-jm64-5g84 in
+- Korrektur in `package.json` (#51): Die Vorgabe ist entfernt, jsdom und
+  cheerio laufen wieder auf parse5 7.3.0 (letzte 7er-Fassung, eine korrigierte
+  gibt es nicht). Dafür steht GHSA-wp8c-jm64-5g84 in
   `pnpm.auditConfig.ignoreGhsas`, Begründung und Prüftermin 2027-01-31 in
   `auditExceptionNotes`. Enger ginge es mit `jsdom>parse5: ^7.3.0` neben der
   allgemeinen Vorgabe (geht ihr vor, lokal geprüft): Dann bliebe cheerio auf
