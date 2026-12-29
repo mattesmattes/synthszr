@@ -5,7 +5,7 @@ track: quick
 feature: wrapped-newsletter
 issue: 54
 audience: po
-priority:
+priority: now
 value_who: Besucher des Jahresrückblicks synthszr.com/wrapped, die den Newsletter noch nicht lesen
 value_signal: neue Abonnenten je Tag
 value_source: Admin, Statistik; zählt alle Anmeldungen zusammen, die Herkunft „Jahresrückblick“ wird nicht einzeln erfasst

@@ -20,3 +20,5 @@ Ein Eintrag pro Zeile, neueste unten. Art: Fund, Frage, Antwort oder Entscheidun
 | 2026-12-29 | Factory | Fund | Wer bis zum Formular nur mit Rad oder Trackpad gescrollt hat, startet mit dem Klick ins E-Mail-Feld die Musik (`sound.js`, vorhandenes Verhalten) | unverändert, dem PO genannt |
 | 2026-12-29 | PO | Entscheidung | Änderungsvorschlag anlegen | Freigabe im Chat |
 | 2026-12-29 | PO | Entscheidung | Aufgabe zum Vorschlag anlegen | Freigabe im Chat, Issue 54; die Priorität steht noch aus |
+| 2026-12-29 | Factory | Fund | Empfehlung Priorität: Jetzt, weil der Rückblick rund um den Jahreswechsel am ehesten gelesen wird (Einschätzung, nicht gemessen) und keine Arbeit mehr anfällt | dem PO vorgelegt |
+| 2026-12-29 09:27 | mattesmattes (PO) | Entscheidung | Priorität: Jetzt | wie empfohlen |
