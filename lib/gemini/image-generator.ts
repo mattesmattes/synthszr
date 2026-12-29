@@ -6,6 +6,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getGoogleGenAI } from '@/lib/ai/google-client'
 import { scheduleGoogleUsage } from '@/lib/ai/usage-log'
 import { getModelForUseCase } from '@/lib/ai/model-config'
+import {
+  pickMythCandidatesForStory,
+  formatMythPaletteBlock,
+  injectMythPalette,
+} from '@/lib/images/greek-myths'
 
 // Use direct Google API instead of Vercel AI Gateway
 // Note: Direct API is geographically restricted - disabled due to "Image generation not available in your country" error
@@ -672,7 +677,7 @@ async function generateImageWithRetry(
  */
 export async function generateSatiricalImage(
   newsTextOrItems: string | CoverImageNews,
-  options: { fast?: boolean; aspectRatio?: 'square' | 'landscape' } = {}
+  options: { fast?: boolean; aspectRatio?: 'square' | 'landscape'; excludeMythIds?: Set<string> } = {}
 ): Promise<GenerateImageResult> {
   const fast = options.fast === true
   const aspectRatio = options.aspectRatio ?? 'square'
@@ -682,21 +687,37 @@ export async function generateSatiricalImage(
 
   // Build prompt with variable substitution
   let prompt: string
+  let storyText: string
   if (typeof newsTextOrItems === 'string') {
     // Single news text (backward compatible)
-    prompt = promptTemplate.replace('{newsText}', newsTextOrItems.slice(0, 2000))
+    storyText = newsTextOrItems.slice(0, 2000)
+    prompt = promptTemplate.replace('{newsText}', storyText)
   } else {
     // Multiple news items for cover image composition
+    storyText = [
+      newsTextOrItems.news1,
+      newsTextOrItems.news2,
+      newsTextOrItems.news3,
+    ].filter(Boolean).join('\n\n---\n\n').slice(0, 2000)
     prompt = promptTemplate
       .replace('{news1}', newsTextOrItems.news1?.slice(0, 800) || '')
       .replace('{news2}', newsTextOrItems.news2?.slice(0, 800) || '')
       .replace('{news3}', newsTextOrItems.news3?.slice(0, 800) || '')
-      .replace('{newsText}', [
-        newsTextOrItems.news1,
-        newsTextOrItems.news2,
-        newsTextOrItems.news3
-      ].filter(Boolean).join('\n\n---\n\n').slice(0, 2000))
+      .replace('{newsText}', storyText)
   }
+
+  // Inject a varied 5-episode palette from the 54-myth Greek heroic catalog
+  const mythCandidates = pickMythCandidatesForStory(storyText, {
+    count: 5,
+    excludeIds: options.excludeMythIds,
+  })
+  if (options.excludeMythIds) {
+    for (const myth of mythCandidates) {
+      options.excludeMythIds.add(myth.id)
+    }
+  }
+  console.log(`[Image] Myth palette: ${mythCandidates.map((m) => m.id).join(', ')}`)
+  prompt = injectMythPalette(prompt, formatMythPaletteBlock(mythCandidates))
 
   return generateImageWithRetry(prompt, fast, aspectRatio)
 }

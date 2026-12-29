@@ -64,6 +64,7 @@ export async function POST(request: NextRequest) {
     }> = []
 
     const STALE_GENERATING_MS = 3 * 60 * 1000
+    const usedMythIds = new Set<string>()
 
     // Process articles sequentially within a single batch request
     for (let i = 0; i < articles.length; i++) {
@@ -144,7 +145,7 @@ export async function POST(request: NextRequest) {
         const thumbnailText = article.text.slice(0, 500)
         // Step 1: Generate raw image (no dithering yet). fast=true switches
         // OpenAI gpt-image-2 to quality:'low' and Nano Banana 3 to minimal thinking.
-        const result = await generateSatiricalImage(thumbnailText, { fast: true })
+        const result = await generateSatiricalImage(thumbnailText, { fast: true, excludeMythIds: usedMythIds })
 
         if (!result.success || !result.imageBase64) {
           const errorMessage = result.error || 'Image generation failed'
