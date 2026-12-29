@@ -21,3 +21,4 @@ Ein Eintrag pro Zeile, neueste unten. Art: Fund, Frage, Antwort oder Entscheidun
 | 2026-12-29 | Factory | Fund | Review: Die Klasse `sw-mark` gehörte schon zu den Grafiken (`solid.js`), die Footer-Regel traf sie während des 3D-Aufbaus mit | umbenannt in `sw-logo`, Test verhindert gemeinsame Klassen |
 | 2026-12-29 | PO | Entscheidung | Änderungsvorschlag und Aufgabe anlegen | Freigabe im Chat, Issue 55; die Priorität steht noch aus |
 | 2026-12-29 | Factory | Fund | Empfehlung Priorität: Jetzt, weil der Rückblick rund um den Jahreswechsel am ehesten gelesen wird (Einschätzung, nicht gemessen) und keine Arbeit mehr anfällt | dem PO vorgelegt |
+| 2026-12-29 10:09 | mattesmattes (PO) | Entscheidung | Priorität: Jetzt | wie empfohlen |

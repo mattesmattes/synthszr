@@ -5,7 +5,7 @@ track: quick
 feature: wrapped-footer
 issue: 55
 audience: po
-priority:
+priority: now
 value_who: Besucher des Jahresrückblicks synthszr.com/wrapped, die am Ende der Seite angekommen sind
 value_signal: Wege vom Ende des Jahresrückblicks auf die Website
 value_source: automatischer Vergleich mit dem Footer der Website, läuft bei jeder Änderung
