@@ -18,4 +18,5 @@ Ein Eintrag pro Zeile, neueste unten. Art: Fund, Frage, Antwort oder Entscheidun
 | 2026-12-29 | Factory | Fund | Review: Die Seite erhebt jetzt E-Mail-Adressen, hatte aber keinen Link zu Datenschutz und Impressum | „Privacy“ und „Imprint“ unter dem Formular ergänzt, Ziele und Wortlaut wie im Footer der Website |
 | 2026-12-29 | Factory | Fund | Review: Anmeldungen über den Jahresrückblick sind nicht von anderen zu unterscheiden | Ziel im Brief auf die Summe neuer Abonnenten gestellt; Herkunft erfassen wäre ein eigener Schritt |
 | 2026-12-29 | Factory | Fund | Wer bis zum Formular nur mit Rad oder Trackpad gescrollt hat, startet mit dem Klick ins E-Mail-Feld die Musik (`sound.js`, vorhandenes Verhalten) | unverändert, dem PO genannt |
-| 2026-12-29 | PO | Entscheidung | Änderungsvorschlag anlegen | Freigabe im Chat; Aufgabe und Priorität stehen noch aus |
+| 2026-12-29 | PO | Entscheidung | Änderungsvorschlag anlegen | Freigabe im Chat |
+| 2026-12-29 | PO | Entscheidung | Aufgabe zum Vorschlag anlegen | Freigabe im Chat, Issue 54; die Priorität steht noch aus |

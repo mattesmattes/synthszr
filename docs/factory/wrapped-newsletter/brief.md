@@ -3,7 +3,7 @@ station: intake
 status: draft
 track: quick
 feature: wrapped-newsletter
-issue:
+issue: 54
 audience: po
 priority:
 value_who: Besucher des Jahresrückblicks synthszr.com/wrapped, die den Newsletter noch nicht lesen
