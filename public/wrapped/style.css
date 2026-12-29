@@ -76,10 +76,45 @@ body { margin: 0; }
 .sw-type li > span:first-child { display: inline-block; padding: 0.02em 0.08em 0.14em; margin-left: -0.08em; letter-spacing: -0.02em; }
 .sw-type li > span[style]:first-child { margin-left: 0; }
 .sw-sup { font-size: 13px; vertical-align: super; margin-left: 5px; color: var(--mute); }
+#newsletter { border-top: 0; padding-top: 0; }
+.sw-news { --out: cubic-bezier(0.23, 1, 0.32, 1); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px clamp(32px, 5vw, 96px); padding: clamp(24px, 3.4vw, 60px); border-radius: 2px; background: var(--tone-b); color: #000000; color-scheme: light; }
+.sw .sw-news-h { font-size: clamp(28px, 3.4vw, 58px); line-height: 1.04; letter-spacing: -0.022em; text-wrap: balance; }
+.sw .sw-news-p { font-size: clamp(16px, 1.2vw, 19px); margin-top: 16px; opacity: 0.75; text-wrap: pretty; }
+.sw-news-bar { display: grid; align-items: center; min-height: 38px; margin-bottom: 14px; }
+.sw-news-bar > * { grid-area: 1 / 1; transition: opacity 0.2s, visibility 0.2s; }
+.sw-news-langs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-news-ok { font-size: 14px; line-height: 1.35; opacity: 0; }
+.sw-news button { border: 1px solid #000000; border-radius: 2px; background: #000000; color: #FFFFFF; line-height: 1; cursor: pointer; transition: background-color 0.15s, scale 0.15s var(--out); }
+.sw-news button:active { scale: 0.97; }
+.sw-news-langs button { min-height: 36px; padding: 0 14px; font-size: 14px; }
+.sw-news-langs button[aria-pressed="false"] { border-color: transparent; background: rgb(255 255 255 / 0.8); color: #000000; }
+.sw-news-form { display: flex; gap: 12px; }
+.sw-news-form input { flex: 1; min-width: 0; min-height: 52px; padding: 0 16px; border: 1px solid transparent; border-radius: 2px; background: #FFFFFF; color: #000000; font-size: 16px; }
+.sw-news-form input::placeholder { color: #6B6B6B; }
+.sw-news-form input:disabled { opacity: 0.6; }
+.sw-news :is(input, button, a):focus-visible { outline: 2px solid #000000; outline-offset: 2px; }
+.sw-news-form button { display: grid; place-items: center; min-height: 52px; padding: 0 26px; font-size: 16px; }
+.sw-news-form button:disabled { cursor: default; }
+.sw-news-form button > * { grid-area: 1 / 1; transition: opacity 0.2s var(--out), scale 0.2s var(--out), visibility 0.2s; }
+.sw-news-wait { width: 18px; height: 18px; border: 2px solid rgb(255 255 255 / 0.35); border-top-color: #FFFFFF; border-radius: 50%; animation: sw-turn 0.8s linear infinite; }
+@keyframes sw-turn { to { rotate: 1turn; } }
+.sw-news-done { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; }
+.sw-news-done path { stroke-dashoffset: 1; transition: stroke-dashoffset 0.3s var(--out) 0.08s; }
+.sw-news:not([data-state="loading"]) .sw-news-wait, .sw-news:not([data-state="success"]) .sw-news-done, .sw-news:is([data-state="loading"], [data-state="success"]) .sw-news-idle { opacity: 0; scale: 0.9; visibility: hidden; }
+.sw-news[data-state="success"] .sw-news-done path { stroke-dashoffset: 0; }
+.sw-news[data-state="success"] .sw-news-langs { opacity: 0; visibility: hidden; }
+.sw-news[data-state="success"] .sw-news-ok { opacity: 1; }
+.sw-news-err { font-size: 14px; line-height: 1.35; color: #8A0014 !important; }
+.sw .sw-news-err:not(:empty) { margin-top: 12px; }
+.sw .sw-news-legal { display: flex; gap: 16px; margin-top: 14px; font-size: 13px; }
+.sw .sw-news-legal a { color: #000000; text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .sw-news button:not(:disabled):hover { background: #333333; } .sw-news-langs button[aria-pressed="false"]:not(:disabled):hover { background: #FFFFFF; } }
+@media (prefers-reduced-motion: reduce) { .sw-news button:active, .sw-news-form button > * { scale: 1 !important; } .sw-news-done path { transition: none; } }
 @media (max-width: 860px) {
   .sw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sw-hero, .sw-cols, .sw-cols-l, .sw-cols-r { grid-template-columns: minmax(0, 1fr); }
+  .sw-hero, .sw-cols, .sw-cols-l, .sw-cols-r, .sw-news { grid-template-columns: minmax(0, 1fr); }
   .sw-hero { padding-bottom: 64px; }
   .sw-cols-r { row-gap: 28px; }
   .sw .sw-h1 { font-size: clamp(50px, 17vw, 134px); }
 }
+@media (max-width: 480px) { .sw-news-form { flex-direction: column; } }
