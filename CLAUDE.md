@@ -874,6 +874,12 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   ohne React, gleicher Aufruf `/api/newsletter/subscribe`, Vorauswahl Englisch.
   `tests/lib/wrapped-newsletter.test.ts` rendert beide und vergleicht Texte und
   Anfrage; wer das Website-Modul ändert, zieht die Seite nach.
+- **Footer der Website** (Betreiber 2026-12-29): `.sw-foot` in `index.html`,
+  nachgebaut aus `components/site-footer.tsx` und `.footer-brands`, hinter
+  `main`, damit der Musikschalter (sticky in `main`) ihn nie verdeckt. Ohne
+  Sprachauswahl, weil es die Seite nur auf Englisch gibt; Schrift bleibt
+  Midnight Sans. `tests/lib/wrapped-footer.test.ts` vergleicht Links, Marken
+  und Raster-Regeln mit dem Original; wer den Footer ändert, zieht die Seite nach.
 - `loop.mp3` hat je 0,5 s Vor- und Nachlauf; `sound.js` loopt zwischen `FROM`
   und `FROM + LONG`. Ton startet erst mit der ersten Eingabe (Browser-Regel).
 

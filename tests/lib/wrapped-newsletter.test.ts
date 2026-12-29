@@ -65,12 +65,6 @@ describe('wrapped-newsletter', () => {
     expect(page.querySelector('script[src="/wrapped/newsletter.js"]')).not.toBeNull()
   })
 
-  it('verlinkt Datenschutz und Impressum bei der Anmeldung', () => {
-    const page = new DOMParser().parseFromString(HTML, 'text/html')
-    const links = [...page.querySelectorAll('#newsletter a')].map((a) => [a.textContent, a.getAttribute('href')])
-    expect(links).toEqual([['Privacy', '/en/datenschutz'], ['Imprint', '/en/impressum']])
-  })
-
   it('gibt den Knopf erst frei, wenn das Skript da ist', async () => {
     const page = new DOMParser().parseFromString(HTML, 'text/html')
     expect(page.querySelector<HTMLButtonElement>('#newsletter button[type="submit"]')!.disabled).toBe(true)
