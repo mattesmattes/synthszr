@@ -775,7 +775,8 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
 
 ### Synthszr Wrapped 2026 (`/wrapped`)
 - Eigenständige statische Seite in `public/wrapped/` (HTML, CSS, Module, d3,
-  Schrift, Musik), ohne React und ohne API-Aufrufe. Rewrite `/wrapped` →
+  Schrift, Musik), ohne React; einziger API-Aufruf ist die Newsletter-Anmeldung
+  am Seitenende. Rewrite `/wrapped` →
   `/wrapped/index.html` in `next.config.mjs`, Ausnahme vom Locale-Redirect über
   `NON_LOCALIZED_PREFIXES` in `middleware.ts` (Test
   `tests/lib/wrapped-route.test.ts`). Asset-Pfade sind absolut
@@ -801,6 +802,18 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   Textur (sonst falsche P3-Farben) und Container UND Bühne auf ganzen
   CSS-Pixeln (`align`; Safari rundet den Container als eigene Ebene). Änderungen am Übergang immer auch in Safari prüfen, nicht nur in
   Chromium.
+- **Newsletter am Seitenende** (Betreiber 2026-12-29: nur auf der Seite, nicht
+  im Film und nicht im Dashboard-Artifact): `#newsletter` in `index.html`,
+  `newsletter.js`, Regeln `.sw-news*`. Nachbau von `components/newsletter.tsx`
+  ohne React, gleicher Aufruf `/api/newsletter/subscribe`, Vorauswahl Englisch.
+  `tests/lib/wrapped-newsletter.test.ts` rendert beide und vergleicht Texte und
+  Anfrage; wer das Website-Modul ändert, zieht die Seite nach.
+- **Footer der Website** (Betreiber 2026-12-29): `.sw-foot` in `index.html`,
+  nachgebaut aus `components/site-footer.tsx` und `.footer-brands`, hinter
+  `main`, damit der Musikschalter (sticky in `main`) ihn nie verdeckt. Ohne
+  Sprachauswahl, weil es die Seite nur auf Englisch gibt; Schrift bleibt
+  Midnight Sans. `tests/lib/wrapped-footer.test.ts` vergleicht Links, Marken
+  und Raster-Regeln mit dem Original; wer den Footer ändert, zieht die Seite nach.
 - `loop.mp3` hat je 0,5 s Vor- und Nachlauf; `sound.js` loopt zwischen `FROM`
   und `FROM + LONG`. Ton startet erst mit der ersten Eingabe (Browser-Regel).
 
