@@ -771,6 +771,72 @@ weiterarbeitet. `shadow_enabled = false` stoppt nur neue Kickoffs.
   Quellenseite ist nur noch über Sitemap und Adresse erreichbar.
 - Der Footer der Newsletter-Mail (eine Tabellenzeile) ist unverändert.
 
+### Umami: nur Pfad und utm_*, Proxy ohne Cookies
+- Befund, lokal gemessen (echter Tracker, Attrappe an Umamis Stelle): Der
+  Tracker schickte die volle Adresse, also auch `?token=`, `?ct=`, `?ref=`,
+  Klick-Kennungen (`gclid` …) und die Sprungmarke, nach einem Seitenwechsel
+  dasselbe noch einmal als Herkunft. Der First-Party-Proxy (`/u/…`) reichte
+  dazu die Cookies der Seite (`synthszr_session`, `synthszr_reader`) und den
+  Referer mit voller Adresse an Umami weiter: Für den Browser sind das Anfragen
+  an die eigene Seite.
+- **Filter** (`lib/analytics/umami-filter.ts`, Umamis `data-before-send`, auf
+  window als `synthszrUmamiBeforeSend`): `url` behält Pfad und `utm_*`
+  (Erlaubnisliste, Namen kleingeschrieben, bei doppelten der erste). `referrer`
+  eigener Seiten behält den Pfad; fremde Herkunft bleibt, außer sie trägt eine
+  Adresse dieser Seite in sich (Weiterleiter), dann bleibt ihr Anfang. Was sich
+  nicht lesen lässt, endet am ersten `?` oder `#`; was kein Datensatz ist, wird
+  nicht gesendet. `components/analytics.tsx` stellt den Filter auf, bevor das
+  Script erscheint: Der Tracker sucht ihn bei jedem Versand und schickt
+  ungefiltert, wenn er fehlt.
+- **Proxy** (`lib/analytics/umami-proxy.ts`, `middleware.ts`): `/u/script.js`
+  und `/u/api/send` laufen ohne `cookie` weiter, der Referer nur als Herkunft
+  (`NextResponse.next({ request: { headers } })`). Der Matcher nennt
+  `/u/:path*` und `/U/:path*` eigens: `.js` geht sonst an der Middleware
+  vorbei, und Rewrites unterscheiden Groß- und Kleinschreibung nicht, Matcher
+  schon (`/U/script.js` ging im Test mit Cookies durch). Ein weiterer
+  `/u/`-Rewrite gehört in `UMAMI_PROXY_PATHS` (Test).
+- Nicht gefiltert ist der Seitentitel; auf der Suchseite steht darin der
+  Suchbegriff. Aufrufe mit Sprungmarke zählen in Umami jetzt zur Seite selbst.
+- Grenzen: Gemessen ist der Next-Server lokal; was auf Vercel bei Umami
+  ankommt, lässt sich von hier nicht sehen. Der Tracker kommt live von Umami.
+  Ändert Umami, wie `data-before-send` aufgerufen wird, greift der Filter nicht
+  mehr. Nachprüfen: Seite mit `?token=x&utm_source=y` öffnen und im Browser den
+  Versand an `/u/api/send` ansehen.
+
+### jsdom lädt wieder: Vorgabe für parse5 8 zurückgenommen
+- Befund: Nach der Factory-Einrichtung (#43) antworteten auf der Live-Seite
+  `/api/cron/scheduled-tasks` und `/api/cron/techmeme` mit 500, von 16:26 bis
+  17:28 UTC (vier Takte des Zeitplans), dazu alles, was jsdom lädt: Crawl
+  und Newsletter-Abruf im Admin sofort, Artikel-Job, Leitartikel und
+  `/api/enrich` beim Umwandeln nach TipTap. Ursache war die neue Vorgabe
+  `parse5@>=7.0.0 <8.1.1` → `>=8.1.1`: parse5 8 ist nur ES-Modul, jsdom 24 lädt es
+  mit `require()`, und der Live-Server (Node 24) lehnt das ab (`ERR_REQUIRE_ESM`
+  im Protokoll). Next bündelt jsdom nicht, sondern lädt es zur Laufzeit; cheerio
+  und sanitize-html sind gebündelt und liefen weiter. Lokal und in den Tests fiel
+  es nicht auf, weil Node dort `require()` von ES-Modulen annimmt. Der Betreiber
+  hat die Live-Seite auf den Stand davor zurückgestellt (`vercel rollback`).
+  Danach baut Vercel jeden neuen Stand von `main` weiter, gibt ihm die
+  Live-Adressen aber erst wieder, wenn einer ausdrücklich live gestellt wird
+  (`vercel promote`).
+- Korrektur in `package.json` (#51): Die Vorgabe ist entfernt, jsdom und
+  cheerio laufen wieder auf parse5 7.3.0 (letzte 7er-Fassung, eine korrigierte
+  gibt es nicht). Dafür steht GHSA-wp8c-jm64-5g84 in
+  `pnpm.auditConfig.ignoreGhsas`, Begründung und Prüftermin 2027-01-31 in
+  `auditExceptionNotes`. Enger ginge es mit `jsdom>parse5: ^7.3.0` neben der
+  allgemeinen Vorgabe (geht ihr vor, lokal geprüft): Dann bliebe cheerio auf
+  8.1.1 und die Ausnahme beträfe nur jsdom.
+- `tests/lib/jsdom-commonjs.test.ts` lädt jsdom so, wie der Server es tut (Node
+  mit abgeschaltetem `require()` für ES-Module): rot mit der Vorgabe, grün ohne.
+  Er muss grün bleiben, wenn jsdom oder etwas darunter angehoben wird, auch durch
+  Dependabot: jsdom 31 verlangt parse5 ^8.1.1; ob es auf dem Live-Server lädt,
+  ist nicht geprüft.
+- Nachstellen: `NODE_OPTIONS=--no-experimental-require-module pnpm exec next dev`,
+  dann `/api/cron/scheduled-tasks` ohne Anmeldung: 401 ist gesund, 500 der
+  Ausfall. (`next dev` hängt dabei einen eigenen Block an `AGENTS.md`.)
+- `tests/api/scheduled-tasks.test.ts` fragt ohne `TEST_API_URL` die Live-Seite ab.
+  Fällt sie aus, ist die Pflichtprüfung `ci` für jeden Änderungsvorschlag rot,
+  auch für den, der die Korrektur bringt.
+
 ## Recent Changes (2026-12-23)
 
 ### Synthszr Wrapped 2026 (`/wrapped`)

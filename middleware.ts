@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { PUBLIC_LOCALES } from '@/lib/i18n/config'
 import { wantsMarkdown } from '@/lib/seo/markdown-negotiation'
 import { getStockRedirectPath, getCompanyRedirectPath } from '@/lib/stock-synthszr/slug'
+import { isUmamiProxyPath, umamiProxyHeaders } from '@/lib/analytics/umami-proxy'
 
 const SESSION_COOKIE_NAME = 'synthszr_session'
 const LOCALE_COOKIE_NAME = 'synthszr_locale'
@@ -229,6 +230,14 @@ function shouldLocalize(pathname: string): boolean {
 
 export async function middleware(request: NextRequest, event: NextFetchEvent) {
   const { pathname } = request.nextUrl
+
+  // Umami-Proxy: ohne Cookies und ohne volle Adresse im Referer weiterreichen
+  // (Begründung in lib/analytics/umami-proxy.ts). Den Weg zu Umami legen die
+  // Rewrites in next.config.mjs.
+  if (isUmamiProxyPath(pathname)) {
+    return NextResponse.next({ request: { headers: umamiProxyHeaders(request.headers) } })
+  }
+
   const sessionToken = request.cookies.get(SESSION_COOKIE_NAME)?.value
 
   // ========================================
@@ -433,5 +442,11 @@ export const config = {
   matcher: [
     // Match all paths except static files and common file extensions
     '/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|manifest.webmanifest|apple-touch-icon.*|google.*\\.html|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|eot|css|js|json|xml|txt|mp3|mp4|wav|ogg|webm|m4a|md)$).*)',
+    // Der Umami-Proxy gehört trotz der Endung .js dazu: Die Middleware nimmt
+    // ihm Cookies und Referer ab (lib/analytics/umami-proxy.ts). Matcher
+    // unterscheiden Groß- und Kleinschreibung, die Rewrites zu Umami nicht;
+    // /U/script.js ginge sonst mit Cookies durch.
+    '/u/:path*',
+    '/U/:path*',
   ],
 }
