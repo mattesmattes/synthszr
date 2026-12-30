@@ -91,6 +91,7 @@ import {
   type ArticleThumbnailItem,
   type CombinedPost,
 } from '@/components/admin/posts/helpers'
+import { MattesHeadIcon } from '@/components/admin/posts/mattes-head-icon'
 
 const TiptapEditor = dynamic(
   () => import('@/components/tiptap-editor').then((m) => m.TiptapEditor),
@@ -1243,18 +1244,14 @@ export default function AdminPage() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : post.isLeitartikelMattes ? (
                         <span className="relative inline-flex items-center justify-center">
-                          <span className="rounded border border-current px-0.5 font-mono text-[9px] font-bold leading-none tracking-tighter">
-                            MS
-                          </span>
+                          <MattesHeadIcon className="h-[26px] w-[26px]" />
                           <Check
-                            className="h-2.5 w-2.5 absolute -bottom-1 -right-1.5 rounded-full bg-background stroke-[3]"
+                            className="h-3 w-3 absolute -top-0.5 -right-1 rounded-full bg-background stroke-[3]"
                             aria-hidden="true"
                           />
                         </span>
                       ) : (
-                        <span className="rounded border border-current px-0.5 font-mono text-[9px] font-bold leading-none tracking-tighter">
-                          MS
-                        </span>
+                        <MattesHeadIcon className="h-[26px] w-[26px]" />
                       )}
                     </Button>
                     {post.status === 'draft' && (
