@@ -13,6 +13,21 @@ export interface CombinedPost {
   urlsClean?: boolean
   urlIssueCount?: number
   isLeitartikel?: boolean
+  isLeitartikelMattes?: boolean
+}
+
+export function isLeitartikelMattesPost(
+  post: {
+    id: string
+    slug: string
+    title: string
+  },
+  mattesIds: ReadonlySet<string>,
+): boolean {
+  if (mattesIds.has(post.id)) return true
+  if (/-leitartikel-mattes(-\d+)?$/i.test(post.slug)) return true
+  if (/\(leitartikel-mattes\)\s*$/i.test(post.title)) return true
+  return false
 }
 
 export function isLeitartikelPost(
@@ -24,10 +39,15 @@ export function isLeitartikelPost(
     content?: Record<string, unknown>
   },
   leitartikelIds: ReadonlySet<string>,
+  mattesIds?: ReadonlySet<string>,
 ): boolean {
   if (leitartikelIds.has(post.id)) return true
   if (/-leitartikel(-\d+)?$/i.test(post.slug)) return true
   if (/\(leitartikel\)\s*$/i.test(post.title)) return true
+
+  // Exclude Leitartikel-Mattes posts from the structural fallback so they aren't
+  // falsely flagged as standard Leitartikel too.
+  if (isLeitartikelMattesPost(post, mattesIds ?? new Set())) return false
 
   // Structural fallback for AI posts: Leitartikel have >= 2 H2 sections and no "Synthszr Take" marker
   if (post.source === 'ai' && post.content) {

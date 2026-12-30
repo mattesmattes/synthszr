@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isLeitartikelPost } from '@/components/admin/posts/helpers'
+import { isLeitartikelMattesPost, isLeitartikelPost } from '@/components/admin/posts/helpers'
 
 describe('isLeitartikelPost', () => {
   it('erkennt gespeicherte Leitartikel-IDs auch nach Umbenennen von Titel und Slug', () => {
@@ -79,6 +79,45 @@ describe('isLeitartikelPost', () => {
       isLeitartikelPost(
         { id: 'z', slug: 'umbenannt', title: 'Neuer Titel', source: 'manual', content: leitartikelDoc },
         empty,
+      ),
+    ).toBe(false)
+  })
+})
+
+describe('isLeitartikelMattesPost & Abgrenzung zu Standard-Leitartikel', () => {
+  const leitartikelLikeDoc = {
+    type: 'doc',
+    content: [
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Erstes Thema' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Sarkastische Einordnung ohne Take-Marker.' }] },
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Zweites Thema' }] },
+      { type: 'paragraph', content: [{ type: 'text', text: 'Trockene Analyse.' }] },
+    ],
+  }
+
+  it('erkennt Leitartikel-Mattes per ID-Set, Slug und Titel', () => {
+    const mattesIds = new Set(['mattes-uuid'])
+    expect(isLeitartikelMattesPost({ id: 'mattes-uuid', slug: 'umbenannt', title: 'Ohne Suffix' }, mattesIds)).toBe(true)
+    expect(isLeitartikelMattesPost({ id: 'a', slug: 'tag-leitartikel-mattes', title: 'Normal' }, new Set())).toBe(true)
+    expect(isLeitartikelMattesPost({ id: 'b', slug: 'tag-leitartikel-mattes-2', title: 'Normal' }, new Set())).toBe(true)
+    expect(isLeitartikelMattesPost({ id: 'c', slug: 'normal', title: 'Artikel (Leitartikel-Mattes)' }, new Set())).toBe(true)
+    expect(isLeitartikelMattesPost({ id: 'd', slug: 'tag-leitartikel', title: 'Artikel (Leitartikel)' }, new Set())).toBe(false)
+  })
+
+  it('markiert strukturell Leitartikel-ähnliche Mattes-Beiträge nicht als Standard-Leitartikel', () => {
+    const mattesIds = new Set(['mattes-uuid'])
+    expect(
+      isLeitartikelPost(
+        { id: 'mattes-uuid', slug: 'umbenannt', title: 'Ohne Suffix', source: 'ai', content: leitartikelLikeDoc },
+        new Set(),
+        mattesIds,
+      ),
+    ).toBe(false)
+    expect(
+      isLeitartikelPost(
+        { id: 'e', slug: 'tag-leitartikel-mattes', title: 'Artikel (Leitartikel-Mattes)', source: 'ai', content: leitartikelLikeDoc },
+        new Set(),
+        new Set(),
       ),
     ).toBe(false)
   })

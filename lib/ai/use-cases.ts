@@ -15,6 +15,7 @@ export type UseCase =
   | 'proofreading'
   | 'enrich'
   | 'leitartikel'
+  | 'leitartikel_mattes'
   | 'synthesis_scoring'
   | 'podcast_script'
   | 'edit_analysis'
@@ -93,6 +94,12 @@ export const USE_CASE_DEFINITIONS: Record<UseCase, UseCaseInfo> = {
     description: 'Bestehenden Blogpost als durcherzählten Tages-Essay (Stil 01) neu aufbereiten',
     defaultModel: 'gemini-4-carbon',
     allowedProviders: ['google', 'anthropic', 'openai'],
+  },
+  leitartikel_mattes: {
+    label: 'Leitartikel-Mattes',
+    description: 'Tages-Essay in mattes-schreibe: deutlich sarkastischer, zynischer und analytisch scharf',
+    defaultModel: 'claude-opus-4-8',
+    allowedProviders: ['anthropic', 'google', 'openai'],
   },
   synthesis_scoring: {
     label: 'Bewertung (Scoring)',

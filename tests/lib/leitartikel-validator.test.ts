@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { validateLeitartikelMarkdown } from '@/lib/leitartikel/pipeline'
+import {
+  buildAnthropicMessageParams,
+  buildLeitartikelSystemInstruction,
+  findNominalizedOrSubjectQuotes,
+  validateLeitartikelMarkdown,
+} from '@/lib/leitartikel/pipeline'
 
 function makeWords(count: number): string {
   return Array.from({ length: count }, (_, i) => `Wort${i}`).join(' ')
@@ -54,5 +59,100 @@ describe('validateLeitartikelMarkdown — reduzierte Ziel-Textmenge (~15 % kürz
 
     expect(result.ok).toBe(false)
     expect(result.errors.some((e) => e.includes('Unerlaubte oder nicht im Original enthaltene URL'))).toBe(true)
+  })
+
+  it('lehnt Engagement-Köder aus mattes-schreibe ab', () => {
+    const md = `${buildArticle(70, 770).replace('Wort10', 'Lass das mal sacken.')}`
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.ok).toBe(false)
+    expect(result.errors.some((e) => e.includes('Engagement-Köder'))).toBe(true)
+  })
+})
+
+describe('buildLeitartikelSystemInstruction — Variante mattes', () => {
+  it('enthält die mattes-schreibe Regeln für Sarkasmus, Zynismus und Stil-Disziplin', () => {
+    const mattesPrompt = buildLeitartikelSystemInstruction('mattes')
+    const standardPrompt = buildLeitartikelSystemInstruction('standard')
+
+    expect(mattesPrompt).not.toBe(standardPrompt)
+    expect(mattesPrompt).toMatch(/sarkastischer/i)
+    expect(mattesPrompt).toMatch(/zynischer/i)
+    expect(mattesPrompt).toMatch(/analytisch brillant/i)
+    expect(mattesPrompt).toMatch(/verkürzungen/i)
+    expect(mattesPrompt).toMatch(/klammern/i)
+    expect(mattesPrompt).toMatch(/keine gedankenstriche/i)
+    expect(mattesPrompt).toMatch(/negations-reframes/i)
+    expect(mattesPrompt).toMatch(/keine zitate als substantive oder grammatische subjekte/i)
+    expect(mattesPrompt).not.toMatch(/ehrliche seitenhiebe/i)
+    expect(mattesPrompt).not.toMatch(/ehrliche unsicherheit/i)
+    expect(mattesPrompt).not.toMatch(/\(überraschenderweise ohne pressemitteilung/i)
+  })
+})
+
+describe('validateLeitartikelMarkdown — De-Slopping für Variante mattes', () => {
+  const originalWordCount = 1000
+  const requiredUrls = ['https://venturebeat.com/example']
+
+  it.each([
+    'ehrlich',
+    'ehrlicherweise',
+    'offen gesagt',
+    'tatsächlich',
+    'buchstäblich',
+    'ironischerweise',
+    'überraschenderweise',
+    'Paradigmenwechsel',
+    'Fakt ist',
+  ])('lehnt LLM-Krücke „%s“ bei mattes ab, lässt standard rückwärtskompatibel', (banned) => {
+    const md = buildArticle(70, 770).replace('Wort10', banned)
+    const mattesRes = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'mattes')
+    expect(mattesRes.ok).toBe(false)
+    expect(mattesRes.errors.some((e) => e.includes('Verbotenes Muster'))).toBe(true)
+
+    const standardRes = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'standard')
+    expect(standardRes.ok).toBe(true)
+  })
+
+  it.each([
+    'Das „Wir prüfen das“ reicht nicht.',
+    'Ein „Vertraut uns“ kostet Milliarden.',
+    'Sein „Safety first“ klingt hohl.',
+    '„Wir sind anders“ hält keine sechs Monate.',
+    '„Mehr Effizienz“ heißt im Konzern weniger Köpfe.',
+  ])('erkennt substantiviertes Zitat oder Zitat als Subjekt: %s', (sentence) => {
+    expect(findNominalizedOrSubjectQuotes(sentence).length).toBeGreaterThan(0)
+    const md = buildArticle(70, 760).replace('Wort9 Wort10', `Wort9. ${sentence}`)
+    const res = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'mattes')
+    expect(res.ok).toBe(false)
+    expect(res.errors.some((e) => e.includes('Zitat als Substantiv oder Satzsubjekt'))).toBe(true)
+  })
+
+  it.each([
+    '„Wir prüfen den Vorfall“, sagte der Finanzchef.',
+    'Das „Buy“-Rating bleibt bestehen.',
+    'Die „Financial Times“ berichtet über den Deal.',
+  ])('erlaubt legitime Zitate, Bindestrich-Komposita und Mediennamen: %s', (sentence) => {
+    expect(findNominalizedOrSubjectQuotes(sentence)).toEqual([])
+  })
+})
+
+describe('buildAnthropicMessageParams — Sampling-Kompatibilität', () => {
+  it('lässt temperature bei claude-opus-4-8 weg', () => {
+    const params = buildAnthropicMessageParams('claude-opus-4-8', 'sys', 'user', 0.65)
+    expect('temperature' in params).toBe(false)
+    expect(params.model).toBe('claude-opus-4-8')
+  })
+
+  it('lässt temperature bei claude-opus-5 weg', () => {
+    const params = buildAnthropicMessageParams('claude-opus-5', 'sys', 'user', 0.65)
+    expect('temperature' in params).toBe(false)
+    expect(params.model).toBe('claude-opus-5')
+  })
+
+  it('setzt temperature bei claude-sonnet-4-6 weiterhin', () => {
+    const params = buildAnthropicMessageParams('claude-sonnet-4-6', 'sys', 'user', 0.65)
+    expect(params.temperature).toBe(0.65)
+    expect(params.model).toBe('claude-sonnet-4-6')
   })
 })

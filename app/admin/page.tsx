@@ -86,10 +86,12 @@ import {
   extractTextPreview,
   generateSlug,
   getModelBadge,
+  isLeitartikelMattesPost,
   isLeitartikelPost,
   type ArticleThumbnailItem,
   type CombinedPost,
 } from '@/components/admin/posts/helpers'
+import { MattesHeadIcon } from '@/components/admin/posts/mattes-head-icon'
 
 const TiptapEditor = dynamic(
   () => import('@/components/tiptap-editor').then((m) => m.TiptapEditor),
@@ -117,6 +119,7 @@ export default function AdminPage() {
   const [isDeleting, setIsDeleting] = useState(false)
   const [changingStatus, setChangingStatus] = useState<string | null>(null)
   const [generatingLeitartikel, setGeneratingLeitartikel] = useState<string | null>(null)
+  const [generatingLeitartikelMattes, setGeneratingLeitartikelMattes] = useState<string | null>(null)
   const [bulkBusy, setBulkBusy] = useState<string | null>(null)
 
   const [editForm, setEditForm] = useState<{
@@ -439,7 +442,7 @@ export default function AdminPage() {
   async function fetchPosts() {
     setLoading(true)
 
-    const [manualPostsRes, aiPostsRes, leitartikelRes] = await Promise.all([
+    const [manualPostsRes, aiPostsRes, leitartikelRes, leitartikelMattesRes] = await Promise.all([
       fetch(
         `/api/admin/posts?select=${encodeURIComponent('id, title, slug, excerpt, content, category, status, created_at')}`,
         { credentials: 'include' }
@@ -449,9 +452,10 @@ export default function AdminPage() {
         { credentials: 'include' }
       ),
       fetch('/api/admin/leitartikel', { credentials: 'include' }),
+      fetch('/api/admin/leitartikel-mattes', { credentials: 'include' }),
     ])
 
-    const [manualPosts, aiPosts, leitartikelData]: [
+    const [manualPosts, aiPosts, leitartikelData, leitartikelMattesData]: [
       Array<{
         id: string; title: string; slug: string; excerpt: string | null
         content: string | Record<string, unknown>; category: string | null; status: string | null; created_at: string
@@ -462,15 +466,22 @@ export default function AdminPage() {
         word_count: number | null; ai_model: string | null
       }>,
       { postIds?: unknown },
+      { postIds?: unknown },
     ] = await Promise.all([
       manualPostsRes.ok ? manualPostsRes.json() : Promise.resolve([]),
       aiPostsRes.ok ? aiPostsRes.json() : Promise.resolve([]),
       leitartikelRes.ok ? leitartikelRes.json().catch(() => ({})) : Promise.resolve({}),
+      leitartikelMattesRes.ok ? leitartikelMattesRes.json().catch(() => ({})) : Promise.resolve({}),
     ])
 
     const leitartikelIdSet = new Set<string>(
       Array.isArray(leitartikelData?.postIds)
         ? leitartikelData.postIds.filter((id): id is string => typeof id === 'string')
+        : []
+    )
+    const leitartikelMattesIdSet = new Set<string>(
+      Array.isArray(leitartikelMattesData?.postIds)
+        ? leitartikelMattesData.postIds.filter((id): id is string => typeof id === 'string')
         : []
     )
 
@@ -508,6 +519,11 @@ export default function AdminPage() {
               content: parsedContent as Record<string, unknown>,
             },
             leitartikelIdSet,
+            leitartikelMattesIdSet,
+          ),
+          isLeitartikelMattes: isLeitartikelMattesPost(
+            { id: p.id, slug: p.slug || '', title: p.title },
+            leitartikelMattesIdSet,
           ),
         }
       }),
@@ -544,6 +560,11 @@ export default function AdminPage() {
               content: parsedContent as Record<string, unknown>,
             },
             leitartikelIdSet,
+            leitartikelMattesIdSet,
+          ),
+          isLeitartikelMattes: isLeitartikelMattesPost(
+            { id: p.id, slug: p.slug || '', title: p.title },
+            leitartikelMattesIdSet,
           ),
         }
       })
@@ -728,6 +749,39 @@ export default function AdminPage() {
       )
     } finally {
       setGeneratingLeitartikel(null)
+    }
+  }
+
+  async function handleGenerateLeitartikelMattes(post: CombinedPost) {
+    setGeneratingLeitartikelMattes(post.id)
+    const toastId = toast.loading(`Leitartikel-Mattes für „${post.title}“ wird generiert…`)
+    try {
+      const res = await fetch('/api/admin/leitartikel-mattes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ postId: post.id, source: post.source }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`)
+      }
+      const warnSuffix = data.validation?.ok === false
+        ? ` (${data.validation.errors?.length || 0} Prüfhinweis(e))`
+        : ''
+      toast.success(
+        `Leitartikel-Mattes-Entwurf erstellt (${data.wordCount} Wörter, ${data.model})${warnSuffix}`,
+        { id: toastId },
+      )
+      await fetchPosts()
+    } catch (error) {
+      console.error('Error generating leitartikel-mattes:', error)
+      toast.error(
+        error instanceof Error ? error.message : 'Fehler bei der Leitartikel-Mattes-Generierung',
+        { id: toastId },
+      )
+    } finally {
+      setGeneratingLeitartikelMattes(null)
     }
   }
 
@@ -1144,7 +1198,7 @@ export default function AdminPage() {
                       variant="ghost"
                       size="icon"
                       onClick={() => handleGenerateLeitartikel(post)}
-                      disabled={generatingLeitartikel !== null}
+                      disabled={generatingLeitartikel !== null || generatingLeitartikelMattes !== null}
                       title={
                         post.isLeitartikel
                           ? 'Leitartikel (bereits generiert — Klick zum erneuten Generieren)'
@@ -1168,6 +1222,36 @@ export default function AdminPage() {
                         </span>
                       ) : (
                         <Newspaper className="h-4 w-4" />
+                      )}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleGenerateLeitartikelMattes(post)}
+                      disabled={generatingLeitartikel !== null || generatingLeitartikelMattes !== null}
+                      title={
+                        post.isLeitartikelMattes
+                          ? 'Leitartikel-Mattes (bereits generiert — Klick zum erneuten Generieren)'
+                          : 'Leitartikel-Mattes generieren (mattes-schreibe, sarkastisch & analytisch)'
+                      }
+                      className={
+                        post.isLeitartikelMattes
+                          ? 'text-orange-500 hover:text-orange-600'
+                          : 'text-rose-600 hover:text-rose-700'
+                      }
+                    >
+                      {generatingLeitartikelMattes === post.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : post.isLeitartikelMattes ? (
+                        <span className="relative inline-flex items-center justify-center">
+                          <MattesHeadIcon className="h-[26px] w-[26px]" />
+                          <Check
+                            className="h-3 w-3 absolute -top-0.5 -right-1 rounded-full bg-background stroke-[3]"
+                            aria-hidden="true"
+                          />
+                        </span>
+                      ) : (
+                        <MattesHeadIcon className="h-[26px] w-[26px]" />
                       )}
                     </Button>
                     {post.status === 'draft' && (
