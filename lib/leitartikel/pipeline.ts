@@ -67,6 +67,7 @@ interface SourceSectionInfo {
 }
 
 const MAX_REPAIR_ATTEMPTS = 2
+const MAX_REPAIR_TIME_BUDGET_MS = 220_000
 
 const TARGET_MIN_RATIO = 0.78
 const TARGET_MAX_RATIO = 0.95
@@ -164,11 +165,20 @@ const MEDIA_TITLE_ALLOWLIST = new Set([
   'science',
 ])
 
-const DETERMINER_QUOTE_RE =
-  /(?<!\p{L})(?:das|dem|den|der|die|ein|eine|einem|einen|einer|eines|dies|diese|diesem|diesen|dieser|dieses|sein|seine|seinem|seinen|seiner|seines|ihr|ihre|ihrem|ihren|ihrer|ihres|deren|dessen|kein|keine|keinem|keinen|keiner|keines|jedes|jedem|jeden|jeder)\s+([„‚»"][^“‘«"\n]{2,120}[“‘«"])(?!-)/giu
+const SUBJECT_VERB_PATTERN =
+  '(?:ist|sind|war|waren|wird|werden|klingt|klingen|hält|halten|reicht|reichen|kostet|kosten|heißt|heißen|bedeutet|bedeuten|meint|meinen|zeigt|zeigen|wirkt|wirken|macht|machen|bringt|bringen|bleibt|bleiben|funktioniert|funktionieren|ersetzt|ersetzen|verdeckt|verdecken|scheitert|scheitern|zählt|zählen|ändert|ändern|löst|lösen|schafft|schaffen|spart|sparen|trägt|tragen|steht|stehen|läuft|laufen|greift|greifen|beweist|beweisen|verschleiert|verschleiern|verspricht|versprechen|zerstört|rächt|frisst|treibt|bremst|killt|droht|schadet)'
 
-const SUBJECT_QUOTE_RE =
-  /(?:^|[.!?]\s+|;\s+|:\s+)([„‚»"][^“‘«"\n]{2,120}[“‘«"])\s+(?:ist|sind|war|waren|wird|werden|klingt|klingen|hält|halten|reicht|reichen|kostet|kosten|heißt|heißen|bedeutet|bedeuten|meint|meinen|zeigt|zeigen|wirkt|wirken|macht|machen|bringt|bringen|bleibt|bleiben|funktioniert|funktionieren|ersetzt|ersetzen|verdeckt|verdecken|scheitert|scheitern|zählt|zählen|ändert|ändern|löst|lösen|schafft|schaffen|spart|sparen|trägt|tragen|steht|stehen|läuft|laufen|greift|greifen|beweist|beweisen|verschleiert|verschleiern|verspricht|versprechen)(?!\p{L})/gimu
+const SUBJECT_VERB_RE = new RegExp(`^${SUBJECT_VERB_PATTERN}$`, 'iu')
+
+const SLOGAN_PRONOUN_RE = /(?<!\p{L})(?:wir|ich|ihr|uns|euch|man|ihnen)(?!\p{L})/iu
+
+const DETERMINER_QUOTE_RE =
+  /(?<!\p{L})(?:das|dem|den|der|die|ein|eine|einem|einen|einer|eines|dies|diese|diesem|diesen|dieser|dieses|sein|seine|seinem|seinen|seiner|seines|ihr|ihre|ihrem|ihren|ihrer|ihres|deren|dessen|kein|keine|keinem|keinen|keiner|keines|jedes|jedem|jeden|jeder)\s+([„‚»"][^“‘«"\n]{2,120}[“‘«"])(?!-)(?:\s+(\p{L}+))?/giu
+
+const SUBJECT_QUOTE_RE = new RegExp(
+  `(?:^|[.!?]\\s+|;\\s+|:\\s+)([„‚»"][^“‘«"\\n]{2,120}[“‘«"])\\s+${SUBJECT_VERB_PATTERN}(?!\\p{L})`,
+  'gimu',
+)
 
 export function findNominalizedOrSubjectQuotes(markdown: string): string[] {
   // Markdown-Linktexte und URLs entfernen, damit Quellenlinks nicht fälschlich anschlagen.
@@ -177,8 +187,18 @@ export function findNominalizedOrSubjectQuotes(markdown: string): string[] {
 
   for (const m of withoutLinks.matchAll(DETERMINER_QUOTE_RE)) {
     const quoted = m[1]
-    const inner = quoted.slice(1, -1).trim().toLowerCase()
-    if (MEDIA_TITLE_ALLOWLIST.has(inner)) continue
+    const nextWord = m[2] || ''
+    const inner = quoted.slice(1, -1).trim()
+    if (MEDIA_TITLE_ALLOWLIST.has(inner.toLowerCase())) continue
+
+    // Nur melden, wenn (A) direkt ein finites Subjekt-Verb folgt oder
+    // (B) das Zitat ein ganzer Slogan/Satz ist (>= 3 Wörter oder >= 2 Wörter mit Pronomen).
+    // Kurze zitierte Einzelbegriffe aus Quellen (z. B. „Scheißshow“, „falsches Ziel“) bleiben erlaubt.
+    const wordCount = inner.split(/\s+/).filter(Boolean).length
+    const isFollowedBySubjectVerb = Boolean(nextWord && SUBJECT_VERB_RE.test(nextWord))
+    const isSloganClause = wordCount >= 3 || (wordCount >= 2 && SLOGAN_PRONOUN_RE.test(inner))
+    if (!isFollowedBySubjectVerb && !isSloganClause) continue
+
     hits.add(m[0].trim())
   }
 
@@ -575,14 +595,19 @@ export function buildAnthropicMessageParams(
   systemInstruction: string,
   userPrompt: string,
   temperature: number,
-): Anthropic.MessageCreateParamsNonStreaming {
-  const { rejectsSampling } = getModelCapabilities(modelId)
+): Anthropic.MessageCreateParamsNonStreaming & { output_config?: { effort: 'low' } } {
+  const caps = getModelCapabilities(modelId)
   return {
     model: modelId,
     max_tokens: 16000,
     system: systemInstruction,
     messages: [{ role: 'user', content: userPrompt }],
-    ...(rejectsSampling ? {} : { temperature }),
+    ...(caps.adaptiveThinking && caps.supportsDisabledThinking
+      ? { thinking: { type: 'disabled' as const } }
+      : caps.adaptiveThinking && caps.supportsEffort
+        ? { output_config: { effort: 'low' as const } }
+        : {}),
+    ...(caps.rejectsSampling ? {} : { temperature }),
   }
 }
 
@@ -610,7 +635,8 @@ async function callModel(
   if (resolved.provider === 'anthropic') {
     const anthropic = withUsageLogging(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }), usageCase)
     const resp = await anthropic.messages.create(
-      buildAnthropicMessageParams(resolved.modelId, systemInstruction, userPrompt, temperature),
+      // SDK 0.71 typisiert output_config noch nicht (s. lib/podcast/intermezzo.ts).
+      buildAnthropicMessageParams(resolved.modelId, systemInstruction, userPrompt, temperature) as Anthropic.MessageCreateParamsNonStreaming,
     )
     const text = resp.content
       .filter((b): b is Anthropic.TextBlock => b.type === 'text')
@@ -681,6 +707,8 @@ export async function generateLeitartikelFromTiptap(
   }
 
   const systemInstruction = buildLeitartikelSystemInstruction(variant)
+  const pipelineStartedAt = Date.now()
+  let callStartedAt = Date.now()
   let markdown = await callModel(
     systemInstruction,
     buildUserPrompt(sourceSections, originalWordCount, options.title, variant),
@@ -688,11 +716,21 @@ export async function generateLeitartikelFromTiptap(
     usageCase,
     temperature,
   )
+  let lastCallDurationMs = Date.now() - callStartedAt
   let attempts = 1
   let validation = validateLeitartikelMarkdown(markdown, sourceSections.length, requiredUrls, originalWordCount, variant)
 
   while (!validation.ok && attempts <= MAX_REPAIR_ATTEMPTS) {
+    const elapsedMs = Date.now() - pipelineStartedAt
+    const estimatedNextMs = Math.max(lastCallDurationMs, 25_000)
+    if (elapsedMs + estimatedNextMs > MAX_REPAIR_TIME_BUDGET_MS) {
+      console.warn(
+        `[${logTag}] Zeitbudget fast erreicht (${Math.round(elapsedMs / 1000)}s verbraucht, geschätzt +${Math.round(estimatedNextMs / 1000)}s > ${MAX_REPAIR_TIME_BUDGET_MS / 1000}s) — speichere Entwurf nach Versuch ${attempts} ohne weitere Repair-Runde.`,
+      )
+      break
+    }
     console.warn(`[${logTag}] Versuch ${attempts} hatte ${validation.errors.length} Regelverstöße — starte Repair:`, validation.errors)
+    callStartedAt = Date.now()
     markdown = await callModel(
       systemInstruction,
       buildRepairPrompt(markdown, validation.errors, sourceSections, originalWordCount, variant),
@@ -700,6 +738,7 @@ export async function generateLeitartikelFromTiptap(
       usageCase,
       temperature,
     )
+    lastCallDurationMs = Date.now() - callStartedAt
     attempts++
     validation = validateLeitartikelMarkdown(markdown, sourceSections.length, requiredUrls, originalWordCount, variant)
   }
