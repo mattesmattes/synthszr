@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { validateLeitartikelMarkdown } from '@/lib/leitartikel/pipeline'
+import {
+  buildLeitartikelSystemInstruction,
+  validateLeitartikelMarkdown,
+} from '@/lib/leitartikel/pipeline'
 
 function makeWords(count: number): string {
   return Array.from({ length: count }, (_, i) => `Wort${i}`).join(' ')
@@ -54,5 +57,29 @@ describe('validateLeitartikelMarkdown — reduzierte Ziel-Textmenge (~15 % kürz
 
     expect(result.ok).toBe(false)
     expect(result.errors.some((e) => e.includes('Unerlaubte oder nicht im Original enthaltene URL'))).toBe(true)
+  })
+
+  it('lehnt Engagement-Köder aus mattes-schreibe ab', () => {
+    const md = `${buildArticle(70, 770).replace('Wort10', 'Lass das mal sacken.')}`
+    const result = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount)
+
+    expect(result.ok).toBe(false)
+    expect(result.errors.some((e) => e.includes('Engagement-Köder'))).toBe(true)
+  })
+})
+
+describe('buildLeitartikelSystemInstruction — Variante mattes', () => {
+  it('enthält die mattes-schreibe Regeln für Sarkasmus, Zynismus und Stil-Disziplin', () => {
+    const mattesPrompt = buildLeitartikelSystemInstruction('mattes')
+    const standardPrompt = buildLeitartikelSystemInstruction('standard')
+
+    expect(mattesPrompt).not.toBe(standardPrompt)
+    expect(mattesPrompt).toMatch(/sarkastischer/i)
+    expect(mattesPrompt).toMatch(/zynischer/i)
+    expect(mattesPrompt).toMatch(/analytisch brillant/i)
+    expect(mattesPrompt).toMatch(/verkürzungen/i)
+    expect(mattesPrompt).toMatch(/klammern/i)
+    expect(mattesPrompt).toMatch(/keine gedankenstriche/i)
+    expect(mattesPrompt).toMatch(/negations-reframes/i)
   })
 })
