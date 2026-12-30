@@ -11,13 +11,18 @@
  * Das Problem, das die Regel vom 28.09. lösen sollte, bleibt aber real: Eine von
  * Hand als „Thema des Tages" markierte Meldung zur SELBEN Sache wie ein
  * Techmeme-Bündel lief als zweiter Abschnitt daneben (Benedict Evans zum
- * DNS-Vorfall bei OpenAI). Deshalb wandert eine Handmarkierung ohne Story in die
- * Story DESSELBEN Labels, deren Quellen ihr am ähnlichsten sind — sofern die
- * Ähnlichkeit die Themen-Dedup-Schwelle erreicht. Sonst bilden alle
- * Handmarkierungen eines Labels zusammen einen Abschnitt.
+ * DNS-Vorfall bei OpenAI — und am 2026-12-30 Futurism neben den drei
+ * Google-Gemini-Quellen, weil Google-Embeddings mit HTTP 402 ausfielen).
  *
- * Der frühere Workaround (bundle-type-Route bis 2026-09-28) griff nur, wenn es
- * GENAU EINE aktive Story gab — bei fünf Stories nie.
+ * Lösung in drei Stufen:
+ * 1. Gibt es zu einem Label genau EINE aktive Techmeme-Story, werden alle
+ *    Handmarkierungen dieses Labels bedingungslos dieser Story zugeordnet
+ *    (0 API-Aufrufe, 100 % deterministisch).
+ * 2. Bei zwei oder mehr Stories desselben Labels entscheidet zunächst die
+ *    Embedding-Ähnlichkeit (`assignManualToStories`).
+ * 3. Scheitern die Embeddings (z. B. HTTP 402/503) oder liefern sie nur leere
+ *    Vektoren, greift ein deterministischer lexikalischer Fallback
+ *    (`assignManualToStoriesLexical`).
  *
  * Die Zuordnung ist nur im Speicher und wird nicht in die Queue geschrieben: Sie
  * gilt für diesen Lauf. Aufgerufen wird sie NACH capByUnits, damit die
@@ -36,9 +41,97 @@ interface Zuordenbar {
   metadata?: Record<string, unknown> | null
 }
 
+const STOPWORDS = new Set([
+  // English
+  'the', 'and', 'for', 'with', 'from', 'that', 'this', 'into', 'over', 'says',
+  'said', 'about', 'after', 'more', 'their', 'have', 'been', 'will',
+  // German
+  'der', 'die', 'das', 'und', 'mit', 'von', 'für', 'aus', 'ein', 'eine',
+  'einer', 'einem', 'einen', 'ist', 'sind', 'wird', 'werden', 'auf', 'dem',
+  'den', 'des', 'sich', 'nicht', 'auch', 'als', 'bei', 'nach', 'über', 'wie',
+  'zum', 'zur',
+])
+
 /** Handmarkierung = gelabelt, aber ohne Techmeme-Story. */
 function istHandmarkierung(item: Zuordenbar): boolean {
   return !!item.bundle_type && !bundleKeyOf(item.metadata, item.bundle_type)
+}
+
+function collectStoriesByLabel<T extends Zuordenbar>(items: T[]): Map<string, Set<string>> {
+  const byLabel = new Map<string, Set<string>>()
+  for (const item of items) {
+    if (!item.bundle_type) continue
+    const story = bundleKeyOf(item.metadata, item.bundle_type)
+    if (!story) continue
+    let set = byLabel.get(item.bundle_type)
+    if (!set) {
+      set = new Set<string>()
+      byLabel.set(item.bundle_type, set)
+    }
+    set.add(story)
+  }
+  return byLabel
+}
+
+function tokenizeItem(item: Zuordenbar): Set<string> {
+  const slug = typeof item.metadata?.techmeme_story === 'string' ? item.metadata.techmeme_story : ''
+  const raw = `${item.title} ${(item.content ?? '').slice(0, 1500)} ${slug}`.toLowerCase()
+  const parts = raw.match(/[\p{L}\p{N}]+/gu) ?? []
+  const tokens = new Set<string>()
+  for (const part of parts) {
+    if (part.length < 3 || STOPWORDS.has(part)) continue
+    const norm = part.length >= 5 && part.endsWith('s') ? part.slice(0, -1) : part
+    if (norm.length >= 3 && !STOPWORDS.has(norm)) {
+      tokens.add(norm)
+    }
+  }
+  return tokens
+}
+
+/**
+ * Deterministischer Zero-API-Fallback: Ordnet eine Handmarkierung der Story
+ * desselben Labels mit der höchsten Schlüsselwort-Überlappung zu, sofern
+ * mindestens `minSharedTokens` Begriffe übereinstimmen und der Overlap-Score
+ * (`shared / Math.min(a.size, b.size)`) `minOverlap` erreicht.
+ */
+export function assignManualToStoriesLexical<T extends Zuordenbar>(
+  items: T[],
+  minSharedTokens = 2,
+  minOverlap = 0.2,
+): T[] {
+  const tokenSets = items.map(tokenizeItem)
+  return items.map((item, i) => {
+    const eigenes = tokenSets[i]
+    if (!istHandmarkierung(item) || eigenes.size === 0) return item
+
+    let besteStory: string | null = null
+    let besterScore = -Infinity
+    let besteShared = 0
+
+    items.forEach((kandidat, j) => {
+      const story = bundleKeyOf(kandidat.metadata, kandidat.bundle_type)
+      const fremd = tokenSets[j]
+      if (!story || kandidat.bundle_type !== item.bundle_type || fremd.size === 0) return
+
+      let shared = 0
+      const kleiner = eigenes.size <= fremd.size ? eigenes : fremd
+      const groesser = eigenes.size <= fremd.size ? fremd : eigenes
+      for (const tok of kleiner) {
+        if (groesser.has(tok)) shared++
+      }
+      if (shared < minSharedTokens) return
+
+      const score = shared / Math.min(eigenes.size, fremd.size)
+      if (score > besterScore || (score === besterScore && shared > besteShared)) {
+        besterScore = score
+        besteShared = shared
+        besteStory = story
+      }
+    })
+
+    if (besteStory === null || besterScore < minOverlap) return item
+    return { ...item, metadata: { ...(item.metadata ?? {}), techmeme_story: besteStory } }
+  })
 }
 
 /**
@@ -73,38 +166,63 @@ export function assignManualToStories<T extends Zuordenbar>(items: T[], embeddin
 type Embedder = (texts: string[]) => Promise<number[][]>
 
 /**
- * Best-effort-Hülle: Embeddings nur, wenn es neben einer Handmarkierung auch
- * eine Story desselben Labels gibt (sonst kein Aufruf, keine Kosten). Scheitern
- * die Embeddings, bleibt alles, wie es ist — die Handmarkierungen bilden dann
- * ihren eigenen Abschnitt, die Artikel-Erzeugung läuft weiter.
+ * Best-effort-Hülle:
+ * 1. Labels mit genau EINER aktiven Techmeme-Story bekommen alle
+ *    Handmarkierungen dieses Labels sofort und ohne Embedding-Aufruf.
+ * 2. Labels mit >= 2 Stories nutzen Embeddings; schlagen diese fehl (oder sind
+ *    leer), greift der deterministische lexikalische Fallback.
  */
 export async function attachManualToStories<T extends Zuordenbar>(
   items: T[],
   opts: { embed?: Embedder; threshold?: number } = {},
 ): Promise<T[]> {
-  const labelsMitStory = new Set(items.filter((i) => i.bundle_type && bundleKeyOf(i.metadata, i.bundle_type)).map((i) => i.bundle_type))
-  const kandidaten = items.filter((i) => istHandmarkierung(i) && labelsMitStory.has(i.bundle_type))
-  if (kandidaten.length === 0) return items
+  const storiesByLabel = collectStoriesByLabel(items)
+  if (storiesByLabel.size === 0) return items
 
-  const relevant = items.filter((i) => i.bundle_type && labelsMitStory.has(i.bundle_type))
+  // Regel 1: Genau eine Story im Label → bedingungslos zuordnen (0 API-Calls).
+  const withSingleAttached = items.map((item) => {
+    if (!istHandmarkierung(item) || !item.bundle_type) return item
+    const stories = storiesByLabel.get(item.bundle_type)
+    if (!stories || stories.size !== 1) return item
+    const soleStory = [...stories][0]
+    console.log(`[BundleAttach] "${item.title.slice(0, 50)}" (${item.bundle_type}) → ${soleStory} (einzige Story des Labels)`)
+    return { ...item, metadata: { ...(item.metadata ?? {}), techmeme_story: soleStory } }
+  })
+
+  // Regel 2: Nur Labels mit >= 2 Stories und offenen Handmarkierungen prüfen.
+  const multiStoryLabels = new Set(
+    [...storiesByLabel.entries()].filter(([, stories]) => stories.size >= 2).map(([label]) => label),
+  )
+  const kandidaten = withSingleAttached.filter(
+    (i) => istHandmarkierung(i) && i.bundle_type && multiStoryLabels.has(i.bundle_type),
+  )
+  if (kandidaten.length === 0) return withSingleAttached
+
+  const relevant = withSingleAttached.filter((i) => i.bundle_type && multiStoryLabels.has(i.bundle_type))
   const embed: Embedder = opts.embed ?? (async (texts) => {
     const { generateEmbeddings } = await import('@/lib/embeddings/generator')
     return generateEmbeddings(texts, { batchSize: 16 })
   })
 
-  let embeddings: number[][]
+  let zugeordnet: T[]
   try {
-    embeddings = await embed(relevant.map((i) => prepareTextForEmbedding(i.title, i.content ?? '')))
+    const embeddings = await embed(relevant.map((i) => prepareTextForEmbedding(i.title, i.content ?? '')))
+    const hasUsableVector = embeddings.some((e) => Array.isArray(e) && e.length > 0)
+    if (!hasUsableVector) {
+      console.warn('[BundleAttach] Embeddings leer, nutze lexikalischen Fallback')
+      zugeordnet = assignManualToStoriesLexical(relevant)
+    } else {
+      zugeordnet = assignManualToStories(relevant, embeddings, opts.threshold ?? DEFAULT_DEDUP_THRESHOLD)
+    }
   } catch (err) {
-    console.error('[BundleAttach] Embeddings fehlgeschlagen, Handmarkierungen bleiben eigener Abschnitt:', err instanceof Error ? err.message : err)
-    return items
+    console.error('[BundleAttach] Embeddings fehlgeschlagen, nutze lexikalischen Fallback:', err instanceof Error ? err.message : err)
+    zugeordnet = assignManualToStoriesLexical(relevant)
   }
 
-  const zugeordnet = assignManualToStories(relevant, embeddings, opts.threshold ?? DEFAULT_DEDUP_THRESHOLD)
   const byId = new Map(zugeordnet.map((i) => [i.id, i]))
   for (const k of kandidaten) {
     const story = bundleKeyOf(byId.get(k.id)?.metadata, k.bundle_type)
     console.log(`[BundleAttach] "${k.title.slice(0, 50)}" (${k.bundle_type}) → ${story ?? 'eigener Abschnitt'}`)
   }
-  return items.map((i) => byId.get(i.id) ?? i)
+  return withSingleAttached.map((i) => byId.get(i.id) ?? i)
 }
