@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildAnthropicMessageParams,
   buildLeitartikelSystemInstruction,
+  findNominalizedOrSubjectQuotes,
   validateLeitartikelMarkdown,
 } from '@/lib/leitartikel/pipeline'
 
@@ -82,6 +83,57 @@ describe('buildLeitartikelSystemInstruction — Variante mattes', () => {
     expect(mattesPrompt).toMatch(/klammern/i)
     expect(mattesPrompt).toMatch(/keine gedankenstriche/i)
     expect(mattesPrompt).toMatch(/negations-reframes/i)
+    expect(mattesPrompt).toMatch(/keine zitate als substantive oder grammatische subjekte/i)
+    expect(mattesPrompt).not.toMatch(/ehrliche seitenhiebe/i)
+    expect(mattesPrompt).not.toMatch(/ehrliche unsicherheit/i)
+    expect(mattesPrompt).not.toMatch(/\(überraschenderweise ohne pressemitteilung/i)
+  })
+})
+
+describe('validateLeitartikelMarkdown — De-Slopping für Variante mattes', () => {
+  const originalWordCount = 1000
+  const requiredUrls = ['https://venturebeat.com/example']
+
+  it.each([
+    'ehrlich',
+    'ehrlicherweise',
+    'offen gesagt',
+    'tatsächlich',
+    'buchstäblich',
+    'ironischerweise',
+    'überraschenderweise',
+    'Paradigmenwechsel',
+    'Fakt ist',
+  ])('lehnt LLM-Krücke „%s“ bei mattes ab, lässt standard rückwärtskompatibel', (banned) => {
+    const md = buildArticle(70, 770).replace('Wort10', banned)
+    const mattesRes = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'mattes')
+    expect(mattesRes.ok).toBe(false)
+    expect(mattesRes.errors.some((e) => e.includes('Verbotenes Muster'))).toBe(true)
+
+    const standardRes = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'standard')
+    expect(standardRes.ok).toBe(true)
+  })
+
+  it.each([
+    'Das „Wir prüfen das“ reicht nicht.',
+    'Ein „Vertraut uns“ kostet Milliarden.',
+    'Sein „Safety first“ klingt hohl.',
+    '„Wir sind anders“ hält keine sechs Monate.',
+    '„Mehr Effizienz“ heißt im Konzern weniger Köpfe.',
+  ])('erkennt substantiviertes Zitat oder Zitat als Subjekt: %s', (sentence) => {
+    expect(findNominalizedOrSubjectQuotes(sentence).length).toBeGreaterThan(0)
+    const md = buildArticle(70, 760).replace('Wort9 Wort10', `Wort9. ${sentence}`)
+    const res = validateLeitartikelMarkdown(md, 1, requiredUrls, originalWordCount, 'mattes')
+    expect(res.ok).toBe(false)
+    expect(res.errors.some((e) => e.includes('Zitat als Substantiv oder Satzsubjekt'))).toBe(true)
+  })
+
+  it.each([
+    '„Wir prüfen den Vorfall“, sagte der Finanzchef.',
+    'Das „Buy“-Rating bleibt bestehen.',
+    'Die „Financial Times“ berichtet über den Deal.',
+  ])('erlaubt legitime Zitate, Bindestrich-Komposita und Mediennamen: %s', (sentence) => {
+    expect(findNominalizedOrSubjectQuotes(sentence)).toEqual([])
   })
 })
 
