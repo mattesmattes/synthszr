@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildAnthropicMessageParams,
   buildLeitartikelSystemInstruction,
   validateLeitartikelMarkdown,
 } from '@/lib/leitartikel/pipeline'
@@ -81,5 +82,25 @@ describe('buildLeitartikelSystemInstruction — Variante mattes', () => {
     expect(mattesPrompt).toMatch(/klammern/i)
     expect(mattesPrompt).toMatch(/keine gedankenstriche/i)
     expect(mattesPrompt).toMatch(/negations-reframes/i)
+  })
+})
+
+describe('buildAnthropicMessageParams — Sampling-Kompatibilität', () => {
+  it('lässt temperature bei claude-opus-4-8 weg', () => {
+    const params = buildAnthropicMessageParams('claude-opus-4-8', 'sys', 'user', 0.65)
+    expect('temperature' in params).toBe(false)
+    expect(params.model).toBe('claude-opus-4-8')
+  })
+
+  it('lässt temperature bei claude-opus-5 weg', () => {
+    const params = buildAnthropicMessageParams('claude-opus-5', 'sys', 'user', 0.65)
+    expect('temperature' in params).toBe(false)
+    expect(params.model).toBe('claude-opus-5')
+  })
+
+  it('setzt temperature bei claude-sonnet-4-6 weiterhin', () => {
+    const params = buildAnthropicMessageParams('claude-sonnet-4-6', 'sys', 'user', 0.65)
+    expect(params.temperature).toBe(0.65)
+    expect(params.model).toBe('claude-sonnet-4-6')
   })
 })

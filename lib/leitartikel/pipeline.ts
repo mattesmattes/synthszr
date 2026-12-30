@@ -20,6 +20,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import OpenAI from 'openai'
 import { resolveModel } from '@/lib/claude/model-resolver'
+import { getModelCapabilities } from '@/lib/claude/model-capabilities'
 import { getGoogleGenAI } from '@/lib/ai/google-client'
 import { scheduleGoogleUsage, scheduleOpenAIUsage, withUsageLogging } from '@/lib/ai/usage-log'
 import { getModelForUseCase } from '@/lib/ai/model-config'
@@ -459,6 +460,22 @@ export function validateLeitartikelMarkdown(
   }
 }
 
+export function buildAnthropicMessageParams(
+  modelId: string,
+  systemInstruction: string,
+  userPrompt: string,
+  temperature: number,
+): Anthropic.MessageCreateParamsNonStreaming {
+  const { rejectsSampling } = getModelCapabilities(modelId)
+  return {
+    model: modelId,
+    max_tokens: 16000,
+    system: systemInstruction,
+    messages: [{ role: 'user', content: userPrompt }],
+    ...(rejectsSampling ? {} : { temperature }),
+  }
+}
+
 async function callModel(
   systemInstruction: string,
   userPrompt: string,
@@ -482,13 +499,9 @@ async function callModel(
 
   if (resolved.provider === 'anthropic') {
     const anthropic = withUsageLogging(new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }), usageCase)
-    const resp = await anthropic.messages.create({
-      model: resolved.modelId,
-      max_tokens: 16000,
-      temperature,
-      system: systemInstruction,
-      messages: [{ role: 'user', content: userPrompt }],
-    })
+    const resp = await anthropic.messages.create(
+      buildAnthropicMessageParams(resolved.modelId, systemInstruction, userPrompt, temperature),
+    )
     const text = resp.content
       .filter((b): b is Anthropic.TextBlock => b.type === 'text')
       .map((b) => b.text)
