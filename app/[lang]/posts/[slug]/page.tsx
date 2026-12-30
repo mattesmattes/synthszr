@@ -533,16 +533,17 @@ export default async function PostPage({ params }: PageProps) {
       }
     : null
 
-  // Cover über Next Image Optimization (AVIF/WebP via /_next/image) statt
-  // rohem 1408px-PNG. Art-Direction: mobiles 1:1-Cover + optionales
-  // Desktop-Cover (11:6) über <picture>/<source> — getImageProps ist der
-  // offizielle Next-Weg dafür.
+  // Cover direkt als 1-Bit-PNG (`unoptimized: true`) statt über `/_next/image`:
+  // der Optimizer re-encodiert das Punktraster auf 1×-Monitoren (`w=750`) zu
+  // verlustbehaftetem AVIF. Art-Direction bleibt über <picture>/<source> erhalten;
+  // mit `unoptimized: true` liefert `getImageProps` kein `srcSet`, daher greift
+  // im <source> der Fallback auf `desktopCover.props.src`.
   const coverSizes = "(max-width: 704px) 100vw, 704px"
   const desktopCover = post.desktop_cover_url
-    ? getImageProps({ alt: post.title, src: post.desktop_cover_url, width: 1408, height: 768, sizes: coverSizes, quality: 80 })
+    ? getImageProps({ alt: post.title, src: post.desktop_cover_url, width: 1408, height: 768, sizes: coverSizes, unoptimized: true })
     : null
   const mobileCover = post.cover_image_url
-    ? getImageProps({ alt: post.title, src: post.cover_image_url, width: 1408, height: 1408, sizes: coverSizes, quality: 80, priority: true, fetchPriority: 'high' })
+    ? getImageProps({ alt: post.title, src: post.cover_image_url, width: 1408, height: 792, sizes: coverSizes, priority: true, fetchPriority: 'high', unoptimized: true })
     : null
 
   // Preload the LCP cover so the browser begins the image fetch in parallel
@@ -550,8 +551,7 @@ export default async function PostPage({ params }: PageProps) {
   if (mobileCover) {
     ReactDOM.preload(mobileCover.props.src, {
       as: "image",
-      imageSrcSet: mobileCover.props.srcSet,
-      imageSizes: mobileCover.props.sizes,
+      ...(mobileCover.props.srcSet ? { imageSrcSet: mobileCover.props.srcSet, imageSizes: mobileCover.props.sizes } : {}),
       fetchPriority: "high",
     })
   }
@@ -600,13 +600,12 @@ export default async function PostPage({ params }: PageProps) {
                 <Link href={`/${locale}`} className="absolute inset-0 z-0">
                   <picture className="block w-full h-full">
                     {desktopCover && (
-                      <source media="(min-width: 768px)" srcSet={desktopCover.props.srcSet} sizes={desktopCover.props.sizes} />
+                      <source media="(min-width: 768px)" srcSet={desktopCover.props.srcSet ?? desktopCover.props.src} sizes={desktopCover.props.sizes} />
                     )}
                     {/* eslint-disable-next-line @next/next/no-img-element -- getImageProps-Pattern (Art-Direction) */}
                     <img
                       {...mobileCover.props}
-                      // .dithered-cover: pixelated above 500px viewport,
-                      // bilinear below — see app/globals.css for rationale.
+                      // .dithered-cover: image-rendering: auto (prevents pixel-duplication moiré on zoom/scaled DPR)
                       className="w-full h-full object-cover dithered-cover"
                     />
                   </picture>
