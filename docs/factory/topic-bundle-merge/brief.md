@@ -23,7 +23,7 @@ risk_stop: Sobald zwei inhaltlich fremde Meldungen fälschlich vereint werden, w
 
 ## Worte des PO
 
-Wenn in der Übersicht das Label „Nachlese“ oder „Thema des Tages“ vergeben wird, sollen alle entsprechend markierten Meldungen zu einem gemeinsamen Artikelabschnitt zusammengefasst werden — nicht auf zwei getrennte Abschnitte aufgeteilt (wie beim heutigen Google-Fall mit einer Newsletter-Quelle und drei Techmeme-Quellen).
+Wenn in der Übersicht die Markierung „Nachlese“ oder „Thema des Tages“ vergeben wird, sollen alle entsprechend markierten Meldungen zu einem gemeinsamen Artikelabschnitt zusammengefasst werden — nicht auf zwei getrennte Abschnitte aufgeteilt (wie beim heutigen Google-Fall mit einer Newsletter-Quelle und drei Techmeme-Quellen).
 
 ## Lesart der Factory
 
@@ -38,5 +38,5 @@ Abhilfe in drei Stufen:
 
 1. **Wert klar:** Verhindert doppelte Abschnitte zum selben Tagesthema.
 2. **Kleiner abgeschlossener Schritt:** Nur die Zuordnungslogik und ihre automatischen Prüfungen.
-3. **Berührt nichts anderes:** Keine Änderung an Datenbank, Benutzeroberfläche oder anderen Labels.
+3. **Berührt nichts anderes:** Keine Änderung an Datenbank, Benutzeroberfläche oder anderen Markierungen.
 4. **Vollständig umkehrbar:** Einzelner Änderungsvorschlag, jederzeit rücknehmbar.
