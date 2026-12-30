@@ -960,16 +960,13 @@ a.synthszr-chart-pill:hover {
 }
 
 /* ===== Dithered cover images ===== */
-/* Floyd-Steinberg dither needs nearest-neighbour resampling to avoid
-   moiré on non-integer scales (default bilinear interferes with the
-   dot pattern). Above ~500px viewport the source-to-display ratio is
-   ≤3x and pixelated looks crisp; below that ratio it drops to ~5x and
-   nearest-neighbour starts visibly throwing away source pixels, which
-   reads as coarse grain. So we keep bilinear (auto) on phone-narrow
-   viewports — the dither pattern becomes a soft halftone that the eye
-   reads as texture, no moiré because the pattern is sub-perceivable. */
+/* Dithered 1-bit PNGs use `image-rendering: auto`: at an exact 1:1 pixel ratio
+   (e.g. 1408×768 on a 704px container at 2× Retina) `auto` is pixel-identical
+   to `pixelated`, while at any non-integer scale (browser zoom ≠ 100%, scaled
+   Retina displays, or 1× monitors) `pixelated` periodically duplicates or drops
+   columns and rows, producing stark plaid/stripe moiré artifacts. */
 .dithered-cover {
-  image-rendering: pixelated;
+  image-rendering: auto;
 }
 
 /* DITHER-BILDER IM DUNKELMODUS UMKEHREN.
@@ -985,11 +982,6 @@ a.synthszr-chart-pill:hover {
  * Schwarz-auf-Weiss wirkt umgekehrt greller als das Original. */
 .dark .dithered-invert {
   filter: invert(1) brightness(0.92);
-}
-@media (max-width: 500px) {
-  .dithered-cover {
-    image-rendering: auto;
-  }
 }
 
 /* Statisch gerenderter Lesetext (renderStaticArticleHtml) trägt .tiptap-content,
