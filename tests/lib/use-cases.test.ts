@@ -10,6 +10,7 @@ const EXPECTED_USE_CASES: UseCase[] = [
   'proofreading',
   'enrich',
   'leitartikel',
+  'leitartikel_mattes',
   'synthesis_scoring',
   'podcast_script',
   'podcast_regie',
