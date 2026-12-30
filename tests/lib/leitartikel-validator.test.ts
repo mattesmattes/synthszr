@@ -118,6 +118,7 @@ describe('validateLeitartikelMarkdown — De-Slopping für Variante mattes', () 
     'Das „Wir prüfen das“ reicht nicht.',
     'Ein „Vertraut uns“ kostet Milliarden.',
     'Sein „Safety first“ klingt hohl.',
+    'Mit einem „Wir schauen mal“ speist Google Entwickler ab.',
     '„Wir sind anders“ hält keine sechs Monate.',
     '„Mehr Effizienz“ heißt im Konzern weniger Köpfe.',
   ])('erkennt substantiviertes Zitat oder Zitat als Subjekt: %s', (sentence) => {
@@ -132,27 +133,44 @@ describe('validateLeitartikelMarkdown — De-Slopping für Variante mattes', () 
     '„Wir prüfen den Vorfall“, sagte der Finanzchef.',
     'Das „Buy“-Rating bleibt bestehen.',
     'Die „Financial Times“ berichtet über den Deal.',
+    'Er nannte es eine „Scheißshow“.',
+    'Das trifft ein „falsches Ziel“ im Markt.',
+    'Er baut ein „schlechtes Modell“ nach.',
+    'Google meldete eine „unautorisierte Exfiltration“ aus dem Testsystem.',
+    'Das „Ich“ im Text.',
   ])('erlaubt legitime Zitate, Bindestrich-Komposita und Mediennamen: %s', (sentence) => {
     expect(findNominalizedOrSubjectQuotes(sentence)).toEqual([])
   })
 })
 
 describe('buildAnthropicMessageParams — Sampling-Kompatibilität', () => {
-  it('lässt temperature bei claude-opus-4-8 weg', () => {
+  it('lässt temperature bei claude-opus-4-8 weg und deaktiviert thinking', () => {
     const params = buildAnthropicMessageParams('claude-opus-4-8', 'sys', 'user', 0.65)
     expect('temperature' in params).toBe(false)
+    expect(params.thinking).toEqual({ type: 'disabled' })
+    expect(params.output_config).toBeUndefined()
     expect(params.model).toBe('claude-opus-4-8')
+  })
+
+  it('setzt output_config.effort=low bei claude-opus-5-5 ohne thinking und temperature', () => {
+    const params = buildAnthropicMessageParams('claude-opus-5-5', 'sys', 'user', 0.65)
+    expect('temperature' in params).toBe(false)
+    expect('thinking' in params).toBe(false)
+    expect(params.output_config).toEqual({ effort: 'low' })
+    expect(params.model).toBe('claude-opus-5-5')
   })
 
   it('lässt temperature bei claude-opus-5 weg', () => {
     const params = buildAnthropicMessageParams('claude-opus-5', 'sys', 'user', 0.65)
     expect('temperature' in params).toBe(false)
+    expect(params.thinking).toEqual({ type: 'disabled' })
     expect(params.model).toBe('claude-opus-5')
   })
 
-  it('setzt temperature bei claude-sonnet-4-6 weiterhin', () => {
+  it('setzt temperature und thinking=disabled bei claude-sonnet-4-6 weiterhin', () => {
     const params = buildAnthropicMessageParams('claude-sonnet-4-6', 'sys', 'user', 0.65)
     expect(params.temperature).toBe(0.65)
+    expect(params.thinking).toEqual({ type: 'disabled' })
     expect(params.model).toBe('claude-sonnet-4-6')
   })
 })
